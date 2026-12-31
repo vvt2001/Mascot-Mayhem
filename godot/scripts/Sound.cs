@@ -215,6 +215,8 @@ public partial class Sound(Main main) : Node
         else if (e.Type == SimEventType.Heal) _it!.At("heal", at, 0.8f, 1, 350);
         else if (e.Type == SimEventType.Launch) _it!.At(e.Def.IsShot ? "oven" : "comet", m.World.At(e.From), e.Def.IsShot ? 0.9f : 0.5f, e.Def.IsShot ? 1 : 0.7f);
         else if (e.Type == SimEventType.Recalled) _it!.At("recalled", at, 0.9f, 1, 150);
+        else if (e.Type is SimEventType.Lifted or SimEventType.Landed) _it!.At("haul", at, 0.9f, e.Type == SimEventType.Lifted ? 1 : 0.85f, 150);
+        else if (e.Type == SimEventType.Tunneled) { _it!.At("burrow", m.World.At(e.From), 0.5f, 1.2f, 160); _it!.At("dig", at, 0.6f, 1, 160); }
         else if (e.Type == SimEventType.Cast) _it!.Cast(m.Data.Abilities[e.What], e, at);
         else if (e.Type == SimEventType.Death) _it!.Death(e.Def, at);
         else if (e.Type == SimEventType.NukeLanded) _it!.At("verdict", at, 1.4f, 1, 45, 0.6f);
@@ -222,6 +224,9 @@ public partial class Sound(Main main) : Node
 
     /// <summary>An Abyss Tentacle dives into the ground.</summary>
     public static void Dives(Main m, Vector3 at) { if (!Off(m)) _it!.At("dig", at, 0.7f); }
+
+    /// <summary>A building touches the ground.</summary>
+    public static void SetDown(Main m, Vector3 at) { if (!Off(m)) _it!.At("set_down", at); }
 
     /// <summary>Work on a building has begun.</summary>
     public static void Placed(Main m, EntityDef d, Vector3 at) { if (!Off(m)) _it!.At(d.Faction >= 0 && m.Data.Factions[d.Faction].WarpsIn ? "warp" : "place", at); }

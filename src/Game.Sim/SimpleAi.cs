@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Game.Sim;
 
@@ -14,7 +15,9 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
 {
     private int N;
     /// <summary>Where to put bases, in this order. Empty until the first look at the map.</summary>
+    /// <summary>Places for bases. The first of them, up to _own, are on this side of the map.</summary>
     private int[] _sites = [];
+    private int _own;
     /// <summary>Whom this wave goes against, when there is more than one enemy.</summary>
     private int _prey = -1;
     private readonly int _player = player;
@@ -47,7 +50,12 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         Player p = sim.Players[_player];
         if (p.Defeated) return;
         N = sim.Map.Size;
-        if (_sites.Length == 0) _sites = sim.Map.Expansions(p.Start);
+        if (_sites.Length == 0)
+        {
+            int[] own = sim.Map.Expansions(p.Start);
+            _own = own.Length;
+            _sites = [.. own, .. Enumerable.Range(0, sim.Map.Bases.Count).Except(own).Reverse()];
+        }
         FactionDef f = sim.FactionOf(_player);
         EntityDef Def(int i) => sim.Data.Entities[i];
 
@@ -104,10 +112,28 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         bool powering = count[f.Supply] > done[f.Supply];
         Arm();
         if (hq != null) Economy(count, done);
+        if (_workers.Count == 0 && workersComing == 0 && p.Minerals < Def(f.Worker).Cost && !_army.Exists(id => sim.Get(id)?.Def.Weapon != null) && _casters.Count == 0) LastResort();
         Army();
         Follow();
         Micro(sim, output);
+        if (f.Burns) Haul(sim, output);
+        if (f.Creep) Tunnel(sim, output);
         return;
+
+        // Not even a worker can be paid for. Something unfinished may still bring the money back; if not, that was it.
+        void LastResort()
+        {
+            bool hope = false;
+            for (int i = 0; i < sim.SlotCount; i++)
+            {
+                Entity e = sim.Entities[i];
+                if (!e.Alive || e.Owner != _player) continue;
+                if (e.IsBuilding && !e.Complete && !e.Dug && e.Def.Cost > 0 && hq != null) output.Add(new Command { Player = _player, Type = CommandType.CancelBuild, Units = [e.Id] });
+                else if (e.TrainQueue.Count == 0 && e.MorphTo == 0 && e.Container == 0 && !(e.IsUnit && (e.Def.IsWorker || e.Order.Type == OrderType.Cast))) continue;
+                hope = true;
+            }
+            if (!hope) output.Add(new Command { Player = _player, Type = CommandType.Resign });
+        }
 
         // Those that fight with what they make always have the next one or two on the way.
         void Arm()
@@ -263,6 +289,8 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             bool plenty = p.Gas > 300 && p.Gas > 2 * p.Minerals;
             int patch = 0;
             foreach (int w in _workers) if (sim.Get(w) is { Order.Type: OrderType.Gather } e && !_refineries.Contains(e.Order.Target)) { patch = e.Order.Target; break; }
+            // Everybody is at the springs: then to any base that still has some.
+            for (int i = 0; patch == 0 && i < sim.SlotCount; i++) if (sim.Entities[i] is { Alive: true, Complete: true, Def.IsHq: true } b && b.Owner == _player) patch = Patch(sim, b)?.Id ?? 0;
             if (plenty && sim.Tick % 40 < 10)
                 foreach (int w in _workers)
                     if (sim.Get(w) is { Order.Type: OrderType.Gather, Inside: false, Carry: 0 } e && _refineries.Contains(e.Order.Target))
@@ -336,6 +364,8 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
 
         void Army()
         {
+            // Nothing left to harvest or to pay with: the workers go themselves.
+            if (armySupply < 4 && _workers.Count > 0 && minerals < 50 && sim.Tick % 240 < 10 && sim.Tick > 5 * 60 * Sim.TicksPerSecond && Dry(sim) && Objective(sim, _workers) is { } last) AttackMove(_workers, last.Pos);
             if (_army.Count == 0) { _attacking = false; return; }
             if (hq != null && Threat(sim) is { } threat)
             {
@@ -371,8 +401,11 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             }
         }
 
-        void AttackMove(List<int> units, FixVec2 pos) =>
-            output.Add(new Command { Player = _player, Type = CommandType.AttackMove, Units = units.ToArray(), Pos = pos });
+        void AttackMove(List<int> units, FixVec2 pos)
+        {
+            if (f.Creep) Shortcut(sim, units, pos, output);
+            if (units.Count > 0) output.Add(new Command { Player = _player, Type = CommandType.AttackMove, Units = units.ToArray(), Pos = pos });
+        }
     }
 
     /// <summary>How well a kind of unit does against the enemy army, for the same money.</summary>
@@ -381,6 +414,8 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         Fix sum = Fix.Zero;
         foreach (Entity t in sim.Entities)
         {
+            // Buildings in the air have to be shot down by somebody.
+            if (t is { Alive: true, Aloft: true } && d.AirWeapon != null && sim.Hostile(_player, t.Owner)) sum += Fix.FromInt(16);
             if (t == null || !t.Alive || !t.IsUnit || !t.Def.Armed || t.Def.IsWorker || t.Def.IsMine || !sim.Hostile(_player, t.Owner)) continue;
             Fix cost = Fix.FromInt(t.Def.Cost + t.Def.Gas) / Fix.FromInt(d.Cost + d.Gas);
             Fix mine = Rate(d, t.Def) * d.Toughness, theirs = Rate(t.Def, d) * t.Def.Toughness;
@@ -412,13 +447,24 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
     }
 
     /// <summary>The closest Penlight around a base, for its new workers.</summary>
-    private static Entity? Patch(Sim sim, Entity hq)
+    private static Entity? Patch(Sim sim, Entity hq) => Patch(sim, hq.Pos);
+
+    /// <summary>The closest Penlight that a base here could use.</summary>
+    private static Entity? Patch(Sim sim, FixVec2 at)
     {
         Entity? best = null;
         Fix bestD = Fix.FromInt(144);
         for (int i = 0; i < sim.SlotCount; i++)
-            if (sim.Entities[i] is { Alive: true, IsResource: true, Def.IsGeyser: false } m && (m.Pos - hq.Pos).LengthSquared < bestD) { best = m; bestD = (m.Pos - hq.Pos).LengthSquared; }
+            if (sim.Entities[i] is { Alive: true, IsResource: true, Def.IsGeyser: false } m && (m.Pos - at).LengthSquared < bestD) { best = m; bestD = (m.Pos - at).LengthSquared; }
         return best;
+    }
+
+    /// <summary>None of the own bases has Penlight around it any more.</summary>
+    private bool Dry(Sim sim)
+    {
+        for (int i = 0; i < sim.SlotCount; i++)
+            if (sim.Entities[i] is { Alive: true, Def.IsHq: true } b && b.Owner == _player && Patch(sim, b) != null) return false;
+        return true;
     }
 
     private Entity? Helper(Sim sim, FixVec2 near)
@@ -472,20 +518,22 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         return null;
     }
 
-    private Entity? Objective(Sim sim)
+    private Entity? Objective(Sim sim, List<int>? who = null)
     {
-        Entity? lead = sim.Get(_army[0]), best = null;
+        who ??= _army;
+        Entity? lead = sim.Get(who[0]), best = null;
+        bool upwards = who.Exists(id => sim.Get(id)?.Def.AirWeapon != null), downwards = who.Exists(id => sim.Get(id)?.Def.Weapon != null);
         Fix bestD = Fix.Zero;
         for (int i = 0; i < sim.SlotCount; i++)
         {
             Entity b = sim.Entities[i];
-            if (!b.Alive || !b.IsBuilding || !sim.Hostile(_player, b.Owner) || _prey >= 0 && b.Owner != _prey) continue;
+            if (!b.Alive || !b.IsBuilding || !sim.Hostile(_player, b.Owner) || _prey >= 0 && b.Owner != _prey || !(b.Aloft ? upwards : downwards)) continue;
             Fix d = (b.Pos - lead!.Pos).LengthSquared;
             if (best == null || d < bestD) { best = b; bestD = d; }
         }
         if (best != null || _prey < 0) return best;
         ChoosePrey(sim);   // that one is finished
-        return _prey < 0 || sim.Players[_prey].Defeated ? null : Objective(sim);
+        return _prey < 0 || sim.Players[_prey].Defeated ? null : Objective(sim, who);
     }
 
     /// <summary>The base a building should stand at: towers go to the one closest to the enemy.</summary>
@@ -530,10 +578,11 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         sx = sy = 0;
         if (d.IsHq)
         {
-            foreach (int i in _sites)
+            // The other half of the map is worth the risk once this one is used up.
+            for (int k = 0; k < (Dry(sim) ? _sites.Length : _own); k++)
             {
-                (sx, sy) = sim.Map.Bases[i];
-                if (Free(sim, sx, sy, d, 0)) return true;
+                (sx, sy) = sim.Map.Bases[_sites[k]];
+                if (Free(sim, sx, sy, d, 0) && Patch(sim, Sim.SiteCenter(d, sx, sy)) != null) return true;
             }
             if (!d.Larvae) return false;   // hatcheries are also worth having just for their larvae
         }
@@ -557,29 +606,30 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         }
         hq = Home(sim, hq, d);
         // Here first, then around the other bases.
-        if (Around(hq, out sx, out sy)) return true;
+        if (Near(sim, hq, d, out sx, out sy, apart)) return true;
         if (d.NeedsPower && d.Armed) return false;   // more power at home is better than a tower elsewhere
         for (int i = 0; i < sim.SlotCount; i++)
-            if (sim.Entities[i] is { Alive: true, Complete: true, Def.IsHq: true } other && other.Owner == _player && other != hq && Around(other, out sx, out sy)) return true;
+            if (sim.Entities[i] is { Alive: true, Complete: true, Def.IsHq: true } other && other.Owner == _player && other != hq && Near(sim, other, d, out sx, out sy, apart)) return true;
         return false;
+    }
 
-        bool Around(Entity hq, out int sx, out int sy)
-        {
-            sx = sy = 0;
-            for (int r = apart ? 6 : 4; r < 20; r++)
-                for (int y = hq.CellY - r; y <= hq.CellY + 3 + r; y++)
-                    for (int x = hq.CellX - r; x <= hq.CellX + 3 + r; x++)
-                    {
-                        bool ring = x == hq.CellX - r || x == hq.CellX + 3 + r || y == hq.CellY - r || y == hq.CellY + 3 + r;
-                        if (!ring || (apart || d.NeedsPower) && !Lit(Sim.SiteCenter(d, x, y))) continue;
-                        // One free cell all around keeps the base walkable.
-                        if ( !Free(sim, x, y, d, 1, d.Addons.Length > 0 ? 2 : 0) || !sim.CanPlace(d, _player, x, y) || sim.MineralWithin(d, x, y, 3)) continue;
-                        if (sim.Map.Height[y * N + x] != sim.Map.Height[hq.CellY * N + hq.CellX] || NearRamp(sim, x, y, d)) continue;
-                        (sx, sy) = (x, y);
-                        return true;
-                    }
-            return false;
-        }
+    /// <summary>The closest free place around a base.</summary>
+    private bool Near(Sim sim, Entity hq, EntityDef d, out int sx, out int sy, bool apart = false)
+    {
+        sx = sy = 0;
+        for (int r = apart ? 6 : 4; r < 20; r++)
+            for (int y = hq.CellY - r; y <= hq.CellY + 3 + r; y++)
+                for (int x = hq.CellX - r; x <= hq.CellX + 3 + r; x++)
+                {
+                    bool ring = x == hq.CellX - r || x == hq.CellX + 3 + r || y == hq.CellY - r || y == hq.CellY + 3 + r;
+                    if (!ring || (apart || d.NeedsPower) && !Lit(Sim.SiteCenter(d, x, y))) continue;
+                    // One free cell all around keeps the base walkable.
+                    if (!Free(sim, x, y, d, 1, d.Addons.Length > 0 ? 2 : 0) || !sim.CanPlace(d, _player, x, y) || sim.MineralWithin(d, x, y, 3)) continue;
+                    if (sim.Map.Height[y * N + x] != sim.Map.Height[hq.CellY * N + hq.CellX] || NearRamp(sim, x, y, d)) continue;
+                    (sx, sy) = (x, y);
+                    return true;
+                }
+        return false;
 
         // For a building: is there power? For a source of power: is it far enough from the others?
         bool Lit(FixVec2 at)

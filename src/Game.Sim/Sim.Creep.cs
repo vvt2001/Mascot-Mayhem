@@ -15,11 +15,11 @@ public sealed partial class Sim
     private readonly bool[] _receding;
     private int _recedingCount, _recedeTimer;
 
-    private bool HoldsCreep(Entity e) => e.Alive && e.IsBuilding && Data.Factions[e.Def.Faction].Creep;
+    private bool HoldsCreep(Entity e) => e.Alive && e.IsBuilding && !e.Aloft && Data.Factions[e.Def.Faction].Creep;
     private static bool Spreads(Entity e) => e.Def.SpreadsCreep && e.Complete;
 
-    /// <summary>Everything except the headquarters and the refinery, which may stand anywhere.</summary>
-    public bool NeedsCreep(EntityDef d) => d.Faction >= 0 && Data.Factions[d.Faction].Creep && !d.IsHq && !d.IsRefinery;
+    /// <summary>Everything except the headquarters and the refinery, which may stand anywhere, and what was taken from others.</summary>
+    public bool NeedsCreep(EntityDef d) => d.Faction >= 0 && Data.Factions[d.Faction].Creep && !d.IsHq && !d.IsRefinery && d.FormOf < 0;
 
     private bool CanHaveCreep(int cell) => !Map.Wall[cell] && !Map.Ramp[cell];
 

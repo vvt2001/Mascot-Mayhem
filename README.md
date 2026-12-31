@@ -66,7 +66,7 @@ The sprites are rendered from small 3D models written in code, and the sounds ar
 dotnet test src/Game.Tests -c Release
 ```
 
-[docs/DEV.md](docs/DEV.md) (in Vietnamese) describes the project in detail: the folders, the tools, and the full tables of units, buildings, spells and upgrades next to their Brood War counterparts.
+[docs/DEV.md](docs/DEV.md) describes the project in detail: the folders, the tools, and the full tables of units, buildings, spells and upgrades next to their Brood War counterparts.
 
 ## Fan work
 

@@ -102,11 +102,14 @@ public sealed partial class Sim
         _sources.Clear();
         for (int i = 0; i < SlotCount; i++) if (Entities[i] is { Alive: true, Complete: true, Def.GivesPower: true } s) _sources.Add(s);
         for (int i = 0; i < SlotCount; i++)
+        {
+            if (Entities[i] is { Alive: true, Def.AddonOf: >= 0 } addon) addon.Unpowered = HostOf(addon) == null;
             if (Entities[i] is { Alive: true, Def.NeedsPower: true } b)
             {
                 b.Unpowered = true;
                 foreach (Entity s in _sources) if (s.Owner == b.Owner && InPowerField(b.Pos - s.Pos)) { b.Unpowered = false; break; }
             }
+        }
     }
 
     // ---- Hiding friends ----

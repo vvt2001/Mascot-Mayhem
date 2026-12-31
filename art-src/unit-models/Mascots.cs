@@ -39,6 +39,7 @@ public static partial class Mascots
         new("rosarian", 1, (s, p, _) => Rosarian(s, p, false)),
         new("chattini_wraith", 1, ChattiniWraith),
         new("chattini_vessel", 1, ChattiniVessel),
+        new("chattini_porter", 1, ChattiniPorter),
         new("grem_mech", 1, GremMech),
         new("chattini_dropship", 1, ChattiniDropship),
         new("chattini_valkyrie", 1, ChattiniValkyrie),
@@ -95,40 +96,12 @@ public static partial class Mascots
     private static void Ruffian(Shape s, Pose p, int variant)
     {
         bool blue = variant == 0;
-        Mat fur = M(0xf6e7cc), hair = blue ? M(0x5f8df2) : M(0xff8cc0), cloth = blue ? M(0x3f6be0) : M(0xf062a6), ear = blue ? M(0xe2cda8) : fur;
+        Mat fur = M(0xf6e7cc), cloth = blue ? M(0x3f6be0) : M(0xf062a6);
         Legs(s, p, fur, fur, 0.27f, -0.33f, 0.19f, 0.135f, 0.34f);
         s.In(Move(p.Windup ? -0.12f : p.Fire ? 0.22f : 0, p.Bob + (p.Fire ? 0.08f : 0), 0), () =>
         {
             s.Egg(-0.08f, 0.52f, 0, 0.46f, 0.31f, 0.31f, fur);
-            s.In(Move(0.34f, 0.92f, 0) * Turn(0, 0, 0), () => s.In(Turn(0, 0, p.Windup ? 14 : p.Fire ? -16 : 0), () =>
-            {
-                s.Blend(0.08f, () => { s.Egg(0, 0, 0, 0.41f, 0.38f, 0.43f, fur); s.Egg(0.27f, -0.12f, 0, 0.20f, 0.17f, 0.23f, fur); });
-                s.Ball(0.48f, -0.04f, 0, 0.065f, Black);
-                if (p.Fire) s.Egg(0.40f, -0.22f, 0, 0.09f, 0.07f, 0.12f, M(0xc83c50));
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    if (blue)
-                    {
-                        s.Egg(0.36f, 0.07f, side * 0.18f, 0.06f, 0.09f, 0.07f, Black);
-                        s.In(Turn(side * 25, 0, 0) * Move(-0.02f, 0.10f, side * 0.42f), () => s.Egg(0, -0.08f, 0, 0.17f, 0.26f, 0.09f, ear));   // floppy
-                    }
-                    else
-                    {
-                        s.Box(0.385f, 0.07f, side * 0.17f, 0.05f, 0.095f, 0.145f, 0.03f, l => l.Y + l.Z * side * 0.4f > 0.055f ? White : Black);   // sunglasses
-                        s.Tube(V(-0.04f, 0.26f, side * 0.25f), V(-0.04f, 0.56f, side * 0.35f), 0.15f, 0.02f, t => t > 0.62f ? hair : fur);   // pointed
-                        s.Ball(0.45f, -0.18f, side * 0.10f, 0.035f, White);
-                    }
-                }
-                if (!blue) s.Box(0.40f, 0.09f, 0, 0.04f, 0.03f, 0.10f, 0.01f, Black);
-                // Mohawk
-                for (int i = 0; i < 5; i++)
-                {
-                    float a = (0.35f - i * 0.33f) * 1.2f;
-                    Vector3 root = V(MathF.Sin(a) * 0.30f, MathF.Cos(a) * 0.30f, 0), tip = V(MathF.Sin(a - 0.15f) * (0.72f - MathF.Abs(i - 1.6f) * 0.06f), MathF.Cos(a - 0.15f) * (0.74f - MathF.Abs(i - 1.6f) * 0.06f), 0);
-                    s.Tube(root, tip, 0.16f, 0.02f, hair);
-                }
-                if (blue) { s.Box(0.16f, 0.27f, 0.27f, 0.10f, 0.03f, 0.03f, 0.01f, hair); s.Box(0.16f, 0.27f, 0.27f, 0.03f, 0.03f, 0.10f, 0.01f, hair); }
-            }));
+            s.In(Turn(0, 0, p.Windup ? 14 : p.Fire ? -16 : 0) * Move(0.34f, 0.92f, 0), () => RuffianHead(s, blue, p.Fire));
             // Bandana
             s.Ring(V(0.20f, 0.66f, 0), V(0.5f, 1, 0), 0.25f, 0.075f, cloth);
             s.Tube(V(0.42f, 0.66f, 0), V(0.46f, 0.36f, 0), 0.17f, 0.02f, cloth);
@@ -137,6 +110,38 @@ public static partial class Mascots
             else s.Rope([V(-0.46f, 0.62f, 0), V(-0.62f, 0.80f, p.Swing * 0.08f), V(-0.50f, 0.94f, p.Swing * 0.12f)], 0.10f, 0.09f, _ => fur);
         });
         s.Muzzle = V(0.8f, 0.8f, 0);
+    }
+
+    /// <summary>Looks along X. The origin is the middle of the head.</summary>
+    internal static void RuffianHead(Shape s, bool blue, bool bite)
+    {
+        Mat fur = M(0xf6e7cc), hair = blue ? M(0x5f8df2) : M(0xff8cc0), ear = blue ? M(0xe2cda8) : fur;
+        s.Blend(0.08f, () => { s.Egg(0, 0, 0, 0.41f, 0.38f, 0.43f, fur); s.Egg(0.27f, -0.12f, 0, 0.20f, 0.17f, 0.23f, fur); });
+        s.Ball(0.48f, -0.04f, 0, 0.065f, Black);
+        if (bite) s.Egg(0.40f, -0.22f, 0, 0.09f, 0.07f, 0.12f, M(0xc83c50));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            if (blue)
+            {
+                s.Egg(0.36f, 0.07f, side * 0.18f, 0.06f, 0.09f, 0.07f, Black);
+                s.In(Turn(side * 25, 0, 0) * Move(-0.02f, 0.10f, side * 0.42f), () => s.Egg(0, -0.08f, 0, 0.17f, 0.26f, 0.09f, ear));   // floppy
+            }
+            else
+            {
+                s.Box(0.385f, 0.07f, side * 0.17f, 0.05f, 0.095f, 0.145f, 0.03f, l => l.Y + l.Z * side * 0.4f > 0.055f ? White : Black);   // sunglasses
+                s.Tube(V(-0.04f, 0.26f, side * 0.25f), V(-0.04f, 0.56f, side * 0.35f), 0.15f, 0.02f, t => t > 0.62f ? hair : fur);   // pointed
+                s.Ball(0.45f, -0.18f, side * 0.10f, 0.035f, White);
+            }
+        }
+        if (!blue) s.Box(0.40f, 0.09f, 0, 0.04f, 0.03f, 0.10f, 0.01f, Black);
+        // Mohawk
+        for (int i = 0; i < 5; i++)
+        {
+            float a = (0.35f - i * 0.33f) * 1.2f;
+            Vector3 root = V(MathF.Sin(a) * 0.30f, MathF.Cos(a) * 0.30f, 0), tip = V(MathF.Sin(a - 0.15f) * (0.72f - MathF.Abs(i - 1.6f) * 0.06f), MathF.Cos(a - 0.15f) * (0.74f - MathF.Abs(i - 1.6f) * 0.06f), 0);
+            s.Tube(root, tip, 0.16f, 0.02f, hair);
+        }
+        if (blue) { s.Box(0.16f, 0.27f, 0.27f, 0.10f, 0.03f, 0.03f, 0.01f, hair); s.Box(0.16f, 0.27f, 0.27f, 0.03f, 0.03f, 0.10f, 0.01f, hair); }
     }
 
     private static void Legs(Shape s, Pose p, Mat leg, Mat paw, float front, float back, float wide, float r, float high)
@@ -783,22 +788,7 @@ public static partial class Mascots
         float back = p.Fire ? -0.07f : 0;
         s.In(Turn(0, 0, p.Fire ? 4 : -8) * Move(back, 0.62f, 0), () =>
         {
-            s.Egg(-0.02f, -0.12f, 0, 0.29f, 0.33f, 0.31f, fur);
-            for (int side = -1; side <= 1; side += 2)   // legs hang and paddle slowly
-                s.Limb(V(-0.04f, -0.36f, side * 0.14f), V(-0.18f + p.Swing * side * 0.09f, -0.54f, side * 0.15f), 0.11f, 0.10f, pale);
-            s.Rope([V(-0.24f, -0.26f, 0), V(-0.52f, -0.36f, p.Swing * 0.1f), V(-0.84f, -0.20f, p.Swing * 0.18f)], 0.075f, 0.10f, t => t > 0.72f ? White : dark);
-
-            // Jetpack: two bottles, a red nose cone each, and flames that flicker
-            s.Box(-0.34f, -0.02f, 0, 0.09f, 0.20f, 0.26f, 0.04f, DarkSteel);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                s.Tube(V(-0.46f, -0.30f, side * 0.27f), V(-0.46f, 0.22f, side * 0.27f), 0.17f, 0.17f, t => t is > 0.55f and < 0.72f ? M(0xff5a4a) : Metal(0xd5dcec));
-                s.Tube(V(-0.46f, 0.22f, side * 0.27f), V(-0.46f, 0.44f, side * 0.27f), 0.17f, 0.03f, M(0xff5a4a));
-                s.Tube(V(-0.46f, -0.30f, side * 0.27f), V(-0.46f, -0.42f, side * 0.27f), 0.11f, 0.17f, DarkSteel);
-                float len = p.Step switch { 0 => 0.70f, 1 => 0.50f, 2 => 0.78f, 3 => 0.58f, _ => 0.60f };
-                s.Limb(V(-0.46f, -0.48f, side * 0.27f), V(-0.50f, -0.46f - len, side * 0.27f), 0.155f, 0.03f, t => Glow(t < 0.30f ? 0xffffff : t < 0.62f ? 0xffe07a : 0xff8a2a));
-                s.Limb(V(0.18f, 0.10f, side * 0.17f), V(0.22f, -0.22f, side * 0.17f), 0.05f, 0.05f, M(0xff5a4a));   // straps
-            }
+            Jetpack(s, p, fur, dark, pale);
 
             // Laser gun in both hands
             s.In(Turn(0, 0, 8) * Move(0.42f + back, -0.14f, 0.26f), () =>
@@ -817,6 +807,47 @@ public static partial class Mascots
         });
         s.In(Turn(0, 0, p.Fire ? 4 : -8) * Move(back, 0.76f, 0), () => Chattini(s, p, fur, dark, pale, 24, null));
     }
+
+    /// <summary>Body, legs and tail of a Chattini that flies by itself, with the jetpack on its back.</summary>
+    private static void Jetpack(Shape s, Pose p, Mat fur, Mat dark, Mat pale)
+    {
+        s.Egg(-0.02f, -0.12f, 0, 0.29f, 0.33f, 0.31f, fur);
+        for (int side = -1; side <= 1; side += 2)   // legs hang and paddle slowly
+            s.Limb(V(-0.04f, -0.36f, side * 0.14f), V(-0.18f + p.Swing * side * 0.09f, -0.54f, side * 0.15f), 0.11f, 0.10f, pale);
+        s.Rope([V(-0.24f, -0.26f, 0), V(-0.52f, -0.36f, p.Swing * 0.1f), V(-0.84f, -0.20f, p.Swing * 0.18f)], 0.075f, 0.10f, t => t > 0.72f ? White : dark);
+
+        // Jetpack: two bottles, a red nose cone each, and flames that flicker
+        s.Box(-0.34f, -0.02f, 0, 0.09f, 0.20f, 0.26f, 0.04f, DarkSteel);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            s.Tube(V(-0.46f, -0.30f, side * 0.27f), V(-0.46f, 0.22f, side * 0.27f), 0.17f, 0.17f, t => t is > 0.55f and < 0.72f ? M(0xff5a4a) : Metal(0xd5dcec));
+            s.Tube(V(-0.46f, 0.22f, side * 0.27f), V(-0.46f, 0.44f, side * 0.27f), 0.17f, 0.03f, M(0xff5a4a));
+            s.Tube(V(-0.46f, -0.30f, side * 0.27f), V(-0.46f, -0.42f, side * 0.27f), 0.11f, 0.17f, DarkSteel);
+            float len = p.Step switch { 0 => 0.70f, 1 => 0.50f, 2 => 0.78f, 3 => 0.58f, _ => 0.60f };
+            s.Limb(V(-0.46f, -0.48f, side * 0.27f), V(-0.50f, -0.46f - len, side * 0.27f), 0.155f, 0.03f, t => Glow(t < 0.30f ? 0xffffff : t < 0.62f ? 0xffe07a : 0xff8a2a));
+            s.Limb(V(0.18f, 0.10f, side * 0.17f), V(0.22f, -0.22f, side * 0.17f), 0.05f, 0.05f, M(0xff5a4a));   // straps
+        }
+    }
+
+    /// <summary>Carries buildings, four of them to each. In both hands the end of a rope, on the head the helmet that the job asks for.</summary>
+    private static void ChattiniPorter(Shape s, Pose p, int _) => s.In(Size(0.68f), () =>   // small, or four of them would hide what they carry
+    {
+        Mat fur = M(0x7be6fd), dark = M(0x1d5268), pale = M(0x4db8de), rope = M(0xd9b070);
+        s.In(Turn(0, 0, -4) * Move(0, 0.62f, 0), () =>
+        {
+            Jetpack(s, p, fur, dark, pale);
+            float pull = p.Swing * 0.03f;
+            for (int side = -1; side <= 1; side += 2) s.Limb(V(0.08f, 0.04f, side * 0.26f), V(0.40f, -0.30f + pull - side * 0.05f, side * 0.05f), 0.085f, 0.095f, fur);
+            for (int i = 0; i < 3; i++) s.Ring(V(0.42f, -0.24f - i * 0.10f + pull, 0), V(0.2f, 1, 0), 0.075f, 0.045f, rope);
+            s.Muzzle = s.Point(0.42f, -0.46f, 0);
+        });
+        s.In(Turn(0, 0, -4) * Move(0, 0.76f, 0), () => Chattini(s, p, fur, dark, pale, 14, () =>
+        {
+            Mat helmet = M(0xffc23a);
+            s.Dome(0, 0.24f, 0, 0.50f, 0.44f, 0.49f, n => MathF.Abs(n.Z) < 0.16f ? M(0xffe9a8) : helmet);
+            s.Tube(V(0.05f, 0.22f, 0), V(0.05f, 0.28f, 0), 0.56f, 0.54f, M(0xf0a52a));
+        }));
+    });
 
     private static void ChattiniVessel(Shape s, Pose p, int _)
     {

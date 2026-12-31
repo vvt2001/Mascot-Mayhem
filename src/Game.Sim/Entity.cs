@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Game.Sim;
 
-public enum OrderType : byte { None, Move, AttackMove, Attack, Hold, Gather, Build, Load, Unload, Cast, Nuke, Repair, Patrol, Merge, Recharge }
+public enum OrderType : byte { None, Move, AttackMove, Attack, Hold, Gather, Build, Load, Unload, Cast, Nuke, Repair, Patrol, Merge, Recharge, Land }
 
 public struct Order
 {
@@ -108,10 +108,17 @@ public sealed class Entity
     /// <summary>What is left in a resource, or in the spring under a refinery.</summary>
     public int Amount;
     public int Miner;
+    /// <summary>For a tunnel: its other end (0 = none yet). Dug: made from the other end, for free.</summary>
+    public int Exit;
+    public bool Dug;
 
     public bool IsUnit => Def.Kind == EntityKind.Unit;
     public bool IsBuilding => Def.Kind == EntityKind.Building;
     public bool IsResource => Def.Kind == EntityKind.Resource;
+    /// <summary>A building that has taken off: it stands on no cells and moves like a flyer, but is still no unit.</summary>
+    public bool Aloft => Def.Lands >= 0;
+    /// <summary>Goes from place to place.</summary>
+    public bool Roams => IsUnit || Aloft;
 
     public void Reset(int id, int slot, int owner, EntityDef def, FixVec2 pos)
     {
@@ -127,10 +134,10 @@ public sealed class Entity
         Matrix = BillMinerals = BillGas = Fix.Zero;
         Stasis = Stun = Mother = Pass = Ammo = 0;
         Way = default;
-        Cloaked = Burrowed = Blind = Loaded = Phantom = Veiled = Forming = Unpowered = false;
+        Cloaked = Burrowed = Blind = Loaded = Phantom = Veiled = Forming = Unpowered = Dug = false;
         Mines = def.Mines; Life = def.LifeTicks;
         Step = default;
-        Foe = CellX = CellY = Progress = Builder = TrainProgress = RallyTarget = Amount = Miner = 0;
+        Foe = Exit = CellX = CellY = Progress = Builder = TrainProgress = RallyTarget = Amount = Miner = 0;
         Complete = true; TrainQueue.Clear(); TrainStarted = HasRally = false; Rally = default;
     }
 }
@@ -154,6 +161,8 @@ public sealed class Player
     public bool Has(int upgrade) => upgrade < 0 || Levels[upgrade] > 0;
     /// <summary>All buildings are gone. The player is out for good and so are the units, unless the match is over.</summary>
     public bool Defeated;
+    /// <summary>Has given up.</summary>
+    public bool Resigned;
     /// <summary>Per cell: 0 unexplored, 1 explored, 2 visible now. Allies share one.</summary>
     public byte[] Vision = [];
 }
@@ -177,7 +186,7 @@ public struct Zone
     public int Caller;
 }
 
-public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge }
+public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge, Lift, Land, Dig, Resign }
 
 /// <summary>The only way anything outside the sim changes it. Replays and lockstep will carry these.</summary>
 public sealed class Command
@@ -194,8 +203,9 @@ public sealed class Command
 }
 
 /// <summary>Taken: an enemy has made this one his own; the owner of the event is the one who lost it. Eliminated: a player has no buildings left.
-/// Launch: an interceptor or a scarab leaves. Recalled: a unit was pulled from one place to another.</summary>
-public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled }
+/// Launch: an interceptor or a scarab leaves. Recalled: a unit was pulled from one place to another. Lifted, Landed: a building starts to rise or to settle down.
+/// Tunneled: a unit went in at one end of a tunnel (From) and came out at the other (To).</summary>
+public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled }
 
 public struct SimEvent
 {

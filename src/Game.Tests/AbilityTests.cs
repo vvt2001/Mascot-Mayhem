@@ -431,6 +431,7 @@ public partial class SimTests
     public void The_searchlight_reveals_a_place_far_away()
     {
         S s = Arena();
+        s.PlaceStatic(Def("jus_hq"), 1, 16, 18);
         Entity tower = Full(s.PlaceStatic(Def("jus_comsat"), 1, 20, 20)), ling = Put(s, "ruffian", 0, 90, 90);
         ling.Burrowed = true;
         Run(s, 4);
@@ -447,7 +448,7 @@ public partial class SimTests
         S s = Arena();
         Player p = s.Players[1];
         p.Minerals = p.Gas = 1000;
-        s.PlaceStatic(Def("jus_hq"), 1, 10, 10);
+        s.PlaceStatic(Def("jus_hq"), 1, 16, 18);
         Entity silo = s.PlaceStatic(Def("jus_silo"), 1, 20, 20), ghost = Put(s, "otomo_ghost", 1, 60, 60);
         Entity pool = s.PlaceStatic(Def("adv_pool"), 0, 66, 60), knight = Dummy(s, "novelknight", 0, 68, 64), safe = Dummy(s, "novelknight", 0, 85, 60);
         FixVec2 at = S.CellCenter(67, 61);

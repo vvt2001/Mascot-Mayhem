@@ -54,5 +54,6 @@
   "pro_citadel": { "w": 66, "h": 51, "below": 14, "frames": 8, "stages": 3, "variants": 1, "strike": 0 },
   "pro_archives": { "w": 54, "h": 51, "below": 14, "frames": 8, "stages": 3, "variants": 1, "strike": 0 },
   "pro_observatory": { "w": 54, "h": 51, "below": 14, "frames": 8, "stages": 3, "variants": 1, "strike": 0 },
-  "pro_tribunal": { "w": 54, "h": 61, "below": 14, "frames": 8, "stages": 3, "variants": 1, "strike": 0 }
+  "pro_tribunal": { "w": 54, "h": 61, "below": 14, "frames": 8, "stages": 3, "variants": 1, "strike": 0 },
+  "adv_tunnel": { "w": 38, "h": 43, "below": 15, "frames": 8, "stages": 3, "variants": 1, "strike": 0 }
 }

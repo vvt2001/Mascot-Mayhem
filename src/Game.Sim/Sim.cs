@@ -141,7 +141,7 @@ public sealed partial class Sim
         {
             Entity e = Entities[i];
             if (!e.Alive) continue;
-            if (e.IsUnit) UpdateUnit(e);
+            if (e.Roams) UpdateUnit(e);
             else if (e.Def.Armed && e.Complete && e.MorphTo == 0) Defend(e);   // here and not with the other buildings: it needs the grid
         }
         MoveUnits();
@@ -197,8 +197,9 @@ public sealed partial class Sim
         Events.Add(new SimEvent { Type = SimEventType.Death, Entity = e.Id, Owner = e.Owner, Def = e.Def, From = e.Pos, To = e.Pos });
         if (e.IsBuilding) StopResearch(e, false);
         e.Alive = false;
-        if (!e.IsUnit) FillFootprint(e, 0);
+        if (!e.Roams) FillFootprint(e, 0);
         if (e.IsBuilding) StarveCreep(e);
+        if (Get(e.Exit) is { } end) end.Exit = 0;
         // Small craft are lost without their carrier. Shots already on their way go on.
         if (e.Def.Launches >= 0)
             for (int i = 0; i < SlotCount; i++)
@@ -275,7 +276,7 @@ public sealed partial class Sim
         return true;
     }
 
-    /// <summary>Has a finished building of this kind, or one that it was upgraded into.</summary>
+    /// <summary>Has a finished building of this kind, or one that it was upgraded into. It may be up in the air.</summary>
     public bool Owns(int player, int building)
     {
         for (int i = 0; i < SlotCount; i++)
@@ -288,7 +289,7 @@ public sealed partial class Sim
 
     public bool CountsAs(EntityDef d, int building)
     {
-        for (int i = d.Index; i >= 0; i = Data.Entities[i].From) if (i == building) return true;
+        for (int i = d.Lands >= 0 ? d.Lands : d.Index; i >= 0; i = Data.Entities[i].From) if (i == building) return true;
         return false;
     }
 
@@ -306,7 +307,7 @@ public sealed partial class Sim
     public bool CanTrain(Entity b, EntityDef d) =>
         b.Complete && Array.IndexOf(b.Def.Trains, d.Index) >= 0 && HasTech(b.Owner, d) && (d.NeedsAddon < 0 || AddonOn(b) is { Complete: true } a && a.Def.Index == d.NeedsAddon)
         && (!d.IsMissile || !b.Loaded && b.TrainQueue.Count == 0)
-        && !b.Unpowered && !b.Phantom && (b.Def.Launches < 0 || Stock(b) + b.TrainQueue.Count < StatsOf(b).Hangar);
+        && !b.Unpowered && !b.Phantom && (b.IsUnit || b.Shift == 0) && (b.Def.Launches < 0 || Stock(b) + b.TrainQueue.Count < StatsOf(b).Hangar);
 
     // ---- Passengers ----
 
@@ -385,6 +386,7 @@ public sealed partial class Sim
     private void Apply(Command c)
     {
         Player p = Players[c.Player];
+        if (c.Type == CommandType.Resign) { p.Resigned = true; return; }
         if (c.Type == CommandType.Upgrade)
         {
             if (c.Def <= 0 || c.Def >= Data.Entities.Length) return;
@@ -408,6 +410,16 @@ public sealed partial class Sim
                 else if (Get(id) is { IsBuilding: true, Complete: false } b && b.Owner == c.Player) ApplyBuilding(p, b, c);
             return;
         }
+        if (c.Type is CommandType.Lift or CommandType.Dig)
+        {
+            foreach (int id in c.Units)
+            {
+                if (Get(id) is not { IsBuilding: true } b || b.Owner != c.Player) continue;
+                if (c.Type == CommandType.Lift) Lift(b);
+                else if (CanDig(b)) { Dig(b, c.CellX, c.CellY); return; }
+            }
+            return;
+        }
         if (c.Type is CommandType.Train or CommandType.CancelTrain or CommandType.Rally)
         {
             foreach (int id in c.Units)
@@ -417,7 +429,7 @@ public sealed partial class Sim
 
         _group.Clear();
         foreach (int id in c.Units)
-            if (Get(id) is { IsUnit: true, Container: 0, MorphTo: 0, Burrowed: false, Forming: false, Def: { IsMine: false, IsLaunched: false } } u && u.Owner == c.Player && !_group.Contains(u)) _group.Add(u);
+            if (Get(id) is { Roams: true, Container: 0, MorphTo: 0, Burrowed: false, Forming: false, Def: { IsMine: false, IsLaunched: false } } u && u.Owner == c.Player && !_group.Contains(u)) _group.Add(u);
         if (c.Type == CommandType.Unload)
             foreach (int id in c.Units) if (Get(id) is { IsBuilding: true, Def.Cargo: > 0 } bunker && bunker.Owner == c.Player) Unload(bunker);
         if (_group.Count == 0) return;
@@ -450,7 +462,7 @@ public sealed partial class Sim
                 break;
             case CommandType.Load:
                 foreach (Entity e in _group)
-                    if (CanBoard(e, target)) Give(e, new Order { Type = OrderType.Load, Target = target!.Id }, c.Queued);
+                    if (CanBoard(e, target) || CanEnter(e, target)) Give(e, new Order { Type = OrderType.Load, Target = target!.Id }, c.Queued);
                 break;
             case CommandType.Unload:
                 foreach (Entity e in _group)
@@ -462,6 +474,11 @@ public sealed partial class Sim
             case CommandType.Recharge:
                 foreach (Entity e in _group)
                     if (CanRecharge(e, target)) Give(e, new Order { Type = OrderType.Recharge, Target = target!.Id, Goal = target.Pos }, c.Queued);
+                break;
+            case CommandType.Land:
+                // One place is for one building.
+                if (_group.Find(e => e.Aloft) is { } ship && CanPlace(Data.Entities[ship.Def.Lands], c.Player, c.CellX, c.CellY))
+                    Give(ship, new Order { Type = OrderType.Land, CellX = c.CellX, CellY = c.CellY, Goal = SiteCenter(ship.Def, c.CellX, c.CellY) }, c.Queued);
                 break;
             case CommandType.Hold:
                 foreach (Entity e in _group) Give(e, new Order { Type = OrderType.Hold }, c.Queued);
@@ -542,6 +559,7 @@ public sealed partial class Sim
                 break;
             case CommandType.CancelBuild:
                 if (b.Complete) return;
+                if (b.Dug) { Remove(b); break; }   // it was free, and nobody turned into it
                 p.Minerals += b.Def.Cost * 3 / 4;
                 p.Gas += b.Def.Gas * 3 / 4;
                 FixVec2 at = b.Pos;
@@ -571,7 +589,7 @@ public sealed partial class Sim
     /// <summary>Turns a building or unit into a better one, or starts an add-on next to a building.</summary>
     private void Upgrade(Player p, Entity e, EntityDef d)
     {
-        if (!e.Complete || e.MorphTo != 0 || e.Research != 0 || e.Burrowed || e.Shift > 0 || e.Disabled || e.Phantom || !p.Has(d.NeedsUpgrade) || e.Container != 0 || !p.CanAfford(d) || !HasTech(p.Id, d) || e.TrainQueue.Count > 0 && !e.Def.Larvae) return;
+        if (!e.Complete || e.MorphTo != 0 || e.Research != 0 || e.Burrowed || e.Aloft || e.Shift > 0 || e.Disabled || e.Phantom || !p.Has(d.NeedsUpgrade) || e.Container != 0 || !p.CanAfford(d) || !HasTech(p.Id, d) || e.TrainQueue.Count > 0 && !e.Def.Larvae) return;
         if (d.AddonOf >= 0)
         {
             if (!CanAddOn(e, d)) return;
@@ -596,7 +614,7 @@ public sealed partial class Sim
     public bool CanAddOn(Entity b, EntityDef d)
     {
         (int x, int y) = AddonSite(b);
-        return b.Complete && b.Def.Index == d.AddonOf && AddonOn(b) == null && CanPlace(d, b.Owner, x, y);
+        return b.Complete && b.Shift == 0 && b.Def.Index == d.AddonOf && AddonOn(b) == null && CanPlace(d, b.Owner, x, y);
     }
 
     private void CancelMorph(Player p, Entity e)
@@ -733,7 +751,7 @@ public sealed partial class Sim
         if (Allied(player, e.Owner)) return true;
         if (e.Inside || e.Hidden && (e.Detected & Players[player].Allies) == 0) return false;
         byte[] v = Players[player].Vision;
-        if (e.IsUnit) return v[CellOf(e.Pos)] == 2;
+        if (e.Roams) return v[CellOf(e.Pos)] == 2;
         for (int y = 0; y < e.Def.Height; y++)
             for (int x = 0; x < e.Def.Width; x++)
                 if (v[(e.CellY + y) * N + e.CellX + x] == 2) return true;
@@ -762,7 +780,7 @@ public sealed partial class Sim
         foreach (Player p in Players)
         {
             bool any = false;
-            for (int i = 0; i < SlotCount && !any; i++) any = Entities[i].Alive && Entities[i].Owner == p.Id && Entities[i].IsBuilding;
+            for (int i = 0; i < SlotCount && !any && !p.Resigned; i++) any = Entities[i].Alive && Entities[i].Owner == p.Id && Entities[i].IsBuilding;
             if (!any && !p.Defeated)
             {
                 p.Defeated = true;
@@ -793,7 +811,7 @@ public sealed partial class Sim
             h.Add(e.Id); h.Add(e.Owner); h.Add(e.Def.Index); h.Add(e.Pos); h.Add(e.Hp);
             h.Add((long)e.Order.Type); h.Add(e.Order.Slot); h.Add(e.Order.HomeSlot); h.Add(e.Order.Target); h.Add(e.OrderQueue.Count);
             h.Add(e.Target); h.Add(e.Foe); h.Add(e.Cooldown); h.Add(e.Windup); h.Add(e.Carry); h.Add(e.CarryGas ? 1 : 0); h.Add(e.Inside ? 1 : 0); h.Add(e.Container); h.Add(e.MorphTo); h.Add(e.MorphProgress); h.Add(e.Larvae); h.Add(e.LarvaTimer); foreach (int egg in e.Eggs) h.Add(egg); h.Add(e.MineTimer);
-            h.Add(e.Progress); h.Add(e.Complete ? 1 : 0); h.Add(e.TrainQueue.Count); h.Add(e.TrainProgress); h.Add(e.Amount); h.Add(e.Miner);
+            h.Add(e.Progress); h.Add(e.Complete ? 1 : 0); h.Add(e.TrainQueue.Count); h.Add(e.TrainProgress); h.Add(e.Amount); h.Add(e.Miner); h.Add(e.Exit); h.Add(e.Dug ? 1 : 0);
             h.Add(e.HasRally ? 1 : 0); h.Add(e.Rally); h.Add(e.RallyTarget);
             h.Add(e.Energy); h.Add(e.Matrix); h.Add(e.Stim); h.Add(e.Lockdown); h.Add(e.Ensnare); h.Add(e.Plague); h.Add(e.Irradiate); h.Add(e.MatrixTime); h.Add(e.AcidTime); h.Add(e.Acid);
             h.Add(e.Shift); h.Add(e.Parasites); h.Add(e.Detected); h.Add(e.Mines); h.Add(e.Life); h.Add(e.Research); h.Add(e.ResearchProgress); h.Add(e.BillMinerals); h.Add(e.BillGas);

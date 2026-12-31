@@ -18,7 +18,7 @@ public sealed partial class Sim
         for (int i = SlotCount - 1; i >= 0; i--)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.IsUnit || e.Container != 0) continue;
+            if (!e.Alive || !e.Roams || e.Container != 0) continue;
             int c = CellOf(e.Pos), b = c / N / Bucket * B + c % N / Bucket;
             _bucketNext[i] = _bucketHead[b];
             _bucketHead[b] = i;
@@ -33,7 +33,8 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity b = Entities[i];
-            if (!b.Alive || !b.IsBuilding) continue;
+            if (!b.Alive || !b.IsBuilding || b.Aloft) continue;
+            if (b.Shift > 0) { b.Shift--; continue; }   // still settling down
             Player p = Players[b.Owner];
             if (!b.Complete)
             {
@@ -188,6 +189,7 @@ public sealed partial class Sim
             case OrderType.Repair: Repair(e); break;
             case OrderType.Merge: Merge(e); break;
             case OrderType.Recharge: Recharge(e); break;
+            case OrderType.Land: Land(e); break;
             case OrderType.Nuke:
                 if (!Zones.Exists(z => z.Caller == e.Id)) NextOrder(e);
                 break;
@@ -212,7 +214,8 @@ public sealed partial class Sim
         if (e.Cooldown > 0) e.Cooldown--;
         if (e.Windup == 0) return false;
         Entity? t = Get(e.Target);
-        if (t == null || t.Inside || !IsVisible(e.Owner, t)) { e.Windup = 0; return false; }
+        // The target may have taken off, or landed, in the meantime.
+        if (t == null || t.Inside || !IsVisible(e.Owner, t) || e.Def.WeaponAgainst(t.Def) == null) { e.Windup = 0; return false; }
         if (--e.Windup == 0) Hit(e, t);
         return true;
     }
@@ -251,6 +254,7 @@ public sealed partial class Sim
     private void Board(Entity e)
     {
         Entity? carrier = Get(e.Order.Target);
+        if (carrier is { Def.IsTunnel: true }) { Crawl(e, carrier); return; }
         if (!CanBoard(e, carrier)) { NextOrder(e); return; }
         if (EdgeDistance(e, carrier!) > Reach) { Chase(e, carrier!); return; }
         e.OrderQueue.Clear();
@@ -287,13 +291,20 @@ public sealed partial class Sim
     public static Fix EdgeDistance(Entity unit, Entity other)
     {
         if (other.IsUnit) return (other.Pos - unit.Pos).Length - unit.Def.Radius - other.Def.Radius;
-        return RectDistance(unit.Pos, other.CellX, other.CellY, other.Def) - unit.Def.Radius;
+        return DistanceTo(unit.Pos, other) - unit.Def.Radius;
     }
 
     private static Fix RectDistance(FixVec2 p, int cx, int cy, EntityDef d)
     {
         Fix dx = Fix.Max(Fix.Zero, Fix.Max(Fix.FromInt(cx) - p.X, p.X - Fix.FromInt(cx + d.Width)));
         Fix dy = Fix.Max(Fix.Zero, Fix.Max(Fix.FromInt(cy) - p.Y, p.Y - Fix.FromInt(cy + d.Height)));
+        return new FixVec2(dx, dy).Length;
+    }
+
+    /// <summary>For a building in the air, which stands on no cells.</summary>
+    private static Fix RectDistance(FixVec2 p, FixVec2 center, EntityDef d)
+    {
+        Fix dx = Fix.Max(Fix.Zero, Fix.Abs(p.X - center.X) - Fix.FromInt(d.Width) * Half), dy = Fix.Max(Fix.Zero, Fix.Abs(p.Y - center.Y) - Fix.FromInt(d.Height) * Half);
         return new FixVec2(dx, dy).Length;
     }
 
@@ -726,7 +737,7 @@ public sealed partial class Sim
                     for (int k = _bucketHead[y * B + x]; k >= 0; k = _bucketNext[k])
                     {
                         Entity b = Entities[k];
-                        if (k == i || b.Burrowed || b.Def.IsMine || b.Def.IsLaunched || b.Order.Type == OrderType.Gather || b.Def.Flying != a.Def.Flying) continue;
+                        if (k == i || b.Aloft || b.Burrowed || b.Def.IsMine || b.Def.IsLaunched || b.Order.Type == OrderType.Gather || b.Def.Flying != a.Def.Flying) continue;
                         FixVec2 d = a.Pos - b.Pos;
                         Fix min = a.Def.Radius + b.Def.Radius, d2 = d.LengthSquared;
                         if (d2 >= min * min) continue;
@@ -748,7 +759,7 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.IsUnit || e.Container != 0) continue;
+            if (!e.Alive || !e.Roams || e.Container != 0) continue;
             if (e.Def.Flying) { e.Pos = Clamp(e.Pos + e.Step + _push[i]); continue; }
             int cell = CellOf(e.Pos);
             if (Occupancy[cell] != 0)

@@ -5,7 +5,7 @@ obj/
 Tools/
 *.log
 # Start file and engine of the machine the game is made on
-Choi.bat
+Play.bat
 # Reference art made by others, and the setup of that machine
 ref images/
-may-kia/
+remote-setup/

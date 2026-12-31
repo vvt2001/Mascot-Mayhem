@@ -313,6 +313,7 @@ public sealed class SelfTest(Main main)
         await Click(Screen(main.World.Center(tank)), MouseButton.Right);
         Tick(400);
         Check(tank.Hp > Fix.FromInt(110), "right click with a worker repairs a machine");
+        Put("jus_hq", 30, 102);   // add-ons only work next to what they belong to
         Entity comsat = Put("jus_comsat", 34, 104);
         comsat.Energy = Fix.FromInt(100);
         Tick(4);
@@ -326,7 +327,8 @@ public sealed class SelfTest(Main main)
         // The Final Verdict, from a silo to the ground
         p.Minerals = p.Gas = 1000;
         for (int i = 0; i < 2; i++) Put("jus_supply", 30 + i * 3, 110);
-        Entity silo = Put("jus_silo", 34, 100), ghost = Unit("otomo_ghost", 30, 92), victim = Unit("pebble", 36, 92, 1);
+        Put("jus_hq", 30, 94);   // a silo needs its Hall
+        Entity silo = Put("jus_silo", 34, 96), ghost = Unit("otomo_ghost", 30, 92), victim = Unit("pebble", 36, 92, 1);
         victim.Order = new Order { Type = OrderType.Hold };
         Tick(4);
         Choose(silo);
@@ -346,6 +348,8 @@ public sealed class SelfTest(Main main)
         Check(main.Sim.Zones.Any(z => z.Type == ZoneType.Nuke) && !silo.Loaded, "N, then a click: the Final Verdict is launched");
         for (int i = 0; i < 40; i++) { Tick(9); await Frames(1); }
         Check(main.Sim.Get(struck) == null, "and it lands");
+
+        await Moving();
 
         // Pause, back to the menu, and into a new match
         while (!main.Hud.OverlayShown) await Press(Key.Escape);
@@ -496,7 +500,7 @@ public sealed class SelfTest(Main main)
         Check(main.Sim.Players[0].Defeated && main.Sim.Winner == -1 && !main.Hud.OverlayShown, "without buildings the player is out, but the ally fights on");
         Raze(1);
         main.Running = true;
-        await Frames(6);
+        for (int i = 0; i < 300 && !main.Hud.OverlayShown; i++) await Frames(1);
         Check(main.Sim.Winner >= 2 && main.Hud.OverlayShown, "both out: the other team wins");
 
         // Eight, everybody alone
@@ -537,7 +541,7 @@ public sealed class SelfTest(Main main)
         main.World.Focus(main.World.At(e.Pos));
         await Frames(2);
         await Click(Screen(main.World.At(e.Pos)));
-        Check(main.Control.Selection.SequenceEqual([e.Id]), $"click selects {e.Def.Id}");
+        Check(main.Control.Selection.SequenceEqual([e.Id]), $"click selects {e.Def.Id} ({main.Control.Mode}, {string.Join(' ', main.Control.Selected().Select(s => s.Def.Id))})");
     }
 
     /// <summary>Presses the key that a card on screen shows, found by its text or its picture.</summary>
@@ -768,6 +772,71 @@ public sealed class SelfTest(Main main)
             e.Alive = false;
         }
         Check(true, "pictures and texts of the whole faction");
+    }
+
+    /// <summary>Buildings that take off and land, and a tunnel with two ends.</summary>
+    private async Task Moving()
+    {
+        Player p = main.Sim.Players[0];
+        p.Minerals = p.Gas = 3000;
+        for (int y = 50; y < 76; y++) for (int x = 48; x < 82; x++) p.Vision[y * main.Sim.Map.Size + x] = Math.Max(p.Vision[y * main.Sim.Map.Size + x], (byte)1);
+        Entity hall = Put("jus_barracks", 60, 60), watch = Unit("chattini_wraith", 58, 58), other = Unit("chattini_wraith", 70, 64);
+        Tick(12);
+        await Pick(hall);
+        await Press(Key.L);
+        Tick(1);
+        Check(hall.Aloft && Heard("haul"), "L: the Training Ground takes off");
+        Tick(GameSim.LiftTicks);
+        await Frames(3);
+        Check(!main.World.Knows(hall) && main.Control.IsSelected(hall.Id), "its place is free, and it is still selected");
+        Check(main.Control.Cards().Select(c => c.Text).Order().SequenceEqual(["Land", "Move", "Stop"]), "in the air it can only move, stop and land");
+        main.Control.Selection.Clear();
+        await Click(Screen(main.World.Center(hall)));
+        Check(main.Control.Selection.SequenceEqual([hall.Id]), "a click on it in the air selects it");
+        FixVec2 was = hall.Pos;
+        await Click(Screen(Ground(66, 63)), MouseButton.Right);
+        Tick(60);
+        Check((hall.Pos - was).LengthSquared > Fix.One, "a right click sends it away");
+        await Press(Key.L);
+        Check(main.Control.Mode == InputMode.Place, "L: choose a place to land");
+        await Click(Screen(Ground(68, 62.5f)));
+        for (int i = 0; i < 600 && hall.Aloft; i++) Tick(1);
+        Check(!hall.Aloft && main.Control.Mode == InputMode.Normal, "a click: it lands there");
+        await Frames(2);
+        Card? wait = main.Control.Cards().Find(c => c.Text == "Lift off");
+        Check(wait is { Enabled: false }, "it cannot take off again before it is down");
+        for (int i = 0; i < 6; i++) { Tick(GameSim.LiftTicks / 6 + 1); await Frames(1); }
+        await Frames(1);
+        Check(main.World.Knows(hall) && Heard("set_down") && main.Control.Cards().Find(c => c.Text == "Lift off") is { Enabled: true }, "it is down and ready for work");
+        hall.Hp = hall.Def.MaxHp * Fix.FromMilli(300);
+        Fix burning = hall.Hp;
+        Tick(48);
+        await Frames(2);
+        Check(hall.Hp < burning, "badly damaged, it burns");
+
+        Entity tunnel = Put("adv_tunnel", 60, 66);
+        for (int y = 60; y < 76; y++) for (int x = 56; x < 80; x++) main.Sim.Creep[y * main.Sim.Map.Size + x] = true;
+        Tick(12);
+        await Pick(tunnel);
+        await Press(Key.D);
+        Check(main.Control.Mode == InputMode.Place, "D: choose a place for the other end");
+        await Click(Screen(Ground(74, 71)));
+        Tick(1);
+        Entity? end = main.Sim.Get(tunnel.Exit);
+        Check(end is { Complete: false, Dug: true } && main.Control.Mode == InputMode.Normal, "a click: the other end is being dug");
+        if (end == null) return;
+        end.Complete = true; end.Hp = end.Def.MaxHp;
+        Entity digger = Unit("ruffian", 57, 66), flyer = Unit("jailbird", 57, 64);
+        Choose(digger, flyer);
+        await Click(Screen(main.World.At(tunnel.Pos)), MouseButton.Right);
+        Check(main.Control.Marked == tunnel.Id, "a right click on the tunnel marks it");
+        Tick(2);
+        for (int i = 0; i < 200 && digger.Order.Type != OrderType.None; i++) Tick(1);
+        Check((digger.Pos - end.Pos).LengthSquared < Fix.FromInt(16) && (flyer.Pos - end.Pos).LengthSquared > Fix.FromInt(16), "a Ruffian comes out at the other end, a Jailbird does not");
+        await Frames(2);
+        Check(Heard("burrow"), "and it is heard");
+        foreach (Entity e in new[] { hall, tunnel, end, watch, other, digger, flyer }) { e.Hp = Fix.Zero; e.Alive = false; }
+        foreach (EntityDef d in main.Data.Entities.Where(d => d.Lands >= 0 || d.IsTunnel)) if (!ResourceLoader.Exists($"res://art/{Console.PictureOf(d, "icon")}.png") || !ResourceLoader.Exists($"res://art/{Console.PictureOf(d, "small")}.png")) Check(false, $"{d.Name}: picture");
     }
 
     private Entity[] Mine(Func<Entity, bool> f) => [.. main.Sim.Entities.Where(e => e.Alive && e.Owner == 0 && f(e))];

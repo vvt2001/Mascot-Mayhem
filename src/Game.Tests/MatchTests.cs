@@ -134,10 +134,10 @@ public class MatchFileTests : MatchTests
         MatchStart start = Start(MapKind.Duet, 2);
         using var file = new MemoryStream();
         var match = new Match(Data, start);
-        new MatchFile(new MatchInfo { Kind = "save", Name = "Quái ½", Start = start, Picture = [1, 2, 3], Winner = -2 }, match.Log, match.Save(), [7]).Write(file);
+        new MatchFile(new MatchInfo { Kind = "save", Name = "Café ½", Start = start, Picture = [1, 2, 3], Winner = -2 }, match.Log, match.Save(), [7]).Write(file);
         byte[] whole = file.ToArray();
         MatchFile read = MatchFile.Read(new MemoryStream(whole));
-        Assert.Equal("Quái ½", read.Info.Name);
+        Assert.Equal("Café ½", read.Info.Name);
         Assert.Equal([1, 2, 3], read.Info.Picture);
         Assert.Equal([7], read.View);
         Assert.Equal(-2, MatchFile.ReadInfo(new MemoryStream(whole)).Winner);

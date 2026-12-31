@@ -31,6 +31,7 @@ public static partial class Buildings
         new("adv_nest", 3, 3, 4, 1, true, BookNest),
         new("adv_cavern", 3, 3, 4, 1, true, KnightHall),
         new("adv_mound", 3, 2, 8, 1, true, InkPool),
+        new("adv_tunnel", 2, 2, 8, 1, true, EscapeTunnel),
         new("larva", 1, 1, 4, 1, false, Larva),
         new("egg", 1, 1, 4, 1, false, Egg),
         new("jus_hq", 4, 4, 4, 1, true, Courthouse),

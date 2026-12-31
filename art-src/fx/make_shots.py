@@ -595,6 +595,86 @@ abba
 .bbbbc.
 abbbbba
 .aabaa."""]),
+# On buildings that burn: flames that stand up, and smoke that rises and spreads
+'blaze': (dict(r='c8301c', o='ff8a24', y='ffd451', w='fff7c8'), False, ["""
+....r.....
+....rr....
+.r..ror...
+.r.roor...
+...roorr..
+..rooyor.r
+.rroyyoor.
+.royyyyor.
+rooywwyoor
+royywwyyor
+royywwyyor
+.royyyyor.
+..rroorr..""", """
+.....r....
+...r.r....
+...rr...r.
+..rorr..r.
+..roor....
+.rroyorr..
+.royyoor..
+rooyyyyor.
+royywyyoor
+royywwyyor
+rooywwyoor
+.rooyyoor.
+..rroorr..""", """
+...r......
+.r........
+.r..rr....
+...rorr...
+..rroor.r.
+..royoorr.
+.rroyyyor.
+.royyyyoor
+rooywyyyor
+royywwyyor
+royywwyoor
+.rooyyoor.
+..rroorr..""", """
+......r...
+...r..r...
+...rr.....
+r.rrorr...
+..roor.r..
+.rroyorr..
+.rooyyyor.
+.royyyyor.
+rooyywyoor
+royywwyyor
+rooywwyyor
+.royyyoor.
+..rroorr.."""]),
+'smoke': (dict(a='2a2635', b='45404f', c='625d6c', d='858090'), False, ["""
+.bcc.
+bccdc
+bbccc
+.abb.""", """
+..bcc...
+.bccddc.
+bbccddcb
+abbccccb
+.abbcbb.
+...aab..""", """
+...bbcc....
+.bbccddcc..
+bbbccdddcb.
+bbbbccddccb
+abbbbccccbb
+.aabbbccbb.
+...aabbaa..""", """
+....bbc.bb..
+..bbccdcccb.
+.bbcccdd.ccb
+bb.bccccdccb
+bbbbbccccc.b
+.abbb.bccbb.
+..aabbbbaa..
+.....aa....."""]),
 }
 SHOTS['shard'][0].update(v='a05cf5', u='dcc0ff', e='4f2fa8', b='4f9bf5', c='c0e8ff', f='234f9c')
 

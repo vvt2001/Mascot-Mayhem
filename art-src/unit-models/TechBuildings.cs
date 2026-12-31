@@ -127,6 +127,55 @@ public static partial class Buildings
         if (f < 5) Clods(s, 0, 0, Math.Min(f, 2), f is 1 or 2 ? 1.5f : 1.2f);
     }
 
+    /// <summary>The way out: a hole under the bars of a cell, and the Ruffian who is still at it.</summary>
+    private static void EscapeTunnel(Shape s, int f, int _)
+    {
+        const float hz = 0.9f * Deep;
+        Func<Vector3, Mat> earth = p => MathF.Sin(p.X * 9 + p.Y * 5) * MathF.Sin(p.Z * 8 - p.Y * 7) > 0.42f ? M(0xa87a50) : MathF.Sin(p.X * 13) * MathF.Sin(p.Z * 11 + 2) > 0.62f ? M(0x5f4530) : M(0x7d5a3c);
+        s.Egg(0, 0.02f, 0, 0.94f, 0.14f, hz, earth);
+        // What came out of the hole lies around it, high at the back and low in front
+        s.Blend(0.16f, () =>
+        {
+            for (int i = 0; i < 9; i++)
+            {
+                (float sn, float c) = MathF.SinCos(i * MathF.Tau / 9 + 0.35f);
+                float high = 0.24f - sn * 0.14f;
+                s.Egg(c * 0.66f, high * 0.5f, 0.06f + sn * 0.62f, 0.27f, high + 0.06f, 0.24f, earth);
+            }
+        });
+        s.Egg(0, 0.17f, 0.10f, 0.50f, 0.07f, 0.44f, new Mat(0x120c1e));
+        // The cell above it: two stubs of wall and bars that somebody has bent apart
+        Func<Vector3, Mat> wall = Bricks(0x7d739f, 0x40376a, 0x8d83b4, 0.34f, 0.22f);
+        s.Box(-0.74f, 0.62f, -0.50f, 0.20f, 0.62f, 0.18f, 0.04f, wall);
+        s.Box(0.76f, 0.46f, -0.50f, 0.18f, 0.46f, 0.18f, 0.04f, wall);
+        Rock(s, 0.70f, 1.00f, -0.48f, 0.14f, 5, 0x7d739f);
+        s.Limb(V(-0.60f, 1.14f, -0.48f), V(0.30f, 1.20f, -0.48f), 0.065f, 0.065f, Iron);
+        for (int i = 0; i < 4; i++)
+        {
+            float x = -0.42f + i * 0.28f, bend = i < 2 ? -0.17f + i * 0.02f : 0.17f;
+            bool broken = i == 3;
+            s.Rope([V(x, 0.20f, -0.46f), V(x + bend, 0.62f, -0.40f), V(x + (broken ? bend * 1.5f : bend * 0.4f), broken ? 0.98f : 0.92f, -0.44f), V(x + (broken ? bend * 1.9f : 0), broken ? 1.10f : 1.18f, -0.48f)], 0.055f, 0.055f, _ => Steel);
+        }
+        // A chain nobody wears any more, and the spoon that did it all
+        s.Ring(V(0.62f, 0.32f, 0.70f), V(0.1f, 1, 0.5f), 0.13f, 0.045f, Steel);
+        for (int i = 0; i < 4; i++) s.Ring(V(0.46f - i * 0.12f, 0.24f - i * 0.03f, 0.80f + (i % 2) * 0.05f), i % 2 == 0 ? V(0, 1, 0.3f) : V(0, 0.3f, 1), 0.065f, 0.028f, Iron);
+        s.In(Turn(0, 0, 16) * Move(-0.80f, 0.16f, 0.36f), () => { s.Limb(V(0, 0, 0), V(0, 0.62f, 0), 0.04f, 0.045f, Steel); s.Egg(0, 0.76f, 0, 0.13f, 0.19f, 0.06f, n => n.Z > 0.3f ? Metal(0xd5dcec) : Steel); });
+        // Digging with both paws in turn, and what flies out behind
+        float w = f * MathF.Tau / 8, bob = MathF.Sin(w * 2) * 0.05f;
+        s.In(Size(0.95f) * Turn(MathF.Sin(w) * 9, -74, 0) * Move(0.02f + MathF.Sin(w) * 0.05f, 0.62f + bob, 0.04f), () => { Mascots.RuffianHead(s, true, false); s.Ring(V(-0.10f, -0.34f, 0), V(0.3f, 1, 0), 0.25f, 0.075f, M(0x3f6be0)); });
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float reach = MathF.Sin(w + (side > 0 ? MathF.PI : 0)), x = side * 0.30f;
+            s.Limb(V(x * 0.8f, 0.16f, 0.22f), V(x * (1 + MathF.Max(0, reach) * 0.35f), 0.24f + MathF.Max(0, reach) * 0.42f, 0.54f + reach * 0.08f), 0.11f, 0.14f, M(0xf6e7cc));
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            float t = ((f + i * 2.7f) / 8) % 1, side = i % 2 == 0 ? 1 : -1, size = 0.11f - i % 3 * 0.018f;
+            s.In(Turn(t * 300, i * 60, 20) * Move(side * (0.34f + t * 0.60f), 0.36f + 3.6f * t * (1 - t), 0.50f + i * 0.03f), () => s.Box(0, 0, 0, size, size, size, 0.02f, M(i % 2 == 0 ? 0xc08d5c : 0x93683f)));
+        }
+        Meadow(s, 0.94f, hz + 0.02f, 211, 8);
+    }
+
     private static void EyeTower(Shape s, int f, int _)
     {
         const float hz = 0.9f * Deep;

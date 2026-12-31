@@ -77,6 +77,7 @@ void Duel()
 void Ai(int matches, int a, int b)
 {
     var results = new (int Winner, int Ticks, bool Swapped)[matches];
+    var moved = new (int Lifted, int Landed, int Dug, int Tunneled)[matches];
     Parallel.For(0, matches, i =>
     {
         bool swap = i % 2 == 1;
@@ -88,6 +89,11 @@ void Ai(int matches, int a, int b)
             c.Clear();
             foreach (SimpleAi x in ai) x.Think(s, c);
             s.Step(c);
+            foreach (SimEvent e in s.Events)
+                if (e.Type == SimEventType.Lifted) moved[i].Lifted++;
+                else if (e.Type == SimEventType.Landed) moved[i].Landed++;
+                else if (e.Type == SimEventType.Tunneled) moved[i].Tunneled++;
+                else if (e.Type == SimEventType.BuildingDone && s.Get(e.Entity) is { Dug: true }) moved[i].Dug++;
         }
         if (s.Winner < 0)
             foreach (Player p in s.Players)
@@ -98,6 +104,7 @@ void Ai(int matches, int a, int b)
     int first = results.Count(r => r.Winner >= 0 && r.Winner == (r.Swapped ? 1 : 0)), unfinished = results.Count(r => r.Winner < 0);
     double[] minutes = [.. results.Select(r => r.Ticks / 60.0 / S.TicksPerSecond).Order()];
     Console.WriteLine($"{matches} matches: {data.Factions[a].Name} {first}, {data.Factions[b].Name} {matches - first - unfinished}, unfinished/draw {unfinished}. Bottom-left wins {results.Count(r => r.Winner == 0)}. Length min/median/max: {minutes[0]:F1}/{minutes[matches / 2]:F1}/{minutes[^1]:F1} min");
+    Console.WriteLine($"  buildings taken off {moved.Sum(m => m.Lifted)}, landed {moved.Sum(m => m.Landed)}; second tunnel ends {moved.Sum(m => m.Dug)}, units through them {moved.Sum(m => m.Tunneled)}");
 }
 
 // Every level against the next one, both with the same faction, half the time from the other corner.

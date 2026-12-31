@@ -364,7 +364,7 @@ public partial class Hud(Main main) : Control
                 Sound.Play("built", 0.8f);
                 Say($"{e.Def.Name} complete", 2);
             }
-            else if (e.Type == SimEventType.BuildFailed && mine) Refuse($"Cannot build {e.Def.Name}");
+            else if (e.Type == SimEventType.BuildFailed && mine) Refuse(main.Sim.Get(e.Entity) is { Aloft: true } ? $"{e.Def.Name} cannot land there" : $"Cannot build {e.Def.Name}");
             else if (e.Type == SimEventType.ResearchDone && mine)
             {
                 Report(e.To, new Color("d29bff"), main.Data.Upgrades[e.What].Levels > 1 ? 0.5f + 0.15f * p.Levels[e.What] : 0.75f);
@@ -471,11 +471,11 @@ public partial class Minimap(Main main) : Control
         for (int s = 0; s < main.Sim.SlotCount; s++)
         {
             Entity e = main.Sim.Entities[s];
-            if (!e.Alive || !(e.IsUnit ? main.World.Visible_(e) : main.World.Knows(e))) continue;
+            if (!e.Alive || !(e.Roams ? main.World.Visible_(e) : main.World.Knows(e))) continue;
             Color c = e.Def.IsGeyser ? new Color(1, 0.45f, 0.85f) : e.IsResource ? new Color(0.3f, 0.95f, 0.9f) : Ui.Sides[main.SideOf(e.Owner)];
-            int cell = main.Sim.CellOf(e.Pos), x0 = (e.IsUnit ? cell % N : e.CellX) * Pixels / N, y0 = (e.IsUnit ? cell / N : e.CellY) * Pixels / N;
+            int cell = main.Sim.CellOf(e.Pos), x0 = (e.IsUnit ? cell % N : e.Aloft ? cell % N - e.Def.Width / 2 : e.CellX) * Pixels / N, y0 = (e.IsUnit ? cell / N : e.Aloft ? cell / N - e.Def.Height / 2 : e.CellY) * Pixels / N;
             int w = e.IsUnit ? 1 : Math.Max(1, e.Def.Width * Pixels / N), h = e.IsUnit ? 1 : Math.Max(1, e.Def.Height * Pixels / N);
-            for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) Set(y * Pixels + x, c);
+            for (int y = Math.Max(0, y0); y < Math.Min(Pixels, y0 + h); y++) for (int x = Math.Max(0, x0); x < Math.Min(Pixels, x0 + w); x++) Set(y * Pixels + x, c);
         }
         _image.SetData(Pixels, Pixels, false, Image.Format.Rgb8, _pixels);
         _texture.Update(_image);

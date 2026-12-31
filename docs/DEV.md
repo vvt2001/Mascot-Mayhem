@@ -1,171 +1,188 @@
-# Mascot Mayhem: tài liệu kỹ thuật và số liệu
+# Mascot Mayhem: technical notes and tables
 
-Phần giới thiệu game nằm ở [README.md](../README.md). Ba faction: **Advent**, **Justice** và **Promise**, luật và số liệu theo Brood War. Mọi đường dẫn bên dưới tính từ thư mục gốc của dự án. `ref images` và `Tools` chỉ có trên máy làm game, không có trên GitHub.
+For an introduction to the game see [README.md](../README.md). There are three factions, **Advent**, **Justice** and **Promise**; their rules and numbers follow Brood War. All paths below start at the root of the project. `ref images` and `Tools` exist only on the machine the game is made on, not on GitHub.
 
-## Cấu trúc
+## Structure
 
-- `src/Game.Sim`: toàn bộ luật chơi, C# thuần, không dùng Godot và không dùng số thực. Cùng seed và cùng lệnh thì mọi máy ra cùng kết quả, để sau này làm multiplayer lockstep.
-- `src/Game.Tests`: test luật chơi.
-- `src/Game.Bench`: đo tốc độ và cân bằng.
-- `godot`: hình ảnh, điều khiển, giao diện. Mở `godot/project.godot` bằng Godot 4.8 .NET.
-- `godot/data/game.json`: số liệu quân, nhà, kỹ năng (`abilities`) và nâng cấp (`upgrades`), lấy theo Brood War. `Milli` = phần nghìn, 24 `Ticks` = 1 giây (một khung hình Brood War ở tốc độ Fastest), 1 ô = 1 ô của Brood War, `supplyHalves` = nửa supply. Riêng tầm nhìn: `sight` là số của Brood War, `extraSight` ở đầu file (đang là 2) được cộng thêm cho mọi quân và nhà, vì camera thấy rộng hơn Brood War.
-- `godot/art/units`: hình unit dạng pixel, 8 hướng, có khung đứng, đi (hoặc bay), ngắm và đánh, kèm hình nhỏ cho khung lệnh (`_icon`, `_small`). Các file này do `art-src/unit-models` tạo ra, đừng sửa tay.
-- `godot/art/buildings`: hình nhà và tài nguyên, cũng do `art-src/unit-models` tạo ra: các khung lặp, rồi 3 khung đang xây.
-- `art-src/unit-models`: model 3D. Lính ở `Mascots.cs` (theo ảnh mẫu), `MascotVariants.cs` (biến thể), `PromiseMascots.cs` và `PromiseMascots2.cs` (phe Promise), nhà ở `Buildings.cs`, `TechBuildings.cs` và `PromiseBuildings.cs`. Sửa rồi chạy lệnh bên dưới. `Render.cs` là phần chuyển 3D thành pixel.
-- `godot/art/env`: pixel art môi trường, do `python art-src/make_environment_art.py` vẽ ra. Sửa màu hoặc hình trong file đó rồi chạy lại.
-- `godot/art/ui`: chữ pixel, khung nút và bảng, do `python art-src/ui/make_ui.py` vẽ ra. Tiêu đề game (`logo.png`) và logo từng phe (`logo_advent.png`...) do `art-src/logos` vẽ: tiêu đề ở `Title.cs`, logo phe ở `Factions.cs`, vẽ lại theo ảnh trong `ref images/faction title logo`.
-- `godot/art/hud`: icon lệnh, kỹ năng và hai cột trang trí của khung lệnh, vẽ từ model trong `art-src/unit-models/HudArt.cs` (id `hud`). Khung, ô lệnh của từng phe nằm trong `godot/art/ui`, do `make_ui.py` vẽ.
-- `godot/art/fx`: đạn và vệt đánh của từng mascot, do `python art-src/fx/make_shots.py` vẽ ra. Mỗi hình là một lưới chữ cái trong file đó. Quân nào bắn hình gì: xem `ShootEffect` trong `WorldView.cs`.
-- `godot/art/sfx`: hiệu ứng âm thanh, do `python art-src/sfx/make_sfx.py` tổng hợp ra (không dùng mẫu có sẵn). Mỗi tiếng là một hàm ngắn trong file đó.
-- `godot/scripts/Sound.cs`: quyết định lúc nào phát tiếng nào.
-- `godot/scripts/Console.cs`: khung lệnh dưới màn hình: bản đồ nhỏ, hình quân đang chọn, 9 ô lệnh. `PlayerControl.cs` quyết định ô nào có lệnh gì.
-- `src/Game.Sim/Sim.Promise.cs`: những thứ chỉ Promise có: khiên, trường năng lượng của Hope Crystal, hai quân nhập làm một, bánh và cún do quân tự làm ra, và các kỹ năng của phe.
-- `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: một trận đấu cùng bản ghi lệnh, file save và replay, và cách đóng gói toàn bộ trạng thái trận. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: cất file, trang danh sách, thanh tua replay.
-- `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: menu chính, các khối giao diện pixel và trận đánh chạy sau menu.
-- `src/Game.Sim/MapData.cs`: layout các map (`CreateLadder` là Duet, `CreateQuartet`, `CreateGrandLive`): các tầng đất, dốc, mỏ, hồ, cụm cây. Chỉ vẽ một góc, phần còn lại tự đối xứng.
-- `godot/scripts/Terrain.cs`: dựng map thành địa hình 3D và rải cây cỏ. Chỉ để nhìn, không ảnh hưởng luật chơi.
+- `src/Game.Sim`: all rules of the game, plain C# without Godot and without floating point. The same seed and the same orders give the same result on every machine, which later makes lockstep multiplayer possible.
+- `src/Game.Tests`: tests of the rules.
+- `src/Game.Bench`: measures speed and balance.
+- `godot`: picture, controls, interface. Open `godot/project.godot` with Godot 4.8 .NET.
+- `godot/data/game.json`: the numbers of units, buildings, abilities (`abilities`) and upgrades (`upgrades`), taken from Brood War. `Milli` = thousandths, 24 `Ticks` = 1 second (one tick is one frame of Brood War at its fastest speed), 1 cell = 1 tile of Brood War, `supplyHalves` = half supply. Sight is the one exception: `sight` is the number of Brood War, and `extraSight` at the top of the file (now 2) is added for every unit and building, because the camera shows more than in Brood War.
+- `godot/art/units`: the pixel pictures of the units in 8 directions, with frames for standing, walking (or flying), aiming and striking, and small pictures for the console (`_icon`, `_small`). `art-src/unit-models` makes these files, so do not edit them by hand.
+- `godot/art/buildings`: the pictures of buildings and resources, also made by `art-src/unit-models`: the frames of a loop, then 3 frames of construction.
+- `art-src/unit-models`: the 3D models. Units are in `Mascots.cs` (after the reference pictures), `MascotVariants.cs` (variants), `PromiseMascots.cs` and `PromiseMascots2.cs` (Promise); buildings in `Buildings.cs`, `TechBuildings.cs` and `PromiseBuildings.cs`. Change them, then run the command below. `Render.cs` turns 3D into pixels.
+- `godot/art/env`: pixel art of the landscape, drawn by `python art-src/make_environment_art.py`. Change colours or shapes in that file and run it again.
+- `godot/art/ui`: the pixel font, frames of buttons and panels, drawn by `python art-src/ui/make_ui.py`. `art-src/logos` draws the title of the game (`logo.png`, in `Title.cs`) and the logos of the factions (`logo_advent.png` and so on, in `Factions.cs`), the latter after the pictures in `ref images/faction title logo`.
+- `godot/art/hud`: icons of orders and abilities and the two posts of the console, drawn from the models in `art-src/unit-models/HudArt.cs` (id `hud`). The frames and slots of each faction are in `godot/art/ui`, drawn by `make_ui.py`.
+- `godot/art/fx`: shots and strikes of each mascot, drawn by `python art-src/fx/make_shots.py`. Every picture is a grid of letters in that file. Who shoots what: see `ShootEffect` in `WorldView.cs`.
+- `godot/art/sfx`: sound effects, synthesised by `python art-src/sfx/make_sfx.py` without any samples. Every sound is a short function in that file.
+- `godot/scripts/Sound.cs`: decides when to play which sound.
+- `godot/scripts/Console.cs`: the console at the bottom of the screen: minimap, portrait of the selected unit, 9 buttons. `PlayerControl.cs` decides which button holds which order.
+- `src/Game.Sim/Sim.Promise.cs`: what only Promise has: shields, the power field of the Hope Crystal, two units that become one, the buns and pups that units make themselves, and the abilities of the faction.
+- `src/Game.Sim/Sim.Moving.cs`: buildings that fly, buildings that burn and tunnels. `SimpleAi.Moving.cs`: how the computer uses them.
+- `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: a match with its record of orders, the files of saved games and replays, and how the whole state of a match is packed. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: storing the files, the page that lists them, the time line of a replay.
+- `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu.
+- `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
+- `godot/scripts/WorldView.cs`: everything on the map: units, buildings, shots, fog. `Audit.cs`: looks for flaws in the animation of units, see the commands below.
+- `godot/scripts/Terrain.cs`: builds the 3D landscape from a map and scatters the plants. It is only for the eye and does not touch the rules.
 
-## Lệnh hay dùng
+## Useful commands
 
 ```
 dotnet test src/Game.Tests -c Release
 dotnet run -c Release --project src/Game.Bench -- perf
 dotnet run -c Release --project src/Game.Bench -- duel
-dotnet run -c Release --project src/Game.Bench -- ai 60
-dotnet run -c Release --project src/Game.Bench -- watch 1 # kể lại một trận AI đấu AI, thứ tự xây nhà và quân mỗi phút
-dotnet run -c Release --project src/Game.Bench -- save    # thời gian và dung lượng khi lưu một trận
-dotnet run -c Release --project src/Game.Bench -- levels  # mỗi mức AI đấu với mức ngay dưới, hai bên cùng phe
-dotnet run -c Release --project src/Game.Bench -- map quartet              # in layout map ra chữ (duet, quartet, grandlive, encore)
-dotnet run -c Release --project src/Game.Bench -- melee grandlive teams 2 200   # AI đấu AI nhiều người: teams hoặc alone, số trận, số giây tính toán tối đa mỗi trận
+dotnet run -c Release --project src/Game.Bench -- ai 60                    # 60 matches of computer players; two factions can follow
+dotnet run -c Release --project src/Game.Bench -- watch 1                  # tells the story of one of them: buildings and units minute by minute
+dotnet run -c Release --project src/Game.Bench -- save                     # time and size of saving a match
+dotnet run -c Release --project src/Game.Bench -- levels                   # every level of the computer against the one below, same faction
+dotnet run -c Release --project src/Game.Bench -- map quartet              # prints the layout of a map (duet, quartet, grandlive, encore)
+dotnet run -c Release --project src/Game.Bench -- melee grandlive teams 2 200   # many computer players: teams or alone, matches, most seconds of computing for each
 ```
 
-Vẽ lại hình lính, nhà và tài nguyên từ model 3D (vài phút), rồi mở Godot để nó import lại. Thêm `--sheet=xem-thu.png` nếu muốn một ảnh tổng hợp để xem:
+This draws units, buildings and resources from the 3D models again (a few minutes). Open Godot afterwards so that it imports them. Add `--sheet=preview.png` for one picture with everything:
 
 ```
 dotnet run -c Release --project art-src/unit-models -- godot/art
 ```
 
-Thêm id ở cuối (ví dụ `-- xem-thu grem_mech --sheet=xem-thu.png`) để chỉ vẽ vài hình ra thư mục khác.
+Add ids at the end (such as `-- preview grem_mech --sheet=preview.png`) to draw only a few pictures into another folder.
 
-Vẽ lại tiêu đề và logo phe (đổi ảnh mẫu thì chạy lệnh đầu trước):
-
-```
-godot_console --headless --script art-src/logos/to_png.gd -- "ref images/faction title logo" thu-muc-tam
-dotnet run -c Release --project art-src/logos -- thu-muc-tam godot/art godot/art/ui
-```
-
-Trong thư mục `godot`, sau `dotnet build` (`godot_console` là Godot 4.8 .NET bản console):
+This draws the title and the faction logos again (run the first line only when the reference pictures have changed):
 
 ```
-godot_console --headless --path . -- --selftest     # tự chơi thử bằng chuột và phím giả lập
-godot_console --headless --path . -- --selftest --faction=2   # như trên, cho những thứ chỉ Promise có
-godot_console --path . -- --stress                  # đo FPS với 800 unit
-godot_console --path . -- --stress --map=grandlive --ticks=14000   # đo FPS giữa một trận 8 máy đấu nhau
-godot_console --path . -- --shot=xem.png --map=quartet --players=4 --teams --play --ticks=3000   # chụp một trận trên map khác
-godot_console --path . -- --shot=xem.png --faction=2 --versus=0 --ticks=9000 --fight=26   # chụp lúc hai phe đang đánh nhau, từ 26 quân trở lên
-godot_console --path . --fixed-fps 30 -- --shot=xem.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # chụp từng khung lúc mọi quân đang bắn
+godot_console --headless --script art-src/logos/to_png.gd -- "ref images/faction title logo" temp-folder
+dotnet run -c Release --project art-src/logos -- temp-folder godot/art godot/art/ui
 ```
 
-## Lưu trận và replay
+In the folder `godot`, after `dotnet build` (`godot_console` is the console version of Godot 4.8 .NET):
 
-- **Tự lưu**: mỗi 3 phút, và khi bỏ dở trận để về menu, mở trận khác hoặc tắt game. Giữ 3 bản mới nhất.
-- **Tự tay lưu**: `F5` lưu nhanh (một ô, lần sau ghi đè lần trước), hoặc `Esc` > SAVE GAME để đặt tên.
-- **Mở lại**: LOAD ở menu chính, hoặc `Esc` > LOAD GAME. Trận tiếp tục đúng chỗ đã lưu, còn nguyên nhóm quân, camera và những gì đã thăm dò.
-- **Replay**: trận nào dài từ 20 giây đều được ghi lại, kể cả trận AI đấu AI, giữ 50 trận gần nhất. Xem ở REPLAYS trong menu chính, hoặc WATCH REPLAY khi trận vừa xong.
-- Khi xem replay: bấm vào thanh thời gian để nhảy tới lúc bất kỳ, tốc độ 1X đến 8X, `Space` để dừng hoặc chạy tiếp. Thấy toàn bản đồ và tài nguyên của mọi người.
-- File nằm trong `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, thư mục `saves` và `replays` (nút OPEN FOLDER mở tới đó).
-- Save và replay chỉ dùng được với đúng bản game đã tạo ra chúng. Đổi `game.json` hoặc bất kỳ file nào trong `src/Game.Sim` thì các file cũ vẫn hiện trong danh sách nhưng không mở được.
+```
+godot_console --headless --path . -- --selftest                    # plays by itself with pretended mouse and keys
+godot_console --headless --path . -- --selftest --faction=2        # the same for what only Promise has
+godot_console --path . -- --stress                                 # frame rate with 800 units
+godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
+godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
+godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000 --fight=26          # picture of a battle, as soon as 26 units are fighting
+godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # frame by frame while everybody shoots
+godot_console --path . -- --shot=picture.png --faction=1 --play --ticks=10 --parade=moving --focus=63,53 --wait=30       # flying and burning buildings and a tunnel
+godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --versus=1   # half a minute: counts units that slide, waver, look the wrong way
+```
 
-## Map
+## Saved games and replays
 
-Chọn ở trang đầu của menu PLAY (và WATCH AI VS AI).
+- **Automatic**: every 3 minutes, and when a match is left for the menu, for another match or by closing the game. The last 3 are kept.
+- **By hand**: `F5` for a quick save (one slot, each save replaces the one before), or `Esc` > SAVE GAME to give it a name.
+- **Loading**: LOAD in the main menu, or `Esc` > LOAD GAME. The match goes on exactly where it was saved, with groups, camera and everything explored.
+- **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
+- In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
+- The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
+- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened.
 
-| Map | Người chơi | Cỡ (ô) | Số mỏ | Đặc điểm |
+## Maps
+
+Chosen on the first page of PLAY (and of WATCH AI VS AI).
+
+| Map | Players | Size (cells) | Bases | What it is like |
 |---|---|---|---|---|
-| Duet | 2 | 128x128 | 10 | Map đấu hạng 1v1, ba đường tấn công |
-| Quartet | 4 | 192x192 | 20 | Mỗi góc một người, đồi ở giữa có dốc cả bốn phía |
-| Grand Live | 8 | 256x256 | 28 | Theo ý tưởng The Hunters: 4 góc và 4 cạnh, giữa hai người hàng xóm luôn có một mỏ để tranh |
-| Encore | 8 | 256x256 | 28 | Như Grand Live, mỗi cụm Penlight và mỗi suối có 50.000 (theo ý tưởng Big Game Hunters) |
+| Duet | 2 | 128x128 | 10 | Ladder map for 1v1 with three lanes of attack |
+| Quartet | 4 | 192x192 | 20 | A corner for each and a hill in the middle with ramps on all four sides |
+| Grand Live | 8 | 256x256 | 28 | After the idea of The Hunters: 4 corners and 4 edges, and always a base to fight over between two neighbours |
+| Encore | 8 | 256x256 | 28 | Like Grand Live, but every Penlight patch and every spring holds 50,000 (after the idea of Big Game Hunters) |
 
-Map nào cũng có 3 tầng đất: main ở tầng cao nhất, natural ở tầng giữa, trung tâm ở tầng thấp. Chỉ lên xuống bằng dốc, và đứng dưới thấp không thấy được trên cao.
+Every map has 3 levels of ground: the main base is on the highest, the natural expansion on the middle one, the centre on the lowest. Ramps are the only way up or down, and nobody sees up from below.
 
-Trên map nhiều người chọn được 2, 4, 6 hoặc đủ người, và một trong hai luật:
+On the larger maps 2, 4, 6 or all places can be filled, under one of two rules:
 
-- **Free for all**: ai cũng là địch của nhau.
-- **Two teams**: chia đôi. Đồng minh ngồi cạnh nhau, thấy chung tầm nhìn, hồi máu và giúp nhau khi bị đánh, không đánh trúng nhau. Thắng thua tính theo cả đội.
+- **Free for all**: everybody against everybody.
+- **Two teams**: half against half. Allies start next to each other, share what they see, heal and help each other, and cannot hit each other. The whole team wins or loses.
 
-Vị trí xuất phát ngẫu nhiên mỗi trận. Bạn luôn là màu xanh dương; mỗi người còn lại một màu riêng, hiện ở góc trên bên phải. Ai mất hết nhà thì bị loại và quân còn lại biến mất. Nếu bạn bị loại trước, bấm WATCH THE REST để xem tiếp.
+Starting places are random in every match. You are always blue; everybody else has a colour of their own, shown at the upper right. Whoever has lost all buildings is out, and their units disappear. If you are out first, WATCH THE REST lets you see the end.
 
-## Đối thủ máy
+## Computer opponents
 
-Chọn phe đối thủ (Advent, Justice, Promise hoặc ngẫu nhiên) và độ khó sau khi chọn map. Khi có hai người cùng phe, quân và nhà có viền theo màu của chủ.
+The faction of the opponents (Advent, Justice, Promise or random) and their level are chosen after the map. When two players have the same faction, units and buildings get an outline in the colour of their owner.
 
-- **Easy**: ít thợ, quân tối đa 18 supply, đánh lần đầu sau phút thứ 8, không dùng kỹ năng.
-- **Normal**: phản ứng chậm hơn Hard, quân tối đa 45 supply, đánh lần đầu sau phút thứ 7.
-- **Hard**: chơi hết sức, không ăn gian tài nguyên.
-- **Insane**: như Hard, mỗi chuyến khai thác được thêm 50%.
+- **Easy**: few workers, an army of at most 18 supply, first attack after minute 8, no abilities.
+- **Normal**: slower reactions than Hard, an army of at most 45 supply, first attack after minute 7.
+- **Hard**: plays as well as it can and does not cheat with resources.
+- **Insane**: like Hard, with 50% more from every trip to a mine.
 
-Các con số này nằm ở đầu `src/Game.Sim/SimpleAi.cs`. Mọi mức đều biết sẵn vị trí nhà của đối phương.
+A computer player that has nothing left to come back with sends its workers to fight, and then gives up.
 
-## Tài nguyên
+These numbers are at the top of `src/Game.Sim/SimpleAi.cs`. On every level the computer knows where the buildings of its enemies are.
 
-- **Penlight** (như minerals): 8 cụm mỗi mỏ.
-- **Kirameki** (như Vespene gas): mỗi mỏ một Kirameki Spring. Phải xây Kirameki Well (Advent), Kirameki Pump (Justice) hoặc Stardust Siphon (Promise) lên trên, 3 thợ là đủ một suối. Suối cạn thì mỗi chuyến còn lấy được 2.
+## Resources
 
-## Thứ tự mở khóa nhà
+- **Penlight** (like minerals): 8 patches at every base.
+- **Kirameki** (like Vespene gas): one Kirameki Spring at every base. It needs a Kirameki Well (Advent), Kirameki Pump (Justice) or Stardust Siphon (Promise) on top; 3 workers are enough for one spring. A dry spring still gives 2 for each trip.
 
-Giống Brood War. Trong ngoặc là công trình tương ứng.
+## Tech trees
 
-**Gloom (creep):** nhà Advent phải đặt trên Gloom, trừ The Cell và Kirameki Well. The Cell (và các bản nâng cấp), Crystal Sprout, Abyss Tentacle và Eye Tower lan Gloom ra 10 ô mỗi bên và khoảng 6 ô trên dưới, mỗi nguồn 1 ô sau 16 tick. Mất nguồn thì Gloom rút dần, chỉ còn lại dưới chân nhà. Justice và Promise không xây được trên Gloom. Luật ở `src/Game.Sim/Sim.Creep.cs`.
+The same as in Brood War. The building it stands for is given in brackets.
 
-**Advent** (Zerg). Mọi quân nở từ ấu trùng ở The Cell.
+**Gloom (creep):** the buildings of Advent have to stand on Gloom, except The Cell and the Kirameki Well. The Cell (and what it upgrades to), Crystal Sprout, Abyss Tentacle and Eye Tower spread it 10 cells to each side and about 6 cells up and down, one cell for each source every 16 ticks. Without a source the Gloom draws back until it is left only under buildings. Justice and Promise cannot build on it. The rules are in `src/Game.Sim/Sim.Creep.cs`.
 
-| Nhà | Cần có | Mở khóa |
+**Advent** (Zerg). Every unit hatches at The Cell.
+
+| Building | Needs | Unlocks |
 |---|---|---|
 | The Cell (Hatchery) | | Novelite, Novelite Balloon |
 | Kirameki Well (Extractor) | | Kirameki |
 | Abyss Cave (Spawning Pool) | The Cell | Ruffian, Grand Prison, Gem Mine, Abyss Tentacle |
 | Forbidden Library (Evolution Chamber) | The Cell | Eye Tower |
-| Crystal Sprout (Creep Colony) | The Cell | lan Gloom; nâng thành Abyss Tentacle (Sunken) hoặc Eye Tower (Spore) |
-| Gem Mine (Hydralisk Den) | Abyss Cave | Pebble; Spiked Pebble khi có Grand Prison |
-| Grand Prison (Lair), nâng từ The Cell | Abyss Cave | Birdcage Tower, Page Nest |
+| Crystal Sprout (Creep Colony) | The Cell | spreads Gloom; upgrades to Abyss Tentacle (Sunken Colony) or Eye Tower (Spore Colony) |
+| Gem Mine (Hydralisk Den) | Abyss Cave | Pebble; Spiked Pebble with a Grand Prison |
+| Grand Prison (Lair), upgraded from The Cell | Abyss Cave | Birdcage Tower, Page Nest |
 | Birdcage Tower (Spire) | Grand Prison | Jailbird, Jailbird Chick |
 | Page Nest (Queen's Nest) | Grand Prison | Page, Abyssal Prison |
-| Abyssal Prison (Hive), nâng từ Grand Prison | Page Nest | Novelknight Hall, Ink Pond, Grand Birdcage |
+| Abyssal Prison (Hive), upgraded from Grand Prison | Page Nest | Novelknight Hall, Ink Pond, Grand Birdcage |
 | Grand Birdcage (Greater Spire) | Abyssal Prison | Jailbird Warden, Jailbird Storm |
 | Novelknight Hall (Ultralisk Cavern) | Abyssal Prison | Novelknight |
 | Ink Pond (Defiler Mound) | Abyssal Prison | Bookwyrm |
+| Escape Tunnel (Nydus Canal) | Abyssal Prison | a way from one end to the other |
+
+The worker builds the first end of an Escape Tunnel. That one digs the second end by itself, for free, anywhere on Gloom. Ground units that go in at one end come out at the other in the same moment. When one end is lost, the other can dig a new one.
 
 **Justice** (Terran).
 
-| Nhà | Cần có | Mở khóa |
+| Building | Needs | Unlocks |
 |---|---|---|
 | Hall of Justice (Command Center) | | Otomo Worker |
 | Rose Garden (Supply Depot), Kirameki Pump (Refinery) | | supply, Kirameki |
 | Training Ground (Barracks) | Hall of Justice | Otomo Rifleman |
 | Design Office (Engineering Bay) | Hall of Justice | Firework Tower (Missile Turret) |
 | Otomo Academy (Academy) | Training Ground | Otomo Flamer, Otomo Medic |
-| Rose Bunker (Bunker) | Training Ground | chứa 4 lính |
-| Gremlin Workshop (Factory) | Training Ground | Grem; gắn Machine Annex (Machine Shop) để có Rosarian |
+| Rose Bunker (Bunker) | Training Ground | holds 4 Otomos |
+| Gremlin Workshop (Factory) | Training Ground | Grem; Rosarian with a Machine Annex (Machine Shop) |
 | Armory (Armory) | Gremlin Workshop | Grem Mech, Chattini Valkyrie |
-| Chattini Airfield (Starport) | Gremlin Workshop | Chattini Pilot; gắn Control Tower (Control Tower) để có các tàu khác |
-| Research Institute (Science Facility) | Chattini Airfield | Chattini Scientist; gắn Physics Lab (Physics Lab) hoặc Covert Office (Covert Ops) |
+| Chattini Airfield (Starport) | Gremlin Workshop | Chattini Pilot; the other flyers with a Control Tower (Control Tower) |
+| Research Institute (Science Facility) | Chattini Airfield | Chattini Scientist; add-on Physics Lab (Physics Lab) or Covert Office (Covert Ops) |
 | Physics Lab | Research Institute | Chattini Battleship |
-| Covert Office | Research Institute | Otomo Phantom (cần thêm Otomo Academy) |
+| Covert Office | Research Institute | Otomo Phantom (also needs an Otomo Academy) |
 
-Hall of Justice gắn được một trong hai phần: Searchlight Tower (Comsat Station, cần Otomo Academy) hoặc Verdict Silo (Nuclear Silo, cần Covert Office).
+The Hall of Justice has room for one of two add-ons: Searchlight Tower (Comsat Station, needs an Otomo Academy) or Verdict Silo (Nuclear Silo, needs a Covert Office).
 
-**Promise** (Protoss). Sapling chỉ đặt nhà rồi quay về đào tiếp, nhà tự hiện ra. Mọi nhà trừ World Tree, Hope Crystal và Stardust Siphon phải nằm trong trường năng lượng của một Hope Crystal; mất crystal thì nhà ngừng hoạt động.
+**Buildings that fly:** four Chattinis carry the Hall of Justice (in the air: Circuit Court), Training Ground, Design Office, Gremlin Workshop, Chattini Airfield and Research Institute to another place on ropes. As in Brood War:
 
-| Nhà | Cần có | Mở khóa |
+- Only a building without work can take off. In the air it does nothing but move, slowly, and only weapons against flyers can hit it.
+- An add-on stays behind and does nothing alone. Any building of its kind that lands on its left can use it.
+- A Hall of Justice cannot land too close to Penlight. A Hall that was corrupted by a Page can still fly.
+
+**Buildings that burn:** below a third of its health a building of Justice is on fire and loses health until it is gone. Repair it above a third to put the fire out. Below two thirds it only smokes.
+
+**Promise** (Protoss). A Sapling only calls a building and goes back to work, the building arrives by itself. All of them except World Tree, Hope Crystal and Stardust Siphon have to stand in the power field of a Hope Crystal, and stop working when that crystal is gone.
+
+| Building | Needs | Unlocks |
 |---|---|---|
 | World Tree (Nexus) | | Sapling |
-| Hope Crystal (Pylon), Stardust Siphon (Assimilator) | | supply và trường năng lượng, Kirameki |
+| Hope Crystal (Pylon), Stardust Siphon (Assimilator) | | supply and power, Kirameki |
 | Hour Gate (Gateway) | World Tree | Brat |
-| Chaos Forge (Forge) | World Tree | Sundial (Photon Cannon), nâng cấp vũ khí, giáp, khiên |
-| Halo Fountain (Shield Battery) | Hour Gate | nạp lại khiên |
+| Chaos Forge (Forge) | World Tree | Sundial (Photon Cannon), upgrades of weapons, armor and shields |
+| Halo Fountain (Shield Battery) | Hour Gate | refills shields |
 | Clockwork Core (Cybernetics Core) | Hour Gate | Kronie |
-| Chaos Gym (Citadel of Adun) | Clockwork Core | Brat chạy nhanh |
+| Chaos Gym (Citadel of Adun) | Clockwork Core | faster Brats |
 | Twilight Chapel (Templar Archives) | Chaos Gym | IRyStocrat, Hooman |
 | Star Bakery (Robotics Facility) | Clockwork Core | Sapling Lift |
 | Star Mill (Robotics Support Bay) | Star Bakery | Sanallite |
@@ -174,87 +191,91 @@ Hall of Justice gắn được một trong hai phần: Searchlight Tower (Comsat
 | Orrery (Fleet Beacon) | Comet Hangar | Big Sanallite |
 | Grand Clocktower (Arbiter Tribunal) | Comet Hangar, Twilight Chapel | Kronie Timekeeper |
 
-Cố ý bỏ, cả ba cùng lúc để hai phe bù cho nhau: Nydus Canal, nhà Justice bay lên và nhà Justice tự cháy khi máu thấp.
+## Units
 
-## Unit
-
-Dòng in nghiêng là biến thể thêm vào, các dòng khác theo `ref images/troop ref.xlsx`. Trong ngoặc là quân Brood War được lấy làm mẫu.
+Names in italics are variants that were added; the others follow `ref images/troop ref.xlsx`. The unit of Brood War that each one is modelled on is given in brackets.
 
 | Advent | Justice | Promise |
 |---|---|---|
 | Novelite (Drone) | Otomo Worker (SCV) | Sapling (Probe) |
-| *Novelite Balloon* (Overlord), cho supply | Otomo Rifleman (Marine) | Brat (Zealot), cắn hai phát mỗi lần |
-| Ruffian (Zergling), ra 2 con | Otomo Flamer (Firebat) | Kronie (Dragoon) |
-| Pebble (Hydralisk) | *Otomo Medic* (Medic), lên dây cót để hồi máu cho mascot trên mặt đất | IRyStocrat (High Templar) |
-| *Spiked Pebble* (Lurker), tiến hóa từ Pebble, đánh xuyên hàng | Otomo Phantom (Ghost) | Hooman (Dark Templar), luôn tàng hình |
-| Jailbird (Mutalisk) | Grem (Vulture) | *Seraph IRyStocrat* (Archon), hai IRyStocrat nhập lại |
-| *Jailbird Chick* (Scourge), lao vào quân bay và nổ | Rosarian (Siege Tank) | *Nightmare Hooman* (Dark Archon), hai Hooman nhập lại |
-| *Jailbird Warden* (Guardian), tiến hóa từ Jailbird, đánh đất tầm xa | *Grem Mech* (Goliath) | *Sapling Lift* (Shuttle), chở 8 chỗ |
-| *Jailbird Storm* (Devourer), tiến hóa từ Jailbird, đánh trời | Chattini Pilot (Wraith) | Sanallite (Reaver), nướng Fresh Bun rồi thả chạy tới địch |
-| Page (Queen) | *Chattini Transport* (Dropship), chở 8 chỗ | *Hooman Lookout* (Observer), tàng hình, thấy quân ẩn |
-| Novelknight (Ultralisk) | *Chattini Valkyrie* (Valkyrie), tên lửa đánh trời | *Brat Pilot* (Scout) |
+| *Novelite Balloon* (Overlord), gives supply | Otomo Rifleman (Marine) | Brat (Zealot), bites twice at a time |
+| Ruffian (Zergling), hatches in pairs | Otomo Flamer (Firebat) | Kronie (Dragoon) |
+| Pebble (Hydralisk) | *Otomo Medic* (Medic), heals mascots on the ground by winding them up | IRyStocrat (High Templar) |
+| *Spiked Pebble* (Lurker), evolves from a Pebble, hits everybody in a line | Otomo Phantom (Ghost) | Hooman (Dark Templar), always hidden |
+| Jailbird (Mutalisk) | Grem (Vulture) | *Seraph IRyStocrat* (Archon), two IRyStocrats in one |
+| *Jailbird Chick* (Scourge), dives into flyers and bursts | Rosarian (Siege Tank) | *Nightmare Hooman* (Dark Archon), two Hoomans in one |
+| *Jailbird Warden* (Guardian), evolves from a Jailbird, long range against the ground | *Grem Mech* (Goliath) | *Sapling Lift* (Shuttle), 8 seats |
+| *Jailbird Storm* (Devourer), evolves from a Jailbird, hits air | Chattini Pilot (Wraith) | Sanallite (Reaver), bakes Fresh Buns that run to the enemy |
+| Page (Queen) | *Chattini Transport* (Dropship), 8 seats | *Hooman Lookout* (Observer), hidden, sees hidden units |
+| Novelknight (Ultralisk) | *Chattini Valkyrie* (Valkyrie), rockets against air | *Brat Pilot* (Scout) |
 | *Bookwyrm* (Defiler) | Chattini Scientist (Science Vessel) | *Brat Dicer* (Corsair) |
-| | *Chattini Battleship* (Battlecruiser) | *Big Sanallite* (Carrier), nuôi Sanallite Pup bay ra đánh |
-| | | *Kronie Timekeeper* (Arbiter), giấu mọi quân ở gần |
+| | *Chattini Battleship* (Battlecruiser) | *Big Sanallite* (Carrier), raises Sanallite Pups that fly out to fight |
+| | | *Kronie Timekeeper* (Arbiter), hides everybody around it |
 
-Quân bay đi thẳng qua vách đá, rừng và nhà, nhìn được lên cao.
+Flyers cross cliffs, woods and buildings in a straight line and see up to high ground.
 
-## Luật đánh
+## Combat
 
-Theo Brood War: có đòn thường, đòn trị quân to (Explosive: 50% với quân nhỏ, 75% với quân vừa) và đòn trị quân nhỏ (Concussive: 50% với quân vừa, 25% với quân to). Trong game không hiện hai tên này mà ghi thẳng tác dụng. "Organic" và "Mechanical" hiện là Mascot và Machine, "Detector" là Lookout, "Larva" là Hatchling. Trong `game.json` và code vẫn giữ tên gốc cho dễ đối chiếu; sát thương lan giảm dần theo khoảng cách; bắn từ dưới lên cao chỉ trúng khoảng một nửa. Quân và nhà của Advent tự hồi máu. Quân và nhà của Promise có thêm khiên: khiên chịu đòn trước, không tính giáp hay cỡ quân, rồi tự đầy lại. Quân tàng hình, chui đất và mìn chỉ bị đánh khi có quân hoặc nhà phát hiện ở gần: Novelite Balloon, Eye Tower, Firework Tower, Chattini Scientist, Searchlight, Hooman Lookout, Sundial.
+As in Brood War there are ordinary attacks, attacks made for large targets (Explosive: 50% against small, 75% against medium units) and attacks made for small ones (Concussive: 50% against medium, 25% against large units). The game does not show these two names, it says what the attack does. "Organic" and "Mechanical" appear as Mascot and Machine, "Detector" as Lookout, "Larva" as Hatchling. `game.json` and the code keep the original names, which makes them easier to compare.
 
-## Kỹ năng
+- Splash damage falls off with distance.
+- Shots from low ground at a target on high ground hit about half of the time.
+- Units and buildings of Advent heal by themselves.
+- Units and buildings of Promise have a shield as well. It takes every hit first, ignores armor and size, and fills up again by itself.
+- Hidden units, burrowed units and mines can only be hit with a Lookout close by: Novelite Balloon, Eye Tower, Firework Tower, Chattini Scientist, Searchlight, Hooman Lookout, Sundial.
 
-Trong ngoặc là kỹ năng Brood War tương ứng. Năng lượng, tầm, thời gian và giá nằm trong `game.json`.
+## Abilities
 
-| Kỹ năng | Quân hoặc nhà | Phím | Năng lượng | Nghiên cứu ở |
+The ability of Brood War is given in brackets. Energy, range, duration and price are in `game.json`.
+
+| Ability | Unit or building | Key | Energy | Researched at |
 |---|---|---|---|---|
 | Burrow (Burrow) | Novelite, Ruffian, Pebble, Bookwyrm, Corrupted Otomo | `U` |  | The Cell |
-| Burrow (Burrow của Lurker) | Spiked Pebble | `U` |  | có sẵn |
-| Bookmark (Parasite) | Page | `R` | 75 | có sẵn |
+| Burrow (Burrow of the Lurker) | Spiked Pebble | `U` |  | known from the start |
+| Bookmark (Parasite) | Page | `R` | 75 | known from the start |
 | Living Pages (Spawn Broodlings) | Page | `T` | 150 | Page Nest |
 | Sticky Ink (Ensnare) | Page | `E` | 75 | Page Nest |
-| Corrupt (Infest Command Center) | Page | `I` |  | có sẵn |
-| Ink Cloud (Dark Swarm) | Bookwyrm | `W` | 100 | có sẵn |
+| Corrupt (Infest Command Center) | Page | `I` |  | known from the start |
+| Ink Cloud (Dark Swarm) | Bookwyrm | `W` | 100 | known from the start |
 | Cursed Ink (Plague) | Bookwyrm | `G` | 150 | Ink Pond |
 | Devour (Consume) | Bookwyrm | `C` |  | Ink Pond |
-| Repair (Repair) | Otomo Worker | `R` |  | có sẵn |
+| Repair (Repair) | Otomo Worker | `R` |  | known from the start |
 | Energy Drink (Stim Pack) | Otomo Rifleman, Otomo Flamer | `T` |  | Otomo Academy |
 | Tune-Up (Restoration) | Otomo Medic | `R` | 50 | Otomo Academy |
 | Flash Photo (Optical Flare) | Otomo Medic | `F` | 75 | Otomo Academy |
 | Cloak (Personnel Cloaking) | Otomo Phantom | `C` | 25 | Covert Office |
 | Handcuffs (Lockdown) | Otomo Phantom | `L` | 100 | Covert Office |
-| Final Verdict (Nuclear Strike) | Otomo Phantom | `N` |  | có sẵn |
+| Final Verdict (Nuclear Strike) | Otomo Phantom | `N` |  | known from the start |
 | Lay Mine (Spider Mines) | Grem | `I` |  | Machine Annex |
 | Artillery Mode (Siege Mode) | Rosarian | `O` |  | Machine Annex |
-| Walk Mode (Tank Mode) | Rosarian (Artillery) | `O` |  | có sẵn |
+| Walk Mode (Tank Mode) | Rosarian (Artillery) | `O` |  | known from the start |
 | Cloak (Cloaking Field) | Chattini Pilot | `C` | 25 | Control Tower |
-| Barrier (Defensive Matrix) | Chattini Scientist | `D` | 100 | có sẵn |
+| Barrier (Defensive Matrix) | Chattini Scientist | `D` | 100 | known from the start |
 | Power Cut (EMP Shockwave) | Chattini Scientist | `E` | 100 | Research Institute |
 | Toxic Beam (Irradiate) | Chattini Scientist | `I` | 75 | Research Institute |
 | Giga Cannon (Yamato Gun) | Chattini Battleship | `Y` | 150 | Physics Lab |
-| Searchlight (Scanner Sweep) | Searchlight Tower | `E` | 50 | có sẵn |
+| Searchlight (Scanner Sweep) | Searchlight Tower | `E` | 50 | known from the start |
 | Storm of Hope (Psionic Storm) | IRyStocrat | `T` | 75 | Twilight Chapel |
 | Mirror Image (Hallucination) | IRyStocrat | `L` | 100 | Twilight Chapel |
-| Ascend (Archon Warp) | hai IRyStocrat | `R` |  | có sẵn |
-| Nightmare (Dark Archon Meld) | hai Hooman | `R` |  | có sẵn |
-| Backfire (Feedback) | Nightmare Hooman | `F` | 50 | có sẵn |
+| Ascend (Archon Warp) | two IRyStocrats | `R` |  | known from the start |
+| Nightmare (Dark Archon Meld) | two Hoomans | `R` |  | known from the start |
+| Backfire (Feedback) | Nightmare Hooman | `F` | 50 | known from the start |
 | Hypnotic Stare (Mind Control) | Nightmare Hooman | `C` | 150 | Twilight Chapel |
 | Bad Dream (Maelstrom) | Nightmare Hooman | `E` | 100 | Twilight Chapel |
 | Bad Roll (Disruption Web) | Brat Dicer | `D` | 125 | Orrery |
 | Rewind (Recall) | Kronie Timekeeper | `R` | 150 | Grand Clocktower |
 | Time Stop (Stasis Field) | Kronie Timekeeper | `T` | 100 | Grand Clocktower |
-| Refill (Recharge Shields) | Halo Fountain | `R` | 1 cho mỗi 2 khiên | có sẵn |
+| Refill (Recharge Shields) | Halo Fountain | `R` | 1 for every 2 points of shield | known from the start |
 
-Mỗi Verdict Silo phải nạp một Final Verdict trước, rồi Otomo Phantom mới gọi được.
+A Verdict Silo has to load a Final Verdict before an Otomo Phantom can call it down.
 
-## Nâng cấp
+## Upgrades
 
-`x3` là có 3 bậc. Mỗi nhà nghiên cứu một thứ một lúc, bấm `Esc` để hủy và lấy lại tiền.
+`x3` means three levels. A building researches one thing at a time; `Esc` cancels it and returns the price.
 
 **Advent**
 
-| Nhà | Nâng cấp |
+| Building | Upgrades |
 |---|---|
 | The Cell | Burrow (Burrowing) |
 | Grand Prison | Balloon Eyes (Antennae), Hot Air (Pneumatized Carapace), Balloon Baskets (Ventral Sacs) |
@@ -268,7 +289,7 @@ Mỗi Verdict Silo phải nạp một Final Verdict trước, rồi Otomo Phanto
 
 **Justice**
 
-| Nhà | Nâng cấp |
+| Building | Upgrades |
 |---|---|
 | Design Office | Otomo Gear x3, Otomo Uniforms x3 |
 | Otomo Academy | Long Barrels (U-238 Shells), Energy Drinks (Stim Pack), Tune-Up (Restoration), Flash Photo (Optical Flare), Bigger Mainspring (Caduceus Reactor) |
@@ -281,7 +302,7 @@ Mỗi Verdict Silo phải nạp một Final Verdict trước, rồi Otomo Phanto
 
 **Promise**
 
-| Nhà | Nâng cấp |
+| Building | Upgrades |
 |---|---|
 | Chaos Forge | Council Power x3 (Ground Weapons), Council Armor x3 (Ground Armor), Halo Shields x3 (Plasma Shields) |
 | Clockwork Core | Comet Guns x3 (Air Weapons), Comet Plating x3 (Air Armor), Long Hands (Singularity Charge) |
@@ -292,31 +313,33 @@ Mỗi Verdict Silo phải nạp một Final Verdict trước, rồi Otomo Phanto
 | Orrery | Radar Ears (Apial Sensors), Afterburner (Gravitic Thrusters), Full Basket (Carrier Capacity), Bad Roll (Disruption Web), Loaded Dice (Argus Jewel) |
 | Grand Clocktower | Rewind (Recall), Time Stop (Stasis Field), Grand Mainspring (Khaydarin Core) |
 
-## Âm thanh
+## Sound
 
-Hiện chỉ có hiệu ứng, chưa có nhạc và giọng nói. Mascot kêu tiếng ngắn thay cho lời thoại.
+There are only effects so far, no music and no voices. The mascots make short noises instead of speaking.
 
-- Đổi một tiếng: sửa hàm cùng tên trong `art-src/sfx/make_sfx.py` rồi chạy `python art-src/sfx/make_sfx.py ten_tieng`. Muốn dùng file thu thật thì chép đè file `.wav` cùng tên trong `godot/art/sfx`, và đừng chạy lại lệnh trên cho tiếng đó.
-- Tiếng của quân nào: xem `Attack`, `Cast`, `VoiceOf` trong `Sound.cs`.
-- Tiếng đánh nhau phát theo vị trí trên màn hình, ra ngoài màn hình thì nhỏ dần rồi tắt. Chỗ không nhìn thấy thì im lặng.
-- Âm lượng chỉnh ở menu chính hoặc lúc tạm dừng, game tự nhớ.
+- To change a sound, edit the function of that name in `art-src/sfx/make_sfx.py` and run `python art-src/sfx/make_sfx.py name_of_sound`. To use a real recording, put it in place of the `.wav` file of the same name in `godot/art/sfx`, and do not run that command for it again.
+- Who makes which sound: see `Attack`, `Cast` and `VoiceOf` in `Sound.cs`.
+- Battle sounds come from where they happen. They fade away outside the screen, and what you cannot see is silent.
+- The volume is set in the main menu or while paused, and the game remembers it.
 
-## Phím
+## Controls
 
-Khung lệnh có 9 ô như StarCraft, phím ghi ở góc ô. Rê chuột lên ô để xem giá và tác dụng.
+The command card has 9 buttons as in StarCraft, with the key in the corner of each. Point at a button to see its price and what it does.
 
-- Lính: `M` đi, `S` dừng, `A` tấn công, `P` tuần tra, `H` giữ vị trí. Thợ: `G` khai thác, `R` sửa (Justice), `B` nhà cơ bản, `V` nhà nâng cao.
-- Ô sản xuất, xây nhà và nghiên cứu dùng phím theo vị trí ô: `Q W E` / `A S D` / `Z X C`.
-- Advent: chọn The Cell, bấm `Q` để chọn ấu trùng, rồi chọn quân.
-- Kỹ năng: bấm phím ghi trên ô, rồi bấm trái vào mục tiêu hoặc bản đồ nhỏ.
-- `Esc`: thôi chọn mục tiêu, lùi menu, hoặc hủy thứ đang làm và lấy lại tiền. Không có gì để hủy thì tạm dừng. `F10`: luôn tạm dừng.
-- Chuột phải vào quân, nhà hoặc mỏ: vòng tròn nhấp nháy dưới chân mục tiêu (đỏ là địch, xanh là của mình, vàng là tài nguyên). Chuột phải vào quân của mình thì đi theo quân đó.
-- Điểm tập kết (rally): chọn nhà sản xuất rồi chuột phải lên bản đồ, đường đứt quãng chỉ tới đó. Thợ mới ra **không tự khai thác**; chuột phải vào Penlight hoặc nhà lọc khi đang chọn nhà chính thì thợ mới sẽ tới đó làm luôn (đường vàng). The Cell giữ hai điểm riêng: mỏ cho thợ, mặt đất cho lính. Chuột phải vào chính nhà đó để bỏ tập kết.
-- Sanallite và Big Sanallite: bấm `Z` để làm Fresh Bun hoặc Sanallite Pup, không có thì không đánh được. Chuột phải vào Halo Fountain để nạp lại khiên.
-- Chuột phải vào tàu chở quân hoặc lô cốt của mình để cho lính vào. Thợ Justice: chuột phải vào nhà hoặc máy móc bị hỏng của mình để sửa.
-- `F5`: lưu nhanh.
-- `Ctrl` + số: đặt nhóm. `Shift` + số: thêm quân đang chọn vào nhóm. Số: chọn nhóm, bấm hai lần để nhảy tới.
-- Khi bị đánh, bản đồ nhỏ hiện ping: đỏ là nhà, cam là thợ, vàng là lính. `Space`: nhảy tới chỗ báo động mới nhất, bấm tiếp để sang chỗ cũ hơn; không có báo động thì về nhà chính. `Backspace`: về nhà chính.
-- Quân ra, nhà xong, nâng cấp xong đều có sóng tròn trên bản đồ nhỏ và trên mặt đất: xanh lá là quân, xanh dương là nhà, tím là nâng cấp. Quân càng lớn thì sóng càng rộng và lâu.
-- Quân đứng yên tự ra giúp khi quân hoặc nhà của mình trong tầm nhìn (ít nhất 8 ô) bị đánh. Quân đang giữ vị trí (`H`), đang đi hoặc thợ thì không.
-- Chọn nhiều quân thì khung hiện 12 con mỗi trang. Bấm vào một hình để chỉ chọn con đó.
+- Units: `M` move, `S` stop, `A` attack, `P` patrol, `H` hold position. Workers: `G` gather, `R` repair (Justice), `B` basic buildings, `V` advanced buildings.
+- Buttons for training, building and research use the key at their place on the keyboard: `Q W E` / `A S D` / `Z X C`.
+- Advent: select The Cell, press `Q` for its hatchlings, then choose a unit.
+- Abilities: press the key on the button, then left click on the target or on the minimap.
+- `Esc`: gives up choosing a target, goes back in a menu, or cancels what is in progress and returns the price. With nothing to cancel it pauses. `F10` always pauses.
+- Right click on a unit, building or mine: a ring blinks around the target (red for enemies, green for your own, yellow for resources). Right click on one of your own units to follow it.
+- Rally point: select a building that trains units and right click on the map; a dashed line leads there. New workers **do not start mining by themselves**. With the main building selected, right click on Penlight or on a refinery and they will (yellow line). The Cell keeps two points: a mine for workers, the ground for fighters. Right click on the building itself to remove the rally point.
+- Sanallite and Big Sanallite: press `Z` to make a Fresh Bun or a Sanallite Pup. Without them they cannot fight. Right click on a Halo Fountain to refill shields.
+- Justice: `L` lets a building without work take off, and `L` again chooses where it lands. In the air it follows a right click like a unit.
+- Advent: select an Escape Tunnel, press `D` and choose a place on Gloom for the other end. Right click on either end with ground units to go through.
+- Right click on your own transport or bunker to go inside. Justice workers: right click on a damaged building or machine of yours to repair it.
+- `F5`: quick save.
+- `Ctrl` + number: set a group. `Shift` + number: add the selected units to it. Number: select the group, twice to jump there.
+- Under attack, the minimap shows a ping: red for buildings, orange for workers, yellow for fighters. `Space` jumps to the latest alarm, again for the one before; without an alarm it goes to the main base. `Backspace` always goes to the main base.
+- New units, finished buildings and finished upgrades send a round wave over the minimap and the ground: green for units, blue for buildings, purple for upgrades. The bigger the unit, the wider and longer the wave.
+- Idle units help when one of your units or buildings within their sight (at least 8 cells) is attacked. Units on hold (`H`), units on the move and workers do not.
+- With many units selected the console shows 12 on each page. Click on a picture to select only that one.

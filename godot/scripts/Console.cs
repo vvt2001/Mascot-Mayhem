@@ -96,7 +96,7 @@ public partial class Console(Main main) : Control
         return t;
     }
 
-    public static string PictureOf(EntityDef d, string size) => $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{d.Id}_{size}";
+    public static string PictureOf(EntityDef d, string size) => $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{(d.Lands >= 0 ? d.Id[..^4] : d.Id)}_{size}";   // in the air they look the same
 
     private void Frame(string name, Rect2 at)
     {
@@ -405,7 +405,7 @@ public partial class Console(Main main) : Control
         if (e.IsResource) yield break;
         if (!own && Sim.Players.Length > 2) yield return $"{Ui.SideNames[main.SideOf(e.Owner)]}, {(Sim.Allied(main.Human, e.Owner) ? "your ally" : "enemy")}";
         if (Effects(e, own) is { Length: > 0 } effects) yield return effects;
-        if (e.Unpowered && e.Complete) { yield return "No power"; if (own) yield return $"Build a {main.Data.Entities[main.Data.Factions[e.Def.Faction].Supply].Name} close by"; }
+        if (e.Unpowered && e.Complete) { string why = main.Control.Idle(e.Def); int cut = why.IndexOf(':'); yield return why[..cut]; if (own) yield return char.ToUpper(why[cut + 2]) + why[(cut + 3)..]; }
         if (own && e.Complete && e.Def.ProvidesHalves > 0)
         {
             Player p = Sim.Players[e.Owner];
@@ -418,6 +418,9 @@ public partial class Console(Main main) : Control
             yield return e.Amount == 0 ? "Depleted: only 2 per trip" : $"Kirameki: {e.Amount}";
             if (own) yield return $"Workers: {Sim.Entities.Count(w => w.Alive && w.Order.Type == OrderType.Gather && w.Order.Target == e.Id)}/{GameSim.RefineryWorkers}";
         }
+        if (own && e.Aloft) yield return e.Order.Type == OrderType.Land ? "On its way to land" : "In the air: no work until it lands";
+        if (own && e.Def.IsTunnel && e.Complete)
+            yield return Sim.CanDig(e) ? "Only one end so far: dig the other one" : Sim.Get(e.Exit) is { Complete: true } ? "Right click here with ground units: they come out at the other end" : "The other end is not ready yet";
         if (own && e.Loaded) yield return "Final Verdict ready";
         if (own && e.Mines > 0) yield return $"Mines: {e.Mines}";
         if (own && !e.Phantom && e.Def.Launches >= 0) yield return $"{(main.Data.Entities[e.Def.Launches].IsShot ? "Fresh Buns" : "Pups")}: {Sim.Stock(e)}/{Sim.StatsOf(e).Hangar}";
@@ -434,7 +437,7 @@ public partial class Console(Main main) : Control
         var list = new List<string>();
         void Add(bool on, string text) { if (on) list.Add(text); }
         string For(int ticks) => $" {ticks / GameSim.TicksPerSecond + 1}s";
-        Add(e.Burrowed, "Burrowed"); Add(e.Cloaked, "Cloaked"); Add(e.Blind && !e.Def.Detector, "Blinded");
+        Add(Sim.Burns(e), own ? "On fire: repair it before it burns down" : "On fire"); Add(e.Burrowed, "Burrowed"); Add(e.Cloaked, "Cloaked"); Add(e.Blind && !e.Def.Detector, "Blinded");
         Add(e.Def.AlwaysCloaked, "Always hidden"); Add(e.Veiled && !e.Cloaked && !e.Def.AlwaysCloaked && own, "Hidden by a Timekeeper");
         Add(e.Stasis > 0, "Stopped in time" + For(e.Stasis)); Add(e.Stun > 0, "Asleep" + For(e.Stun));
         Add(own && e.IsUnit && e.Container == 0 && Sim.Webbed(e), "Bad Roll: cannot attack");

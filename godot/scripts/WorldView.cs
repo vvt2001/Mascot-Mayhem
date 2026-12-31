@@ -40,6 +40,15 @@ public partial class WorldView(Main main) : Node3D
     private readonly float[] _attack = new float[GameSim.MaxEntities], _hit = new float[GameSim.MaxEntities], _altitude = new float[GameSim.MaxEntities];
     /// <summary>1 when a shield has just taken a hit, fading to 0.</summary>
     private readonly float[] _shell = new float[GameSim.MaxEntities];
+    /// <summary>Velocity in cells a second without the little pushes and side steps of a crowd, and how far the legs are in their walk.</summary>
+    private readonly Vector2[] _pace = new Vector2[GameSim.MaxEntities];
+    private readonly float[] _stride = new float[GameSim.MaxEntities], _keep = new float[GameSim.MaxEntities], _rest = new float[GameSim.MaxEntities];
+    private readonly bool[] _walks = new bool[GameSim.MaxEntities];
+    /// <summary>How far a building was off the ground in the last frame.</summary>
+    private readonly float[] _raised = new float[GameSim.MaxEntities];
+    /// <summary>The Chattinis who carry buildings.</summary>
+    private Batch _porter = null!;
+    private UnitArt _porterArt = null!;
     private readonly int[] _slotId = new int[GameSim.MaxEntities], _direction = new int[GameSim.MaxEntities];
     private readonly List<Shot> _live = [];
     private readonly List<Puff> _puffs = [];
@@ -132,25 +141,18 @@ public partial class WorldView(Main main) : Node3D
         foreach (EntityDef d in main.Data.Entities)
         {
             if (d.Kind != EntityKind.Unit) continue;
-            ShaderMaterial m = Shaded("unit");
-            var sprite = GD.Load<Texture2D>($"res://art/units/{d.Id}.png");
-            Godot.Collections.Dictionary a = sheets[d.Id];
-            var art = _art[d.Index] = new UnitArt { W = (int)a["w"], H = (int)a["h"], Below = (int)a["below"], Variants = (int)a["variants"] };
-            art.Muzzle = [.. a["muzzle"].AsGodotArray<float[]>().Select(v => new Vector2(v[0], v[1]))];
-            var grid = new Vector2(8, 8 * art.Variants);
-            m.SetShaderParameter("sprite", sprite);
-            m.SetShaderParameter("sheet", grid);
-            m.SetShaderParameter("sides", Ui.SideRims);
-            _unitBatches[d.Index] = new Batch(this, m, 4096);
+            _unitBatches[d.Index] = Mascot(d.Id, 4096, out Texture2D sprite, out UnitArt art);
+            _art[d.Index] = art;
             ShaderMaterial hidden = Shaded("hidden_unit");
             hidden.SetShaderParameter("sprite", sprite);
-            hidden.SetShaderParameter("sheet", grid);
+            hidden.SetShaderParameter("sheet", new Vector2(8, 8 * art.Variants));
             _hiddenBatches[d.Index] = new Batch(this, hidden, 4096, 1);
         }
+        _porter = Mascot("chattini_porter", 256, out _, out _porterArt);
         sheets = Json.ParseString(FileAccess.GetFileAsString("res://art/buildings/buildings.json")).AsGodotDictionary<string, Godot.Collections.Dictionary>();
         foreach (EntityDef d in main.Data.Entities)
         {
-            if (d.Kind == EntityKind.Unit) continue;
+            if (d.Kind == EntityKind.Unit || d.Lands >= 0) continue;   // in the air they look the same
             _staticBatches[d.Index] = Load(d.Id, 1024, out StaticArt art);
             _staticArt[d.Index] = art;
         }
@@ -160,6 +162,19 @@ public partial class WorldView(Main main) : Node3D
         _claw = Load("adv_sunken_arm", 64, out _clawArt);
         Array.Fill(_struck, 100);
         _verdict = Array.Find(main.Data.Entities, d => d.IsMissile)!.Index;
+
+        Batch Mascot(string id, int capacity, out Texture2D sprite, out UnitArt art)
+        {
+            ShaderMaterial m = Shaded("unit");
+            sprite = GD.Load<Texture2D>($"res://art/units/{id}.png");
+            Godot.Collections.Dictionary a = sheets[id];
+            art = new UnitArt { W = (int)a["w"], H = (int)a["h"], Below = (int)a["below"], Variants = (int)a["variants"] };
+            art.Muzzle = [.. a["muzzle"].AsGodotArray<float[]>().Select(v => new Vector2(v[0], v[1]))];
+            m.SetShaderParameter("sprite", sprite);
+            m.SetShaderParameter("sheet", new Vector2(8, 8 * art.Variants));
+            m.SetShaderParameter("sides", Ui.SideRims);
+            return new Batch(this, m, capacity);
+        }
 
         Batch Load(string id, int capacity, out StaticArt art)
         {
@@ -334,6 +349,18 @@ public partial class WorldView(Main main) : Node3D
                 if (target != null) Struck(target);
                 Vector3 a = (e.Air ? Aloft(e.From) : At(e.From)) + Vector3.Up * 0.6f, b = target != null ? Center(target) : At(e.To);
                 if (seen) _live.Add(new Shot { From = a, To = b, Age = -0.16f, Life = 0.16f, Size = 0.85f, Arc = 0.4f, Color = Colors.White, Pic = "feather", Frame = Loop });
+            }
+            else if (e.Type == SimEventType.Tunneled)
+            {
+                // Down the hole here, out of the other one there, both with a shower of earth
+                foreach ((FixVec2 place, float late) in new[] { (e.From, 0f), (e.To, 0.05f) })
+                {
+                    if (!main.Demo && Sim.Players[main.Human].Vision[Sim.CellOf(place)] != 2) continue;
+                    Vector3 at = At(place) + Vector3.Up * 0.3f;
+                    _puffs.Add(new Puff { At = at, Age = -late, Life = 0.35f, Size = 1.3f, Color = new Color(0.55f, 0.42f, 0.3f, 0.7f) });
+                    for (int k = 0; k < 4; k++) Fling("clod", at, k * Mathf.Tau / 4 + e.Entity, 0.55f, 0.8f, 0.35f, late, new Color(1, 0.85f, 0.65f), 1.5f, k);
+                }
+                if (source != null) Meet(source);   // it did not walk there
             }
             else if (e.Type == SimEventType.Cast) CastEffect(e, source, target, seen);
             else if (e.Type == SimEventType.NukeLanded) VerdictLands(At(e.To));
@@ -707,8 +734,8 @@ public partial class WorldView(Main main) : Node3D
         for (int i = 0; i < Sim.SlotCount; i++)
         {
             Entity e = Sim.Entities[i];
-            if (!e.Alive || e.IsUnit || !Visible_(e)) continue;
-            if (_statics.TryGetValue(e.Id, out StaticView? v) && v.Def != e.Def) { Forget(v); v = null; }   // it was upgraded
+            if (!e.Alive || e.Roams || !Visible_(e)) continue;
+            if (_statics.TryGetValue(e.Id, out StaticView? v) && (v.Def != e.Def || v.Footprint.Position != new Vector2I(e.CellX, e.CellY))) { Forget(v); v = null; }   // it was upgraded, or it has flown here
             if (v == null)
             {
                 var spot = new Rect2I(e.CellX, e.CellY, e.Def.Width, e.Def.Height);
@@ -727,9 +754,10 @@ public partial class WorldView(Main main) : Node3D
             v.Row = e.Def.IsGeyser ? e.Amount > 0 ? 0 : 1
                 : e.IsResource ? (e.CellX * 7 + e.CellY * 3) % (art.Variants / 3) * 3 + (e.Amount * 3 > full * 2 ? 0 : e.Amount * 3 > full ? 1 : 2) : 0;
             v.Shadow.Scale = new Vector3(1, v.Stage < 0 ? 1 : (v.Stage + 1f) / (art.Stages + 1), 1);
+            if (Landing(e)) v.Shadow.Visible = false;
         }
         foreach (StaticView v in _statics.Values.ToArray())
-            if (Sim.Get(v.Id) == null && (main.Demo || Sim.Players[main.Human].Vision[(int)v.At.Z * N + (int)v.At.X] == 2)) Forget(v);
+            if ((Sim.Get(v.Id) is not { Aloft: false } now || v.Footprint.Position != new Vector2I(now.CellX, now.CellY)) && (main.Demo || Sim.Players[main.Human].Vision[(int)v.At.Z * N + (int)v.At.X] == 2)) Forget(v);
     }
 
     private void Forget(StaticView v)
@@ -760,6 +788,7 @@ public partial class WorldView(Main main) : Node3D
             float flash = 0;
             if (Sim.Get(v.Id) is { IsBuilding: true } e)
             {
+                if (e.Def == v.Def && Landing(e)) continue;   // DrawCarried does it until it is down
                 _hit[e.Slot] = Mathf.Max(0, _hit[e.Slot] - dt * 6);
                 _shell[e.Slot] = Mathf.Max(0, _shell[e.Slot] - dt * 4);
                 flash = _hit[e.Slot] * 0.25f;
@@ -800,11 +829,16 @@ public partial class WorldView(Main main) : Node3D
         {
             StaticArt art = _staticArt[v.Looks];
             Vector2 d = (screen - ToScreen(v.At)) / ScreenScale * ArtPixels;   // art pixels right of and below the footprint's centre
-            if (Mathf.Abs(d.X) > v.Def.Width * ArtPixels / 2 || d.Y > art.Below - 3 || d.Y < art.Below - art.H * 0.92f) continue;
+            if (!Covers(art, v.Def, d)) continue;
             if (best == null || v.Footprint.End.Y > best.Footprint.End.Y) best = v;
         }
         return best == null ? null : Sim.Get(best.Id);
     }
+
+    private static bool Covers(StaticArt art, EntityDef def, Vector2 d) => Mathf.Abs(d.X) <= def.Width * ArtPixels / 2 && d.Y <= art.Below - 3 && d.Y >= art.Below - art.H * 0.92f;
+
+    /// <summary>Is the picture of this flying building under a screen position?</summary>
+    public bool Covers(Entity b, Vector2 screen) => Covers(_staticArt[b.Def.Lands], b.Def, (screen - ToScreen(Stand(b, main.Alpha))) / ScreenScale * ArtPixels);
 
     // ---- Per frame ----
 
@@ -822,7 +856,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (Batch b in _unitBatches.Values) b.Begin();
         foreach (Batch b in _hiddenBatches.Values) b.Begin();
         foreach (Batch b in _staticBatches.Values) b.Begin();
-        _larva.Begin(); _egg.Begin(); _mound.Begin();
+        _larva.Begin(); _egg.Begin(); _mound.Begin(); _porter.Begin();
         DrawStatics(dt);
         DrawGhost();
 
@@ -836,6 +870,7 @@ public partial class WorldView(Main main) : Node3D
             if (e.IsBuilding && main.Control.MarkOn(e) is { } blink) Blink(At(e.Pos), e.Def.Width * 1.75f, (e.Def.Width + e.Def.Height) * 0.875f, blink);
             Color team = main.ColorOf(e.Owner);
             if (e.IsUnit) DrawUnit(e, team, selected, dt);
+            else if (e.Aloft || Landing(e)) DrawCarried(e, team, selected, dt);
             else DrawBuildingOverlay(e, team, selected);
         }
 
@@ -851,7 +886,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (Batch b in _unitBatches.Values) b.End();
         foreach (Batch b in _hiddenBatches.Values) b.End();
         foreach (Batch b in _staticBatches.Values) b.End();
-        _larva.End(); _egg.End(); _mound.End();
+        _larva.End(); _egg.End(); _mound.End(); _porter.End();
     }
 
     /// <summary>One flash of the ring around what an order was aimed at. Rings of resources are pulled towards the camera, or the patches in front would hide them.</summary>
@@ -909,6 +944,8 @@ public partial class WorldView(Main main) : Node3D
         _struck[i] = 100;
         _direction[i] = e.Pos.X.Raw >> 16 < N / 2 ? 1 : 3;   // towards the middle, face to the camera
         _altitude[i] = e.Def.Flying ? AirFloor(At(e.Pos)) : At(e.Pos).Y;
+        _raised[i] = e.IsBuilding ? Carried(e).Up : 0;
+        (_pace[i], _walks[i], _stride[i], _keep[i], _rest[i]) = (default, false, i * 0.7f, 0, 0);
     }
 
     /// <summary>Turns to one of 8 directions. The margin keeps units from flickering between two of them.</summary>
@@ -918,20 +955,45 @@ public partial class WorldView(Main main) : Node3D
         if (Mathf.Abs(Mathf.Wrap(angle - _direction[slot] * 45, -180, 180)) > margin) _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(angle / 45), 8);
     }
 
+    /// <summary>Does it really go somewhere? Whoever is only pushed a little keeps standing. Legs move as fast as it walks.</summary>
+    private bool Walks(Entity e, FixVec2 step, float dt)
+    {
+        int i = e.Slot;
+        float usual = Mathf.Max(0.3f, e.Def.SpeedPerTick.Raw / 65536f * GameSim.TicksPerSecond);
+        _pace[i] = _pace[i].Lerp(new Vector2(step.X.Raw, step.Y.Raw) * (GameSim.TicksPerSecond / 65536f), 1 - Mathf.Exp(-dt * 12));
+        float share = _pace[i].Length() / usual;
+        // Turning around on the spot is no reason to stand still in between
+        _rest[i] = share > (_walks[i] ? 0.09f : 0.17f) ? 0.1f : _rest[i] - dt;
+        _walks[i] = _walks[i] ? _rest[i] > 0 : share > 0.17f;
+        if (_walks[i]) _stride[i] = (_stride[i] + dt * 9 * Mathf.Clamp(share, 0.5f, 1.4f)) % 1000;
+        return _walks[i];
+    }
+
+    /// <summary>Turns to where it walks: at once around a corner, after a moment for a small change of course.</summary>
+    private void Follow(int slot, float dt)
+    {
+        _keep[slot] -= dt;
+        float off = Mathf.Abs(Mathf.Wrap(Mathf.RadToDeg(_pace[slot].Angle()) - _direction[slot] * 45, -180, 180));
+        if (off < 80 && (off < 32 || _keep[slot] > 0)) return;
+        _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(Mathf.RadToDeg(_pace[slot].Angle()) / 45), 8);
+        _keep[slot] = 0.25f;
+    }
+
     private static readonly Vector3 ToCamera = new(0, Mathf.Sin(Mathf.DegToRad(Pitch)), Mathf.Cos(Mathf.DegToRad(Pitch)));
 
     /// <summary>Where the unit's feet are drawn. Flyers glide over cliffs and bob gently.</summary>
     private Vector3 Stand(Entity e, float alpha)
     {
         Vector3 p = At(e.PrevPos).Lerp(At(e.Pos), alpha);
-        if (e.Def.Flying) p.Y = _altitude[e.Slot] + FlyHeight + (e.Stasis > 0 ? 0 : 0.24f * Mathf.Sin(_clock * 2.4f + e.Slot * 1.7f));
+        float up = e.IsBuilding ? Carried(e).Up : e.Def.Flying ? 1 : 0;
+        if (up > 0) p.Y = Mathf.Lerp(p.Y, _altitude[e.Slot] + FlyHeight + (e.Stasis > 0 ? 0 : 0.24f * Mathf.Sin(_clock * 2.4f + e.Slot * 1.7f)), up);
         return p;
     }
 
     /// <summary>Middle of what is drawn, for clicking and as the target of shots.</summary>
     public Vector3 Center(Entity e)
     {
-        if (!e.IsUnit) return At(e.Pos) + (e.IsBuilding ? Vector3.Up * 1.2f : Vector3.Zero);
+        if (!e.IsUnit) return e.IsBuilding ? Stand(e, main.Alpha) + Vector3.Up * 1.2f : At(e.Pos);
         UnitArt art = _art[e.Def.Index];
         return Stand(e, main.Alpha) + Vector3.Up * ((art.H * 0.45f - art.Below) / ArtPixels * Tall);
     }
@@ -1055,7 +1117,9 @@ public partial class WorldView(Main main) : Node3D
 
     private Rect2 _inView;
     /// <summary>Close enough to the camera to be drawn. Big maps hold a thousand things of which a few dozen are on screen.</summary>
-    private bool InView(Vector2 at) => _inView.HasPoint(at);
+    private bool InView(Vector2 at) => _inView.HasPoint(at) || Audit != null;
+    /// <summary>Set by --audit: looks at every unit that is drawn.</summary>
+    public Audit? Audit;
     private bool InView(Entity e) => InView(new Vector2(e.Pos.X.Raw / 65536f, e.Pos.Y.Raw / 65536f));
 
     /// <summary>What a unit is going through, as a colour to multiply its picture with.</summary>
@@ -1128,8 +1192,9 @@ public partial class WorldView(Main main) : Node3D
         UnitArt art = _art[e.Def.Index];
         FixVec2 step = e.Pos - e.PrevPos;
         float radius = e.Def.Radius.Raw / 65536f;
-        bool fly = e.Def.Flying, moving = step.LengthSquared > Fix.FromMilli(1);
-        if (moving && e.Windup == 0 && _attack[i] <= 0) Turn(i, step);
+        bool fly = e.Def.Flying, moving = Walks(e, step, dt);
+        if (e.Windup > 0) { if (Sim.Get(e.Target) is { } foe && foe != e) Turn(i, foe.Pos - e.Pos, 23); }
+        else if (moving && _attack[i] <= 0) Follow(i, dt);
         _attack[i] = Mathf.Max(0, _attack[i] - dt * 5);
         _hit[i] = Mathf.Max(0, _hit[i] - dt * 6);
         _shell[i] = Mathf.Max(0, _shell[i] - dt * 4);
@@ -1141,9 +1206,10 @@ public partial class WorldView(Main main) : Node3D
         bool working = !moving && (e.MineTimer > 0 || e.Order.Type == OrderType.Build && e.Order.Target != 0);
         int frame = e.Windup > 0 ? 6 : _attack[i] > 1 ? (_attack[i] > 1 + (Wound - 1) / 2 ? 7 : 6) : _attack[i] > 0.3f ? 7
             : e.Stasis > 0 ? 0 : working ? 6 + (int)(_clock * 4 + i * 0.3f) % 2
-            : fly || moving ? 2 + (int)(_clock * (fly ? 7 : 9) + i) % 4
+            : fly ? 2 + (int)(_clock * 7 + i) % 4 : moving ? 2 + (int)_stride[i] % 4
             : (int)(_clock * 1.6f + i * 0.37f) % 2;
         int row = frame + i % art.Variants * 8;
+        if (e.MorphTo == 0 && !e.Burrowed && !e.Forming && !e.Disabled) Audit?.Note(e, frame, _direction[i], p);
 
         Vector3 flat = ground + Vector3.Up * (Sim.Map.Ramp[Sim.CellOf(e.Pos)] ? 0.25f : 0.05f);
         _markers.Add(flat, new Vector3(radius * 2.7f, 0, 0), new Vector3(0, 0, -radius * 2.7f), team with { A = fly ? 0.35f : 0.55f });
@@ -1251,6 +1317,7 @@ public partial class WorldView(Main main) : Node3D
                 Show("star", p + new Vector3(x, (1 - t) * (w * 0.7f + 1), w * 0.3f) + ToCamera * 8, 0.45f + 0.3f * left, 0, c with { A = Mathf.Min(1, 3 * t) });
             }
         }
+        Burn(e, p, 0);
         if (e.Unpowered && e.Complete && (e.Owner == main.Human || main.Demo) && _clock % 1.2f < 0.85f) Show("dark", p + Vector3.Up * (w * 0.35f + 0.5f) + ToCamera * 9, 1.1f, 0, Colors.White);
         if (_shell[e.Slot] > 0) DrawConditions(e, p + Vector3.Up * (0.3f + w * 0.25f), w * 1.1f);
         if (!e.Complete) Bar(top + Vector3.Up * 0.4f, w * 0.9f, (float)e.Progress / e.Def.BuildTicks, new Color(0.4f, 0.8f, 1));
@@ -1272,6 +1339,112 @@ public partial class WorldView(Main main) : Node3D
             if (larva) { _larva.Add(at, right, up, new Color(x / 128, z / 128, 0), (int)(_clock * 5 + k) % _larvaArt.Frames); continue; }
             _egg.Add(at, right, up, new Color(x / 128, z / 128, 0), (int)(_clock * 4 + k) % _eggArt.Frames);
             if (selected) Bar(spot + Vector3.Up * 1.35f, 0.7f, (float)e.Eggs[n] / main.Data.Entities[e.TrainQueue[n]].BuildTicks, new Color(0.4f, 0.8f, 1));
+        }
+    }
+
+    // ---- Buildings in the air ----
+
+    /// <summary>On the ground again as far as the rules go, but still coming down.</summary>
+    private static bool Landing(Entity e) => e is { IsBuilding: true, Complete: true, Aloft: false, Shift: > 0 };
+
+    /// <summary>Up: how far the building is off the ground, 0 to 1. Away: how far those who carry it are, 0 at their ropes and 1 out of sight.
+    /// They come first and leave last.</summary>
+    private (float Up, float Away) Carried(Entity e)
+    {
+        if (!e.Aloft && !Landing(e)) return (0, 1);
+        if (e.Shift == 0) return (1, 0);
+        float t = 1 - Mathf.Clamp((e.Shift + 1 - main.Alpha) / GameSim.LiftTicks, 0, 1);
+        return e.Aloft ? (Mathf.SmoothStep(0, 1, Mathf.Clamp((t - 0.35f) / 0.65f, 0, 1)), Mathf.Clamp(1 - t / 0.32f, 0, 1)) : (1 - Mathf.SmoothStep(0, 1, Mathf.Clamp(t / 0.62f, 0, 1)), Mathf.Clamp((t - 0.68f) / 0.32f, 0, 1));
+    }
+
+    /// <summary>A building on four ropes. Its shadow stays on the grass below.</summary>
+    private void DrawCarried(Entity e, Color team, bool selected, float dt)
+    {
+        int i = e.Slot;
+        EntityDef d = e.Aloft ? main.Data.Entities[e.Def.Lands] : e.Def;
+        StaticArt art = _staticArt[d.Index];
+        (float up, float away) = Carried(e);
+        FixVec2 step = e.Pos - e.PrevPos;
+        if (step.LengthSquared > Fix.FromMilli(1) / Fix.FromInt(10)) Turn(i, step);
+        _hit[i] = Mathf.Max(0, _hit[i] - dt * 6);
+        _shell[i] = Mathf.Max(0, _shell[i] - dt * 4);
+        Vector3 ground = At(e.PrevPos).Lerp(At(e.Pos), main.Alpha);
+        _altitude[i] = Mathf.Lerp(_altitude[i], AirFloor(ground), 1 - Mathf.Exp(-dt * 5));
+        float w = d.Width, h = d.Height, low = Terrain.WaterLevel;
+        // The shadow is as wide as the building, so it lies on the highest ground below
+        for (int k = 0; k < 9; k++) low = Mathf.Max(low, Terrain.HeightAt(ground.X + (k % 3 - 1) * w * 0.6f, ground.Z + (k / 3 - 1) * w * 0.6f));
+        Vector3 p = Stand(e, main.Alpha), flat = ground with { Y = low + 0.05f };
+        float high = (art.H - art.Below) / ArtPixels;   // high: of the picture above the middle of the footprint
+        _markers.Add(flat, new Vector3(w * 1.45f, 0, 0), new Vector3(0, 0, -w * 1.45f), team with { A = 0.35f });
+        _markers.Add(flat + Vector3.Up * 0.01f, new Vector3(w * 1.2f, 0, 0), new Vector3(0, 0, -h * 1.2f), new Color(0.02f, 0.05f, 0.12f, 0.5f * Mathf.Min(1, 0.3f + up)));
+        if (selected) _markers.Add(flat + Vector3.Up * 0.02f, new Vector3(w * 1.6f, 0, 0), new Vector3(0, 0, -w * 1.6f), new Color(0.4f, 1, 0.5f), 1);
+        if (main.Control.MarkOn(e) is { } blink) Blink(flat, w * 1.7f, w * 1.7f, blink);
+
+        // In the air it is in front of everything on the ground and behind the fighters who fly.
+        Upright(p, art, out Vector3 at, out Vector3 right, out Vector3 tall);
+        float near = Mathf.Lerp(0, 9, Mathf.Min(1, up * 4));
+        _staticBatches[d.Index].Add(at + ToCamera * near, right, tall, new Color(ground.X / 128, ground.Z / 128, 0), (int)(_clock * (art.Frames > 4 ? 7 : 3.5f) + e.Id * 0.7f) % art.Frames, _hit[i] * 0.25f, 0, Side(e.Owner));
+        if (_raised[i] > 0 && up <= 0) Dust(1);
+        else if (_raised[i] <= 0 && up > 0) Dust(0.6f);
+        if (_raised[i] > 0 && up <= 0) { Sound.SetDown(main, ground); if (_statics.TryGetValue(e.Id, out StaticView? v)) v.Shadow.Visible = true; }
+        _raised[i] = up;
+        Burn(e, p, near);
+
+        for (int k = 0; k < 4 && away < 1; k++)
+        {
+            int side = k % 2 == 0 ? -1 : 1;
+            bool front = k >= 2;
+            // Places on the picture, in cells right of and above the middle of the footprint
+            var hold = front ? new Vector2(side * w * 0.42f, -0.1f) : new Vector2(side * w * 0.27f, high * 0.80f);
+            var post = front ? new Vector2(side * (w * 0.5f + 0.75f), high * 0.55f + 0.5f) : new Vector2(side * (w * 0.30f + 0.2f), high + 0.55f);
+            post += new Vector2(side * 0.10f * Mathf.Sin(_clock * 1.9f + k * 2), 0.12f * Mathf.Sin(_clock * 3.1f + k * 1.7f + i));
+            post += new Vector2(side * away * away * 7, away * 5);
+            Vector3 foot = Snap(p + new Vector3(post.X, post.Y * Tall, 0)) + ToCamera * (14 + (front ? 0.6f : 0.4f)), tie = p + new Vector3(hold.X, hold.Y * Tall, 0) + ToCamera * 14.5f;
+            float pw = _porterArt.W / ArtPixels, ph = _porterArt.H / ArtPixels * Tall, below = _porterArt.Below / ArtPixels * Tall;
+            // They look where they fly to; hovering, at what they carry
+            int look = away > 0 ? e.Aloft ? side < 0 ? 1 : 3 : side < 0 ? 5 : 7 : step.LengthSquared > Fix.Zero ? _direction[i] : side < 0 ? 1 : 3;
+            _porter.Add(foot + Vector3.Up * (ph / 2 - below), new Vector3(pw, 0, 0), new Vector3(0, ph, 0), new Color(1, 1, 1, Mathf.Min(1, 3.3f * (1 - away))), look, 0, 2 + (int)(_clock * 9 + k * 1.3f) % 4, Side(e.Owner));
+            if (away > 0) continue;
+            Vector2 hand = _porterArt.Muzzle[look] / ArtPixels;
+            Line(foot + new Vector3(hand.X, hand.Y * Tall, 0), tie, 0.11f, new Color(0.30f, 0.19f, 0.10f));
+            Line(foot + new Vector3(hand.X, hand.Y * Tall, 0), tie, 0.055f, new Color(0.86f, 0.68f, 0.42f));
+        }
+
+        Vector3 top = p + Vector3.Up * (high * Tall + 0.2f);
+        if (selected || e.Hp < e.Def.MaxHp) Bar(top, w * 0.9f, Ratio(e), HpColor(Ratio(e)));
+        if (_shell[i] > 0 || e.Plague > 0) DrawConditions(e, p + Vector3.Up * w * 0.4f, w * 0.9f);
+
+        void Dust(float much)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * Mathf.Tau / 8 + 0.3f;
+                _puffs.Add(new Puff { At = ground + new Vector3(Mathf.Cos(a) * w * 0.55f, 0.1f, Mathf.Sin(a) * h * 0.55f), Age = -k % 3 * 0.03f, Life = 0.55f, Size = 1.9f * much, Color = new Color(0.86f, 0.80f, 0.66f, 0.6f * much) });
+            }
+        }
+    }
+
+    /// <summary>Smoke over a damaged building of those who burn down, and flames once it does. near: how far the picture is pulled towards the camera.</summary>
+    private void Burn(Entity e, Vector3 p, float near)
+    {
+        if (!e.Complete || !main.Data.Factions[e.Def.Faction].Burns || Ratio(e) > 2 / 3f) return;
+        bool burns = Sim.Burns(e);
+        EntityDef d = e.Aloft ? main.Data.Entities[e.Def.Lands] : e.Def;
+        float w = d.Width, high = (_staticArt[d.Index].H - _staticArt[d.Index].Below) / ArtPixels * Tall;
+        int fires = burns ? d.Width + 1 : 1;
+        for (int k = 0; k < fires; k++)
+        {
+            uint h = Mix(e.Slot * 31 + k * 7);
+            var spot = new Vector3(((k + 0.5f) / fires - 0.5f) * w * 0.75f + ((h & 63) / 63f - 0.5f) * 0.3f, high * (0.18f + 0.45f * (h >> 6 & 63) / 63f), 0);
+            Vector3 at = p + spot + ToCamera * (near + 6);
+            for (int n = 0; n < 3; n++)
+            {
+                float t = (_clock * 0.45f + n / 3f + k * 0.37f) % 1;
+                Show("smoke", at + new Vector3(0.3f * t * Mathf.Sin(k * 2 + n) + 0.45f * t, (burns ? 0.9f : 0.3f) + t * 2.4f, 0), 1 + 0.35f * t, (int)(t * 4), new Color(1, 1, 1, Mathf.Min(1, 6 * t) * (1 - t * t) * (burns ? 0.9f : 0.8f)));
+            }
+            if (!burns) continue;
+            _shots.Add(at + Vector3.Up * 0.2f, new Vector3(1.9f, 0, 0), new Vector3(0, 1.9f * Tall, 0), new Color(1, 0.45f, 0.12f, 0.13f + 0.04f * Mathf.Sin(_clock * 13 + k * 2.3f)));
+            Show("blaze", at + Vector3.Up * 0.35f + ToCamera, 1, (int)(_clock * 9 + k * 1.7f), Colors.White);
         }
     }
 

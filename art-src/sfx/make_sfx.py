@@ -268,8 +268,13 @@ def victory(m):
 def defeat(m):
     for k, (f, d) in enumerate(((440, .24), (392, .24), (349, .24), (262, .9))): m.tone(d, f, f * .985, 'square', .4, k * .22, attack=.01, fall=1.1, duty=.4, cut=2200).tone(d, f / 2, f / 2, 'tri', .4, k * .22, fall=1.1)
 
+# New ones go here, at the end: the noise of each depends on its place in the file.
+def haul(m): m.hiss(1.6, 320, 1500, 1.1, 1, attack=.25, fall=.9, grain=2).tone(1.6, 68, 130, 'saw', .4, attack=.2, fall=.9, cut=700).tone(.16, 190, 250, 'saw', .35, .45, attack=.02, cut=1100, vibrato=.12, rate=38).tone(.2, 230, 180, 'saw', .3, .72, attack=.02, cut=1100, vibrato=.12, rate=34)
+def set_down(m): m.hiss(.40, 900, 140, .9, 1.1, grain=3).tone(.34, 120, 36, 'sine', 1.4).tone(.09, 640, 600, 'tri', .25, .05).tone(.08, 480, 450, 'tri', .2, .11).drive(1.4)
+
+
 # How loud each group is. Fights must not drown the interface.
-LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.13: 'hover click bite tool heal dice comet refill seed',
+LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.15: 'haul', 0.13: 'hover click bite tool heal dice comet refill seed',
         0.17: 'rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order chomp stab chime voice_rat voice_rat_order voice_note storm'}
 SOUNDS = {k: v for k, v in list(globals().items()) if callable(v) and getattr(v, '__code__', None) and v.__code__.co_varnames[:1] == ('m',)}
 

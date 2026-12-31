@@ -31,6 +31,15 @@ public static class HudArt
         ("cancel", s => { s.Limb(V(-0.58f, -0.58f), V(0.58f, 0.58f), 0.19f, 0.19f, Red); s.Limb(V(-0.58f, 0.58f), V(0.58f, -0.58f), 0.19f, 0.19f, Red); }),
         ("larva", s => { s.Egg(0, -0.08f, 0, 0.60f, 0.78f, 0.6f, p => MathF.Sin(p.X * 7 + p.Y * 3) * MathF.Sin(p.Y * 6) > 0.45f ? Violet : M(0xe6dcff)); s.Ball(-0.18f, 0.02f, 0.56f, 0.12f, Dark); s.Ball(0.22f, 0.02f, 0.56f, 0.12f, Dark); }),
 
+        ("lift", s => { s.In(Move(0, -0.30f, 0), () => s.In(Size(0.86f), () => House(s, 0, 0, M(0xe5484d)))); Ropes(s); s.In(Move(0, 0.56f, 0.6f), () => Arrow(s, 0, 0, 90, 0.60f, Green)); }),
+        ("land", s => { s.Egg(0, -0.86f, 0, 0.92f, 0.13f, 0.3f, M(0x5cb848)); s.In(Move(0, -0.12f, 0), () => s.In(Size(0.86f), () => House(s, 0, 0, M(0xe5484d)))); s.In(Move(0, 0.52f, 0.6f), () => Arrow(s, 0, 0, -90, 0.60f, Gold)); }),
+        ("dig", s =>
+        {
+            Mound(s);
+            s.Egg(0, -0.46f, 0.42f, 0.40f, 0.26f, 0.12f, new Mat(0x120c1e));
+            s.In(Turn(0, 0, -28) * Move(0.30f, 0.30f, 0.5f), () => { s.Limb(V(0, 0.62f), V(0, -0.20f), 0.09f, 0.08f, Steel); s.Egg(0, -0.42f, 0, 0.23f, 0.31f, 0.10f, n => n.X < -0.2f ? White : Steel); });
+        }),
+
         // Abilities, by id
         ("burrow", s => { Mound(s); s.In(Move(0, 0.36f, 0.3f), () => Arrow(s, 0, 0, -90, 0.72f, Gold)); }),
         ("unburrow", s => { Mound(s); s.In(Move(0, 0.36f, 0.3f), () => Arrow(s, 0, 0, 90, 0.72f, Gold)); }),
@@ -116,6 +125,8 @@ public static class HudArt
         s.Box(x, y - 0.36f, 0, 0.50f, 0.40f, 0.3f, 0.02f, p => MathF.Abs(p.X) < 0.14f && p.Y < 0.12f ? Dark : White);
         s.Roof(x, y + 0.02f, 0, 0.74f, 0.66f, 0.36f, _ => roof);
     }
+
+    private static void Ropes(Shape s) { for (int k = -1; k <= 1; k += 2) s.Limb(V(k * 0.52f, -0.30f, 0.2f), V(k * 0.84f, 0.92f, 0.2f), 0.055f, 0.055f, Gold); }
 
     private static void Hammer(Shape s) => s.In(Turn(0, 0, 38) * Move(-0.42f, -0.30f, 0.5f), () =>
     {

@@ -61,7 +61,7 @@ public sealed partial class Sim
     public bool CanResearch(Entity b, UpgradeDef u)
     {
         Player p = Players[b.Owner];
-        return b is { IsBuilding: true, Complete: true, Research: 0, MorphTo: 0, Unpowered: false } && Array.IndexOf(b.Def.Researches, u.Index) >= 0
+        return b is { IsBuilding: true, Complete: true, Research: 0, MorphTo: 0, Shift: 0, Unpowered: false } && Array.IndexOf(b.Def.Researches, u.Index) >= 0
             && p.Levels[u.Index] < u.Levels && !p.Researching[u.Index] && ResearchNeeds(b.Owner, u) < 0;
     }
 
@@ -127,6 +127,7 @@ public sealed partial class Sim
             if (!e.Alive || e.Owner < 0) continue;
             if (e.Complete && e.Hp < e.Def.MaxHp && Data.Factions[e.Def.Faction].Regenerates) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + RegenerationPerTick);
             if (e.Complete && e.Shield < e.Def.MaxShield) e.Shield = Fix.Min(e.Def.MaxShield, e.Shield + ShieldPerTick);
+            if (Burns(e) && (e.Hp -= BurnPerTick) <= Fix.Zero) { Remove(e); continue; }
             if (e.Def.Energy && e.Complete && !e.Forming)
             {
                 if (e.Cloaked)
@@ -227,7 +228,7 @@ public sealed partial class Sim
     }
 
     private static Fix DistanceTo(FixVec2 p, Entity e) =>
-        e.IsUnit ? Fix.Max(Fix.Zero, (e.Pos - p).Length - e.Def.Radius) : RectDistance(p, e.CellX, e.CellY, e.Def);
+        e.IsUnit ? Fix.Max(Fix.Zero, (e.Pos - p).Length - e.Def.Radius) : e.Aloft ? RectDistance(p, e.Pos, e.Def) : RectDistance(p, e.CellX, e.CellY, e.Def);
 
     /// <summary>Under an ink cloud, where shots cannot reach ground units.</summary>
     public bool InSwarm(FixVec2 p)
@@ -259,7 +260,7 @@ public sealed partial class Sim
 
     public Entity? LoadedSilo(int player)
     {
-        for (int i = 0; i < SlotCount; i++) if (Entities[i] is { Alive: true, Loaded: true } s && s.Owner == player) return s;
+        for (int i = 0; i < SlotCount; i++) if (Entities[i] is { Alive: true, Loaded: true, Unpowered: false } s && s.Owner == player) return s;
         return null;
     }
 

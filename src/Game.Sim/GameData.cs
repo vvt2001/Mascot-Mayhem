@@ -144,6 +144,10 @@ public sealed class EntityDef
     public bool Summoned;
     /// <summary>Another shape of this unit or building, which is what production lists show.</summary>
     public int FormOf = -1;
+    /// <summary>For buildings that can fly: what they are in the air, and there: what they are on the ground.</summary>
+    public int Lifts = -1, Lands = -1;
+    /// <summary>Two of them belong together, and units walk in at one and out at the other.</summary>
+    public bool IsTunnel;
     public int Mines, LifeTicks;
     /// <summary>Upgrades researched here.</summary>
     public int[] Researches = [];
@@ -154,6 +158,20 @@ public sealed class EntityDef
     public bool IsGeyser, IsRefinery;
     public bool Armed => Weapon != null || AirWeapon != null;
     public WeaponDef? WeaponAgainst(EntityDef target) => target.Flying ? AirWeapon : Weapon;
+
+    /// <summary>The same building in the air: it moves, and does nothing else.</summary>
+    internal EntityDef InAir(int index, string name, Fix speed)
+    {
+        var d = (EntityDef)MemberwiseClone();
+        d.Index = index; d.Id = Id + "_air"; d.Name = name; d.Lands = d.FormOf = Index;
+        d.Flying = true;
+        d.SpeedPerTick = speed;
+        d.Radius = Fix.FromInt(Math.Min(Width, Height)) / Fix.FromInt(2);
+        d.IsHq = false;
+        d.Trains = d.Researches = d.Addons = d.UpgradesTo = d.Abilities = [];
+        Lifts = index;
+        return d;
+    }
 }
 
 public sealed class FactionDef
@@ -167,6 +185,8 @@ public sealed class FactionDef
     public bool Regenerates;
     /// <summary>Its buildings need creep and keep it alive.</summary>
     public bool Creep;
+    /// <summary>Its buildings catch fire when they are badly damaged.</summary>
+    public bool Burns;
     /// <summary>Supply can be a building or a unit.</summary>
     public int Worker, Hq, Supply, Refinery;
     /// <summary>Buildings a worker can place, in menu order: the early ones and the advanced ones.</summary>
@@ -198,12 +218,13 @@ public sealed class GameData
         string[]? UpgradesTo = null, string? AddonOf = null, string? NeedsAddon = null, bool Larvae = false, bool SpreadsCreep = false, int Cargo = 0, int CargoSize = 0, int HealMilli = 0,
         UnitSize Size = UnitSize.Large, bool Energy = false, bool Detector = false, string[]? Abilities = null, string? ArmorUpgrade = null, string? CargoNeeds = null,
         string? NeedsUpgrade = null, bool AttacksBurrowed = false, bool Mine = false, bool Missile = false, bool Summoned = false, string? FormOf = null, int Mines = 0, int LifeTicks = 0,
-        int ShieldMilli = 0, bool Cloaked = false, bool Veils = false, bool GivesPower = false, bool NeedsPower = false, string? Launches = null, int Hangar = 0);
+        int ShieldMilli = 0, bool Cloaked = false, bool Veils = false, bool GivesPower = false, bool NeedsPower = false, string? Launches = null, int Hangar = 0, AirDto? InAir = null, bool Tunnel = false);
+    private sealed record AirDto(string Name, int SpeedMilli);
     private sealed record UpgradeDto(string Id, string Name, string Building, int Cost, int Gas, int Ticks, string Tip, int Levels = 1, int CostStep = 0, int TicksStep = 0,
         string?[]? Requires = null, string[]? Units = null, int SpeedPercent = 100, int Sight = 0, int Energy = 0, int CooldownTicks = 0, int RangeMilli = 0, int AirRangeMilli = 0, int ArmorMilli = 0, int Hangar = 0, bool Shields = false);
     private sealed record AbilityDto(string Id, string Name, AbilityKind Kind, AbilityTarget Target, string Key, string Tip, int Energy = 0, int RangeMilli = 0, int RadiusMilli = 0,
         int AmountMilli = 0, int HealthMilli = 0, int DrainMilli = 0, int Ticks = 0, string? Needs = null, string? Spawns = null, string? Into = null);
-    private sealed record FactionDto(string Id, string Name, bool BuilderStays, string Worker, string Hq, string Supply, string Refinery, string[] Basic, string[] Advanced, string[] Plan, string[] Research, bool Regenerates = false, bool Creep = false, bool WarpsIn = false);
+    private sealed record FactionDto(string Id, string Name, bool BuilderStays, string Worker, string Hq, string Supply, string Refinery, string[] Basic, string[] Advanced, string[] Plan, string[] Research, bool Regenerates = false, bool Creep = false, bool WarpsIn = false, bool Burns = false);
     private sealed record RootDto(FactionDto[] Factions, EntityDto[] Entities, UpgradeDto[] Upgrades, AbilityDto[] Abilities, int ExtraSight = 0);
 
     public static GameData Parse(string json)
@@ -264,7 +285,7 @@ public sealed class GameData
                 Summoned = d.Summoned, FormOf = FindOrNone(d.FormOf), Mines = d.Mines, LifeTicks = d.LifeTicks,
                 UpgradesTo = Array.ConvertAll(d.UpgradesTo ?? [], Find), AddonOf = d.AddonOf == null ? -1 : Find(d.AddonOf), NeedsAddon = d.NeedsAddon == null ? -1 : Find(d.NeedsAddon),
                 MaxShield = Fix.FromMilli(d.ShieldMilli), AlwaysCloaked = d.Cloaked, Veils = d.Veils, GivesPower = d.GivesPower, NeedsPower = d.NeedsPower, Launches = FindOrNone(d.Launches), Hangar = d.Hangar,
-                Larvae = d.Larvae, SpreadsCreep = d.SpreadsCreep, Cargo = d.Cargo, CargoSize = d.CargoSize, Heal = Fix.FromMilli(d.HealMilli),
+                Larvae = d.Larvae, SpreadsCreep = d.SpreadsCreep, IsTunnel = d.Tunnel, Cargo = d.Cargo, CargoSize = d.CargoSize, Heal = Fix.FromMilli(d.HealMilli),
                 Trains = Array.ConvertAll(d.Trains ?? [], Find),
                 Weapon = weapon, AirWeapon = d.Weapon is { HitsAir: true } ? weapon : ParseWeapon(d.AirWeapon), Flying = d.Flying,
             };
@@ -311,7 +332,7 @@ public sealed class GameData
 
         var factions = Array.ConvertAll(root.Factions, f => new FactionDef
         {
-            Id = f.Id, Name = f.Name, BuilderStays = f.BuilderStays, WarpsIn = f.WarpsIn, Regenerates = f.Regenerates, Creep = f.Creep, Worker = Find(f.Worker), Hq = Find(f.Hq),
+            Id = f.Id, Name = f.Name, BuilderStays = f.BuilderStays, WarpsIn = f.WarpsIn, Regenerates = f.Regenerates, Creep = f.Creep, Burns = f.Burns, Worker = Find(f.Worker), Hq = Find(f.Hq),
             Supply = Find(f.Supply), Refinery = Find(f.Refinery),
             Basic = Array.ConvertAll(f.Basic, Find), Advanced = Array.ConvertAll(f.Advanced, Find), Plan = Array.ConvertAll(f.Plan, Find), Research = Array.ConvertAll(f.Research, FindUpgrade),
         });
@@ -320,6 +341,9 @@ public sealed class GameData
         int geyser = Find("geyser");
         defs[geyser].IsGeyser = true;
         if (Array.Exists(factions, f => defs[f.Refinery].Width != defs[geyser].Width || defs[f.Refinery].Height != defs[geyser].Height)) throw new FormatException("A refinery must be as big as a geyser");
+
+        for (int i = 0; i < root.Entities.Length; i++)
+            if (root.Entities[i].InAir is { } air) defs = [.. defs, defs[i].InAir(defs.Length, air.Name, Fix.FromMilli(air.SpeedMilli) / Fix.FromInt(Sim.TicksPerSecond))];
 
         StateHash hash = StateHash.Create();
         foreach (char c in json) if (c != '\r') hash.Add(c);

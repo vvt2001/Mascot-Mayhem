@@ -68,11 +68,12 @@ public partial class Main : Node3D
         ThemeDB.GetDefaultTheme().MergeWith(theme);   // a window theme would not get past the plain nodes in between
         int faction = int.Parse(_args.GetValueOrDefault("faction", "0"));
         if (_args.TryGetValue("level", out string? level)) Level = Enum.Parse<AiLevel>(level, true);
-        Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") || _args.ContainsKey("archive");
+        Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") || _args.ContainsKey("archive");
         Archive.Root = _args.ContainsKey("selftest") ? "user://selftest" : _args.GetValueOrDefault("archive", "user://");   // --archive=folder: with files to show in a picture
         if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
+        else if (_args.ContainsKey("audit")) _ = Watch(faction);
         else ShowMenu();
     }
 
@@ -115,7 +116,7 @@ public partial class Main : Node3D
     private MatchStart Begin(Setup s, bool computers)
     {
         int n = Math.Min(s.Players, MapData.PlayersOn(s.Map)), half = n / 2;
-        bool teams = s.Teams && n > 2, still = _args.ContainsKey("shot");
+        bool teams = s.Teams && n > 2, still = _args.ContainsKey("shot") || _args.ContainsKey("audit");
         int Any(int p) => still ? p % Data.Factions.Length : (int)(GD.Randi() % Data.Factions.Length);
         int[] factions = [.. Enumerable.Range(0, n).Select(p => p == 0 ? s.Mine : s.Theirs == Setup.Random || teams && p < half ? Any(p) : s.Theirs)];
         int level = (int)(s.Demo ? AiLevel.Hard : Level);
@@ -372,6 +373,18 @@ public partial class Main : Node3D
         GetTree().Quit();
     }
 
+    /// <summary>--audit=40000: two computers play for that many ticks, and somebody looks at the animation. See Audit.</summary>
+    private async System.Threading.Tasks.Task Watch(int faction)
+    {
+        StartMatch(new Setup(faction, int.Parse(_args.GetValueOrDefault("versus", "1")), true));
+        World.Audit = new Audit(Sim);
+        ulong start = Time.GetTicksMsec();
+        while (Running && Sim.Tick < int.Parse(_args["audit"])) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        GD.Print($"AUDIT {Data.Factions[Sim.Players[0].Faction].Name} - {Data.Factions[Sim.Players[1].Faction].Name}, {Sim.Tick} ticks in {(Time.GetTicksMsec() - start) / 1000} s");
+        World.Audit.Report();
+        GetTree().Quit();
+    }
+
     /// <summary>One of each unit of the two factions in rows, to look at the art. --parade=buildings shows the buildings. With --laser, flyers of both sides fight instead.</summary>
     private void Parade()
     {
@@ -390,7 +403,7 @@ public partial class Main : Node3D
         }
         if (_args["parade"] == "buildings")
         {
-            foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Building && !d.IsRefinery && d.AddonOf < 0 && Plays(d)))
+            foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Building && !d.IsRefinery && d.AddonOf < 0 && d.Lands < 0 && Plays(d)))
             {
                 (int X, int Y) at = Enumerable.Range(46 * 128, 34 * 128).Select(c => (X: c % 128, Y: c / 128)).FirstOrDefault(c => c.X is > 44 and < 84 && Free(c.X - 1, c.Y - 1, d.Width + 1, d.Height + 1));
                 if (at.X != 0) Sim.PlaceStatic(d, d.Faction == ours ? 0 : 1, at.X, at.Y);
@@ -407,6 +420,7 @@ public partial class Main : Node3D
         if (_args["parade"] == "abilities") { Effects(); return; }
         if (_args["parade"] == "shots") { Shots(); return; }
         if (_args["parade"] == "casts") { Casts(); return; }
+        if (_args["parade"] == "moving") { Moving(); return; }
         if (_args["parade"] == "army")   // a mixed group of the player, selected
         {
             foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Unit && d.Faction == Sim.Players[0].Faction && !d.IsWorker && !d.IsMissile && !d.IsMine && !d.IsLaunched && !d.Summoned))
@@ -470,6 +484,28 @@ public partial class Main : Node3D
             casts.Add(new Command { Player = 0, Type = CommandType.Cast, Def = Data.Abilities.First(o => o.Id == spell).Index, Units = [Put(who, 0, x, 68).Id, Put(who, 0, x + 2, 68).Id] });
         for (int i = 0; i < 5; i++) TickOnce();   // until they see each other
         _commands.AddRange(casts);
+    }
+
+    /// <summary>Buildings on their way up, in the air, coming down and on fire, and a tunnel that is used. Use with --film, --play and Justice first.</summary>
+    private void Moving()
+    {
+        Entity Put(string id, int owner, int x, int y, int health = 1000) { Entity e = Sim.PlaceStatic(Data.Entities.First(d => d.Id == id), owner, x, y); e.Hp = e.Def.MaxHp * Fix.FromMilli(health); return e; }
+        void Do(CommandType type, Entity e, int x = 0, int y = 0, int target = 0) => _commands.Add(new Command { Player = e.Owner, Type = type, Units = [e.Id], CellX = x, CellY = y, Pos = GameSim.CellCenter(x, y), Target = target });
+        int us = Sim.Players[0].Faction == 1 ? 0 : 1, them = 1 - us;
+        Entity hq = Put("jus_hq", us, 50, 52), fly = Put("jus_barracks", us, 57, 52), land = Put("jus_factory", us, 62, 55), up = Put("jus_starport", us, 74, 53, 300);
+        Put("jus_science", us, 50, 60, 600); Put("jus_ebay", us, 56, 60, 300); Put("jus_armory", us, 62, 60, 200); Put("jus_control", us, 78, 54);
+        Entity a = Put("adv_tunnel", them, 52, 67), b = Put("adv_tunnel", them, 72, 67);
+        (a.Exit, b.Exit, b.Dug) = (b.Id, a.Id, true);
+        Entity[] diggers = [.. Enumerable.Range(0, 8).Select(i => Sim.SpawnNear(Data.Entities.First(d => d.Id == (i % 3 == 0 ? "pebble" : "ruffian")), them, GameSim.CellCenter(56 + i % 4, 66 + i / 4)))];
+        foreach (Entity e in new[] { fly, land }) Do(CommandType.Lift, e);
+        for (int i = 0; i < 60; i++) TickOnce();
+        Do(CommandType.Move, fly, 58, 44);
+        Do(CommandType.Land, land, 62, 55);
+        TickOnce();
+        Do(CommandType.Lift, hq); Do(CommandType.Lift, up);
+        foreach (Entity e in diggers) Do(CommandType.Load, e, target: a.Id);
+        for (int i = int.Parse(_args.GetValueOrDefault("wait", "0")); i > 0; i--) TickOnce();
+        Control.Selection.Add(Sim.Players[0].Faction == 1 ? fly.Id : a.Id);
     }
 
     /// <summary>Every ability at once, for pictures.</summary>
