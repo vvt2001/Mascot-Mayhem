@@ -270,6 +270,21 @@ public class MovingTests
         Assert.False(b.Aloft);
     }
 
+    /// <summary>With three sides or more the computer looked for somebody else to attack, again and again, until the game crashed.</summary>
+    [Theory]
+    [InlineData("otomo_medic")]
+    [InlineData("chattini_valkyrie")]
+    public void An_army_that_can_hit_no_building_ends_no_match_for_all(string kind)
+    {
+        S s = new(Data, MapData.Create(MapKind.Quartet), [0, 1, 0, 1], 1);
+        var ai = new SimpleAi(1);
+        Entity hq = s.Entities.First(e => e.Alive && e.Owner == 1 && e.Def.IsHq);
+        for (int i = 0; i < 60; i++) Put(s, kind, 1, hq.CellX - 6 + i % 12, hq.CellY + 6 + i / 12);
+        var orders = new List<Command>();
+        for (int i = 0; i < 400; i++) { orders.Clear(); ai.Think(s, orders); s.Step(orders); }
+        Assert.Equal(-1, s.Winner);
+    }
+
     [Fact]
     public void The_computer_moves_on_when_the_penlight_is_used_up()
     {

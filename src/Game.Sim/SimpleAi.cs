@@ -518,22 +518,43 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         return null;
     }
 
+    /// <summary>The closest building of the prey that these units can hit, or null when there is none anywhere.</summary>
     private Entity? Objective(Sim sim, List<int>? who = null)
     {
         who ??= _army;
-        Entity? lead = sim.Get(who[0]), best = null;
+        Entity lead = sim.Get(who[0])!;
         bool upwards = who.Exists(id => sim.Get(id)?.Def.AirWeapon != null), downwards = who.Exists(id => sim.Get(id)?.Def.Weapon != null);
-        Fix bestD = Fix.Zero;
-        for (int i = 0; i < sim.SlotCount; i++)
-        {
-            Entity b = sim.Entities[i];
-            if (!b.Alive || !b.IsBuilding || !sim.Hostile(_player, b.Owner) || _prey >= 0 && b.Owner != _prey || !(b.Aloft ? upwards : downwards)) continue;
-            Fix d = (b.Pos - lead!.Pos).LengthSquared;
-            if (best == null || d < bestD) { best = b; bestD = d; }
-        }
+        Entity? best = Closest();
         if (best != null || _prey < 0) return best;
-        ChoosePrey(sim);   // that one is finished
-        return _prey < 0 || sim.Players[_prey].Defeated ? null : Objective(sim, who);
+        // That one is finished, or has nothing these could hit. The next is drawn by lot, so the same one can come up again and again:
+        // units that hit only flyers find nothing at anybody's place, and this has to end all the same.
+        for (int draws = 0; draws < 200; draws++)
+        {
+            ChoosePrey(sim);
+            if (_prey < 0) return null;
+            if (Closest() is { } next) return next;
+            if (draws > 0) continue;
+            int prey = _prey;
+            _prey = -1;
+            if (Closest() == null) return null;
+            _prey = prey;
+        }
+        _prey = -1;   // only somebody far away is left for them
+        return Closest();
+
+        Entity? Closest()
+        {
+            Entity? found = null;
+            Fix near = Fix.Zero;
+            for (int i = 0; i < sim.SlotCount; i++)
+            {
+                Entity b = sim.Entities[i];
+                if (!b.Alive || !b.IsBuilding || !sim.Hostile(_player, b.Owner) || _prey >= 0 && b.Owner != _prey || !(b.Aloft ? upwards : downwards)) continue;
+                Fix d = (b.Pos - lead.Pos).LengthSquared;
+                if (found == null || d < near) { found = b; near = d; }
+            }
+            return found;
+        }
     }
 
     /// <summary>The base a building should stand at: towers go to the one closest to the enemy.</summary>
