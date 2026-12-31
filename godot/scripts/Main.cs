@@ -7,8 +7,9 @@ using GameSim = Game.Sim.Sim;
 
 namespace HoloRts;
 
-/// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Teams: the first half of the players against the second.</summary>
-public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false)
+/// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Teams: the first half of the players against the second.
+/// Tutorial: see Tutorial.</summary>
+public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false)
 {
     public const int Random = -1;
 }
@@ -64,13 +65,18 @@ public partial class Main : Node3D
             CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
         });
         Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
+        Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit");
+        if (_args.ContainsKey("selftest")) Archive.Root = _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
+        else Archive.Root = _args.GetValueOrDefault("archive", "user://");   // --archive=folder: with files to show in a picture
+        if (!Settings.OwnsWindow || _args.ContainsKey("selftest")) Settings.Path = _args.ContainsKey("selftest") ? Archive.Root + "/settings.cfg" : "user://measuring.cfg";   // there is none, so everything is as in a new game
+        Settings.Load();
         AddChild(new Sound(this));
         ThemeDB.GetDefaultTheme().MergeWith(theme);   // a window theme would not get past the plain nodes in between
         int faction = int.Parse(_args.GetValueOrDefault("faction", "0"));
         if (_args.TryGetValue("level", out string? level)) Level = Enum.Parse<AiLevel>(level, true);
         Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") || _args.ContainsKey("archive");
-        Archive.Root = _args.ContainsKey("selftest") ? "user://selftest" : _args.GetValueOrDefault("archive", "user://");   // --archive=folder: with files to show in a picture
-        if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
+        if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window"))) { ShowMenu(); _ = new SelfTest(this).Run(); }
+        else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
         else if (_args.ContainsKey("audit")) _ = Watch(faction);
@@ -94,6 +100,11 @@ public partial class Main : Node3D
 
     public void ShowMenu() => ShowMenu("");
     public void PlayAgain() => StartMatch(_last);
+
+    /// <summary>Justice, whose people build and shoot the way most players expect, against an Advent that hardly fights back.</summary>
+    public void StartTutorial() => StartMatch(new Setup(1, 0, false, Tutorial: true));
+    /// <summary>The match on screen is the tutorial, and not only a replay of it.</summary>
+    public bool Learning => _last.Tutorial && Replay == null && _backdrop == null;
 
     private void ClearMatch()
     {
@@ -121,7 +132,7 @@ public partial class Main : Node3D
         int[] factions = [.. Enumerable.Range(0, n).Select(p => p == 0 ? s.Mine : s.Theirs == Setup.Random || teams && p < half ? Any(p) : s.Theirs)];
         int level = (int)(s.Demo ? AiLevel.Hard : Level);
         return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams ? [.. Enumerable.Range(0, n).Select(p => p / half)] : null,
-            [.. Enumerable.Range(0, n).Select(p => computers && (s.Demo || p > 0) ? level : -1)]);
+            [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)]);
     }
 
     /// <summary>Blue is always the player's own colour; allies get the cool ones, enemies start with red.</summary>
@@ -171,6 +182,7 @@ public partial class Main : Node3D
     public void TickOnce()
     {
         _backdrop?.Think(_commands);
+        Hud?.Lesson?.Rival(_commands);
         Match.Tick(_commands);
         _commands.Clear();
         World.OnTick();
@@ -194,7 +206,7 @@ public partial class Main : Node3D
 
     private MatchInfo Describe(string kind, string name) => new()
     {
-        Kind = kind, Name = name, Start = Match.Start, Human = Human, Watched = _last.Demo, Ticks = Sim.Tick, Winner = Sim.Winner, Hash = Sim.Hash(),
+        Kind = kind, Name = name == "" && _last.Tutorial ? "Tutorial" : name, Start = Match.Start, Human = Human, Watched = _last.Demo, Ticks = Sim.Tick, Winner = Sim.Winner, Hash = Sim.Hash(),
         Setup = System.Text.Json.JsonSerializer.Serialize(_last), Picture = Hud?.MapPicture() ?? [],
     };
 
@@ -237,6 +249,14 @@ public partial class Main : Node3D
     private Match? _left;
     /// <summary>The tick at which the match was started or loaded.</summary>
     private int _from;
+
+    /// <summary>Works everywhere, before any button or unit gets to see the key.</summary>
+    public override void _Input(InputEvent ev)
+    {
+        if (ev is not InputEventKey { Pressed: true, Echo: false } k || k.PhysicalKeycode != Key.F11 && !(k.AltPressed && k.PhysicalKeycode is Key.Enter or Key.KpEnter)) return;
+        Settings.FullScreen = !Settings.FullScreen;
+        GetViewport().SetInputAsHandled();
+    }
 
     public override void _Notification(int what)
     {
@@ -558,6 +578,19 @@ public partial class Main : Node3D
             ShowMenu();
             _match.GetChildren().OfType<Menu>().First().Open(page);
             for (int i = 0; i < 90; i++) TickOnce();
+        }
+        // --tutorial=6: one of its tasks, after some time that nobody has used
+        else if (_args.TryGetValue("tutorial", out string? task))
+        {
+            StartTutorial();
+            Running = false;
+            for (int i = int.Parse(_args.GetValueOrDefault("ticks", "900")); i > 0; i--) TickOnce();
+            Alpha = 1;
+            for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Hud.Lesson!.Go(int.Parse(task));
+            if (_args.ContainsKey("result")) Hud.ShowResult(int.Parse(_args["result"]));
+            if (_args.TryGetValue("select", out string? who)) Control.Selection.AddRange(Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.Def.Id == who).Take(1).Select(e => e.Id));
+            if (_args.ContainsKey("build")) Control.Mode = InputMode.BuildMenu;
         }
         else
         {

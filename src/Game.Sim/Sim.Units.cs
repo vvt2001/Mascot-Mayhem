@@ -54,6 +54,7 @@ public sealed partial class Sim
                 // The last tick makes up for rounding, so an undamaged building ends at exactly full health.
                 b.Hp += b.Def.MaxHp - b.Def.MaxHp / Fix.FromInt(10) - gain * Fix.FromInt(b.Def.BuildTicks);
                 p.SupplyCap = Math.Min(MaxSupplyHalves, p.SupplyCap + b.Def.ProvidesHalves);
+                p.Done.Built++;
                 Events.Add(new SimEvent { Type = SimEventType.BuildingDone, Entity = b.Id, Owner = b.Owner, Def = b.Def, From = b.Pos, To = b.Pos });
                 continue;
             }
@@ -111,6 +112,7 @@ public sealed partial class Sim
         // Leave by the side facing the map centre.
         int side = b.CellY > N / 2 ? b.CellY - 1 : b.CellY + b.Def.Height;
         Entity u = SpawnNear(d, b.Owner, CellCenter(b.CellX + b.Def.Width / 2 - k, side));
+        Players[b.Owner].Done.Made++;
         Events.Add(new SimEvent { Type = SimEventType.Spawn, Entity = u.Id, Owner = u.Owner, Def = d, From = u.Pos, To = u.Pos });
         if (d.IsWorker && b.RallyTarget != 0)
             Begin(u, new Order { Type = OrderType.Gather, Target = b.RallyTarget });
@@ -484,7 +486,7 @@ public sealed partial class Sim
                         if (d < best || d == best && next != null && o.Id < next.Id) { best = d; next = o; }
                     }
             if (next == null) return;
-            Strike(next, power, w.Type, 1, Fix.One);
+            Strike(next, power, w.Type, 1, Fix.One, e.Owner);
             Events.Add(new SimEvent { Type = SimEventType.Bounce, Entity = e.Id, Target = next.Id, Owner = e.Owner, Def = e.Def, Air = next.Def.Flying, From = last.Pos, To = next.Pos });
             (before, last) = (last, next);
         }
@@ -509,7 +511,7 @@ public sealed partial class Sim
                 }
     }
 
-    private void Strike(Entity e, WeaponDef w, Entity t, Fix share) => Strike(t, w.Damage + w.PerLevel * Fix.FromInt(LevelOf(e, w)), w.Type, w.Hits, share);
+    private void Strike(Entity e, WeaponDef w, Entity t, Fix share) => Strike(t, w.Damage + w.PerLevel * Fix.FromInt(LevelOf(e, w)), w.Type, w.Hits, share, e.Owner);
 
     /// <summary>With upgrades and effects on both sides, once the shield is gone.</summary>
     public Fix DamageOf(Entity e, WeaponDef w, Entity t) =>
@@ -549,7 +551,7 @@ public sealed partial class Sim
                 Fix absorbed = Fix.Min(e.Matrix, _damage[i]);
                 e.Matrix -= absorbed;
                 e.Hp -= _damage[i] - absorbed;
-                if (e.Hp <= Fix.Zero) Remove(e);
+                if (e.Hp <= Fix.Zero) Fall(e);
             }
             _damage[i] = Fix.Zero;
         }
@@ -564,9 +566,10 @@ public sealed partial class Sim
             Entity? hq = NearestHq(e);
             if (hq == null) { NextOrder(e); return; }
             if (EdgeDistance(e, hq) > Reach) { SteerTo(e, hq); return; }
-            int brought = e.Carry + e.Carry * Players[e.Owner].Handicap / 100;
-            if (e.CarryGas) Players[e.Owner].Gas += brought;
-            else Players[e.Owner].Minerals += brought;
+            Player p = Players[e.Owner];
+            int brought = e.Carry + e.Carry * p.Handicap / 100;
+            if (e.CarryGas) { p.Gas += brought; p.Done.Gas += brought; }
+            else { p.Minerals += brought; p.Done.Minerals += brought; }
             e.Carry = 0;
             e.CarryGas = false;
             if (e.OrderQueue.Count > 0) { NextOrder(e); return; }

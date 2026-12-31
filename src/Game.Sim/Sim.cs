@@ -192,6 +192,20 @@ public sealed partial class Sim
         return Create(def, owner, open == cell ? pos : CellCenter(open % N, open / N));
     }
 
+    /// <summary>Destroyed, not just taken away: one more lost, and one more for the enemy who struck last. Mines, shots, small craft and
+    /// what a spell calls up for a while are not worth counting.</summary>
+    private void Fall(Entity e)
+    {
+        Player p = Players[e.Owner];
+        if (!p.Defeated && !e.Phantom && !e.Def.IsMine && !e.Def.IsShot && !e.Def.IsLaunched && e.Def.LifeTicks == 0)
+        {
+            Tally? foe = Hostile(e.Bane, e.Owner) ? Players[e.Bane].Done : null;
+            if (e.IsBuilding) { p.Done.Ruined++; if (foe != null) foe.Razed++; }
+            else { p.Done.Lost++; if (foe != null) foe.Killed++; }
+        }
+        Remove(e);
+    }
+
     private void Remove(Entity e)
     {
         Events.Add(new SimEvent { Type = SimEventType.Death, Entity = e.Id, Owner = e.Owner, Def = e.Def, From = e.Pos, To = e.Pos });
@@ -213,7 +227,7 @@ public sealed partial class Sim
             for (int i = 0; i < SlotCount; i++)
                 if (Entities[i].Alive && Entities[i].Container == e.Id)
                 {
-                    if (e.IsUnit) Remove(Entities[i]);
+                    if (e.IsUnit) { Entities[i].Bane = e.Bane; Fall(Entities[i]); }
                     else LetOut(Entities[i], NearestOpenCell(CellOf(e.Pos)));
                 }
         if (!e.Def.IsRefinery) return;

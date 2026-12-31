@@ -65,6 +65,8 @@ public sealed class Entity
     public int Ammo;
     /// <summary>A building that needs a power field and has none: it does nothing at all.</summary>
     public bool Unpowered;
+    /// <summary>The player who hurt it last (-1: nobody), and the one whose radiation it carries. Only for the table at the end: no rule looks at them.</summary>
+    public int Bane, Irradiator;
     /// <summary>Damage the barrier can still absorb.</summary>
     public Fix Matrix;
     /// <summary>Number of acid spores, up to 9.</summary>
@@ -134,6 +136,7 @@ public sealed class Entity
         Matrix = BillMinerals = BillGas = Fix.Zero;
         Stasis = Stun = Mother = Pass = Ammo = 0;
         Way = default;
+        Bane = -1; Irradiator = 0;
         Cloaked = Burrowed = Blind = Loaded = Phantom = Veiled = Forming = Unpowered = Dug = false;
         Mines = def.Mines; Life = def.LifeTicks;
         Step = default;
@@ -163,8 +166,20 @@ public sealed class Player
     public bool Defeated;
     /// <summary>Has given up.</summary>
     public bool Resigned;
+    public Tally Done = new();
     /// <summary>Per cell: 0 unexplored, 1 explored, 2 visible now. Allies share one.</summary>
     public byte[] Vision = [];
+}
+
+/// <summary>What a player has done so far, for the table at the end of a match. No rule depends on it.</summary>
+public sealed class Tally
+{
+    /// <summary>Units that were trained, that died, and enemy units that died by this player's hand.</summary>
+    public int Made, Lost, Killed;
+    /// <summary>The same for buildings.</summary>
+    public int Built, Ruined, Razed;
+    /// <summary>Brought home by workers.</summary>
+    public int Minerals, Gas;
 }
 
 public struct Stats

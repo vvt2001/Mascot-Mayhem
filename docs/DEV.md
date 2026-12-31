@@ -25,6 +25,7 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `src/Game.Sim/Sim.Moving.cs`: buildings that fly, buildings that burn and tunnels. `SimpleAi.Moving.cs`: how the computer uses them.
 - `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: a match with its record of orders, the files of saved games and replays, and how the whole state of a match is packed. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: storing the files, the page that lists them, the time line of a replay.
 - `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu.
+- `godot/scripts/Settings.cs`: what the player can set, the page for it and the file it is kept in. `Score.cs`: the table at the end of a match; the numbers are counted in `Player.Done` (`Tally` in `src/Game.Sim/Entity.cs`). `Tutorial.cs`: the tasks of the tutorial, each with its text, what the arrow points at and when it is done.
 - `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
 - `godot/scripts/WorldView.cs`: everything on the map: units, buildings, shots, fog. `Audit.cs`: looks for flaws in the animation of units, see the commands below.
 - `godot/scripts/Terrain.cs`: builds the 3D landscape from a map and scatters the plants. It is only for the eye and does not touch the rules.
@@ -63,15 +64,47 @@ In the folder `godot`, after `dotnet build` (`godot_console` is the console vers
 ```
 godot_console --headless --path . -- --selftest                    # plays by itself with pretended mouse and keys
 godot_console --headless --path . -- --selftest --faction=2        # the same for what only Promise has
+godot_console --headless --path . -- --selftest --tutorial         # the settings, the whole tutorial and the table at the end
+godot_console --path . -- --selftest --window                      # full screen and window sizes; needs a real window
 godot_console --path . -- --stress                                 # frame rate with 800 units
 godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
 godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000 --fight=26          # picture of a battle, as soon as 26 units are fighting
+godot_console --path . -- --shot=picture.png --tutorial=6 --select=otomo_worker --build              # picture of a task of the tutorial
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # frame by frame while everybody shoots
 godot_console --path . -- --shot=picture.png --faction=1 --play --ticks=10 --parade=moving --focus=63,53 --wait=30       # flying and burning buildings and a tunnel
 godot_console --path . --rendering-driver opengl3 --rendering-method gl_compatibility -- --shot=picture.png --ticks=9000   # the same picture as on an old graphics card
 godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --versus=1   # half a minute: counts units that slide, waver, look the wrong way
 ```
+
+The four self-tests do not get in each other's way and can run at the same time.
+
+## Version
+
+The number is `config/version` in `godot/project.godot`; the main menu shows it as EARLY ACCESS. The game stays in Early Access until it is ready to be called version 1.
+
+## Settings
+
+SETTINGS in the main menu or while paused. Every change works at once and is kept in `settings.cfg`, next to the saved games.
+
+- **Sound**: off, 25, 50, 75 or 100.
+- **Screen**: full screen, or a window of a size that fits on the screen. `F11` or `Alt` + `Enter` switches between the two at any time. In full screen the mouse cannot leave the game, so that the edges work with a second monitor too.
+- **View speed**: how fast the arrow keys and the edges move the view.
+- **Edge scroll**: whether the mouse moves the view at the edge of the screen.
+
+## Tutorial
+
+TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives one task after another and an arrow points at the right place; SKIP goes on without doing it. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+
+## End of a match
+
+The table counts for every player:
+
+- **Units** made, lost and killed. The units everybody starts with do not count as made. Mines, Fresh Buns, Sanallite Pups, the copies of Mirror Image and Living Pages do not count at all.
+- **Buildings** built, lost and razed. Cancelled buildings do not count.
+- **Gathered**: what workers brought home, not what is left.
+
+A kill belongs to the player who did the last damage, also when it was a spell or a fire that finished the job. Hitting your own side is a loss, but nobody's kill.
 
 ## Saved games and replays
 
@@ -323,7 +356,7 @@ There are only effects so far, no music and no voices. The mascots make short no
 - To change a sound, edit the function of that name in `art-src/sfx/make_sfx.py` and run `python art-src/sfx/make_sfx.py name_of_sound`. To use a real recording, put it in place of the `.wav` file of the same name in `godot/art/sfx`, and do not run that command for it again.
 - Who makes which sound: see `Attack`, `Cast` and `VoiceOf` in `Sound.cs`.
 - Battle sounds come from where they happen. They fade away outside the screen, and what you cannot see is silent.
-- The volume is set in the main menu or while paused, and the game remembers it.
+- The volume is on the settings page.
 
 ## Controls
 
@@ -340,7 +373,7 @@ The command card has 9 buttons as in StarCraft, with the key in the corner of ea
 - Justice: `L` lets a building without work take off, and `L` again chooses where it lands. In the air it follows a right click like a unit.
 - Advent: select an Escape Tunnel, press `D` and choose a place on Gloom for the other end. Right click on either end with ground units to go through.
 - Right click on your own transport or bunker to go inside. Justice workers: right click on a damaged building or machine of yours to repair it.
-- `F5`: quick save.
+- `F5`: quick save. `F11`: full screen on and off.
 - `Ctrl` + number: set a group. `Shift` + number: add the selected units to it. Number: select the group, twice to jump there.
 - Under attack, the minimap shows a ping: red for buildings, orange for workers, yellow for fighters. `Space` jumps to the latest alarm, again for the one before; without an alarm it goes to the main base. `Backspace` always goes to the main base.
 - New units, finished buildings and finished upgrades send a round wave over the minimap and the ground: green for units, blue for buildings, purple for upgrades. The bigger the unit, the wider and longer the wave.

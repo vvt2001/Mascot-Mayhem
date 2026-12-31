@@ -7,7 +7,9 @@ using GameSim = Game.Sim.Sim;
 
 namespace HoloRts;
 
-/// <summary>Plays the first steps of a match with real mouse and key events. Run with: -- --selftest, and -- --selftest --faction=2 for what only Promise can do.</summary>
+/// <summary>Plays the first steps of a match with real mouse and key events. Run with: -- --selftest, with -- --selftest --faction=2 for what only
+/// Promise can do, and with -- --selftest --tutorial for the settings, the whole tutorial and the table at the end. These three also run with --headless;
+/// -- --selftest --window looks at full screen and window sizes and needs a real window.</summary>
 public sealed class SelfTest(Main main)
 {
     private int _failed;
@@ -16,7 +18,7 @@ public sealed class SelfTest(Main main)
     {
         var errors = new Errors();
         OS.AddLogger(errors);
-        try { await (main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
+        try { await (main.Hud == null ? Settings.OwnsWindow ? Screens() : Lesson() : main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
         catch (Exception e) { _failed++; GD.PrintErr(e); }
         OS.RemoveLogger(errors);
         Check(errors.Count == 0, $"no errors in the log ({errors.Count}) {errors.First}");
@@ -523,17 +525,18 @@ public sealed class SelfTest(Main main)
         main.ShowMenu();
         await Frames(5);
         Check(main.Sim.Map.Size == 128 && Shown().Any(c => c is Button { Text: "PLAY" }), "back to the menu from the largest map");
-
-        Control[] Shown() => [.. main.GetTree().Root.FindChildren("*", "Control", true, false).OfType<Control>().Where(c => c.IsVisibleInTree())];
-
-        // The middle of the button with this text, or that has it on a label
-        Vector2 Middle(string text)
-        {
-            Control[] shown = Shown();
-            Control b = shown.OfType<Button>().FirstOrDefault(b => b.Text == text) ?? (Control)shown.OfType<Label>().First(l => l.Text.StartsWith(text + " "));
-            return b.GetGlobalTransformWithCanvas() * (b.Size / 2);
-        }
     }
+
+    private Control[] Shown() => [.. main.GetTree().Root.FindChildren("*", "Control", true, false).OfType<Control>().Where(c => c.IsVisibleInTree())];
+
+    /// <summary>The button with this text, or a label that begins with it. skip: when there are more of them.</summary>
+    private Control Find(string text, int skip = 0)
+    {
+        Control[] shown = Shown();
+        return shown.OfType<Button>().Where(b => b.Text == text).Skip(skip).FirstOrDefault() ?? (Control)shown.OfType<Label>().First(l => l.Text.StartsWith(text + " "));
+    }
+
+    private Vector2 Middle(string text, int skip = 0) => Find(text, skip) is var b ? b.GetGlobalTransformWithCanvas() * (b.Size / 2) : default;
 
     private async Task Pick(Entity e)
     {
@@ -571,6 +574,256 @@ public sealed class SelfTest(Main main)
         Sound.Volume = 0;
         Check(AudioServer.IsBusMute(AudioServer.GetBusIndex("SFX")), "sound can be turned off");
         Sound.Volume = volume;
+    }
+
+    /// <summary>Full screen and back, with the window this runs in.</summary>
+    private async Task Screens()
+    {
+        Window window = main.GetWindow();
+        Vector2I small = new(800, 450), screen = DisplayServer.ScreenGetSize();
+        async Task<bool> Is(bool full)
+        {
+            Vector2I size = full ? screen : small;
+            bool There() => window.Mode == (full ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed) && window.Size == size && window.GetTexture().GetImage().GetSize() == size;
+            for (int i = 0; i < 90 && !There(); i++) await Frames(1);   // the system takes its time
+            await Frames(5);
+            if (!There()) GD.Print($"      {window.Mode} {window.Size}, picture {window.GetTexture().GetImage().GetSize()}, screen {screen}");
+            return There();
+        }
+        Settings.WindowSize = small;
+        Check(await Is(false), "a window of the chosen size");
+        await Press(Key.F11);
+        Check(await Is(true) && Input.MouseMode == Input.MouseModeEnum.Confined, "F11 fills the screen and keeps the mouse in it");
+        await Press(Key.F11);
+        Check(await Is(false) && Input.MouseMode == Input.MouseModeEnum.Visible, "F11 again: the window has its size back and the mouse is free");
+        Vector2I middle = window.Position + window.Size / 2 - DisplayServer.ScreenGetPosition() - screen / 2;
+        Check(Math.Abs(middle.X) < 60 && Math.Abs(middle.Y) < 60, $"it is in the middle of the screen ({middle})");
+        for (int i = 0; i < 5; i++) await Press(Key.F11);
+        Check(await Is(true), "five quick presses end in full screen");
+        Settings.WindowSize = small;
+        Check(await Is(false), "choosing a size leaves full screen");
+    }
+
+    /// <summary>The settings page, then the tutorial from the first task to the victory. Whatever the arrow points at has to be the right place to click.</summary>
+    private async Task Lesson()
+    {
+        foreach (bool replays in (bool[])[false, true]) foreach (string old in System.IO.Directory.GetFiles(Archive.Folder(replays))) System.IO.File.Delete(old);   // user://selftest-tutorial
+        string file = ProjectSettings.GlobalizePath(Settings.Path);
+        System.IO.File.Delete(file);
+        Settings.Load();
+        main.GetWindow().Size = new Vector2I(1600, 900);
+        await Frames(5);
+        string? Lit() => (main.GetViewport().GuiGetFocusOwner() as Button)?.Text;
+        bool Down(string text, int skip = 0) => Find(text, skip) is Button { ButtonPressed: true };
+
+        await Click(Middle("SETTINGS"));
+        Check(Lit() == "BACK" && Down("1600x900") && Down("100%") && Down("ON") && !Settings.FullScreen, "the settings show what is set, with BACK lit");
+        await Press(Key.Up);
+        Check(Lit() is not (null or "BACK"), $"the arrow keys reach the choices ({Lit()})");
+        await Click(Middle("1280x720"));
+        await Click(Middle("150%"));
+        await Click(Middle("OFF", 1));
+        await Click(Middle("25"));
+        Check(Settings.WindowSize == new Vector2I(1280, 720) && Settings.ScrollSpeed == 150 && !Settings.EdgeScroll && Sound.Volume == 25, "a click changes them at once");
+        await Press(Key.F11);
+        Check(Settings.FullScreen && Down("FULL") && !Down("1280x720"), "F11 turns on full screen, and the page shows it");
+        Settings.Load();
+        Check(Settings.FullScreen && Settings.WindowSize == new Vector2I(1280, 720) && Settings.ScrollSpeed == 150 && !Settings.EdgeScroll && Settings.Get("sound", "volume", 0) == 25, "all of it is there the next time");
+        await Press(Key.F11);
+        Check(!Settings.FullScreen && Down("1280x720"), "F11 again: back to the window of before");
+        System.IO.File.WriteAllText(file, "[display]\nwindow=\"big\"\nfull_screen=3\n[camera]\nspeed=100000\nedge_scroll=\"no\"\n[sound]\nvolume=-5\n");
+        Settings.Load();
+        Check(Settings.WindowSize == new Vector2I(1600, 900) && !Settings.FullScreen && Settings.ScrollSpeed == 200 && Settings.EdgeScroll, "nonsense in the file does no harm");
+        await Press(Key.Escape);
+        Check(Lit() == "PLAY", "Esc goes back to the title, where PLAY is lit");
+
+        await Click(Middle("TUTORIAL"));
+        await Frames(3);
+        main.Control.EdgeScroll = main.Running = false;
+        GameSim Sim() => main.Sim;
+        (int Now, int All) At() => main.Hud.Lesson!.At;
+        Check(main.Learning && At().Now == 1 && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+
+        // How fast the view moves
+        async Task<float> Travel(int speed)
+        {
+            Settings.ScrollSpeed = speed;
+            main.World.Focus(new Vector3(40, 0, 90));
+            await Frames(2);
+            Vector3 from = main.World.Where.At;
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Right, Keycode = Key.Right, Pressed = true });
+            ulong start = Time.GetTicksMsec();
+            while (Time.GetTicksMsec() - start < 300) await Frames(1);
+            float far = main.World.Where.At.DistanceTo(from);
+            Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Right, Keycode = Key.Right, Pressed = false });
+            await Frames(2);
+            return far;
+        }
+        float slow = await Travel(50), fast = await Travel(200);
+        Check(slow > 0.5f && fast > slow * 2.5f, $"VIEW SPEED counts ({slow:F1} and {fast:F1} cells)");
+        Settings.ScrollSpeed = 100;
+        await Reach(2, "looking around");
+
+        await Press(Key.Backspace);
+        await Drag(new Vector2(1400, 60), new Vector2(200, 560));   // not across the text in the corner, which keeps clicks to itself
+        await Reach(3, "a box around the workers");
+
+        Entity hall = Mine(e => e.Def.IsHq)[0];
+        await ClickArrow();
+        Check(main.Control.Selection.SequenceEqual([hall.Id]), "the arrow points at the Hall");
+        await ClickArrow(MouseButton.Right);
+        Tick(1);
+        await Reach(4, "then at a Penlight, where the workers shall go");
+
+        for (int i = 0; i < 200 && Mine(e => e.Def.IsWorker).Length < 8; i++)
+        {
+            if (Sim().Players[0].Minerals >= 50 && hall.TrainQueue.Count + Mine(e => e.Def.IsWorker).Length < 8) { if (i % 2 == 0) await Press(Key.Q); else await ClickArrow(); }
+            Tick(24);
+        }
+        Check(Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather).Length == 8, "eight workers, all of them at work");
+        await Reach(5, "eight workers");
+
+        await Raise("jus_supply", Key.W, 100, false);
+        await Reach(6, "a Rose Garden");
+        await Raise("jus_barracks", Key.A, 150, true);
+        await Reach(7, "a Training Ground");
+        Entity spring = Sim().Entities.Where(e => e.Alive && e.Def.IsGeyser).MinBy(e => (e.Pos - hall.Pos).LengthSquared.Raw)!;
+        await Raise("jus_gas", Key.E, 100, false, spring);
+        Entity pump = Mine(e => e.Def.IsRefinery)[0];
+        for (int i = 0; i < 80 && !pump.Complete; i++) Tick(24);
+        await Seconds(0.3);
+        Entity ground = Mine(e => e.Def.Id == "jus_barracks")[0], builder = Sim().Get(ground.Builder)!;
+        Choose([builder, .. Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e != builder)[..2]]);   // the builder should have stayed
+        await ClickArrow(MouseButton.Right);
+        for (int i = 0; i < 40 && Sim().Players[0].Gas == 0; i++) Tick(24);
+        await Reach(8, "the first Kirameki");
+
+        main.Control.Selection.Clear();
+        await Seconds(0.3);
+        await ClickArrow();
+        await Seconds(0.3);
+        await ClickArrow(MouseButton.Right);
+        Tick(200);
+        Check(!ground.Complete && Sim().Get(ground.Builder) is { Order.Type: OrderType.Build }, "the arrow helps to go on with a site that was left alone");
+        for (int i = 0; i < 80 && !ground.Complete; i++) Tick(24);
+        Check(ground.Complete, "the Training Ground is ready");
+        await Seconds(0.3);
+        await ClickArrow();
+        Check(main.Control.Selection.SequenceEqual([ground.Id]), "the arrow points at the Training Ground");
+        for (int i = 0; i < 300 && Mine(e => e.Def.Id == "otomo_marine").Length < 6; i++)
+        {
+            if (Sim().Players[0].Minerals >= 50 && ground.TrainQueue.Count + Mine(e => e.Def.Id == "otomo_marine").Length < 6) await Press(Key.Q);
+            Tick(24);
+        }
+        await Reach(9, "six Riflemen");
+
+        // Put away and taken up again
+        await Press(Key.F5);
+        main.LoadGame(Archive.Read(Archive.List(false).First(e => e.Info.Kind == "quick").Path));
+        main.Running = main.Control.EdgeScroll = false;
+        await Seconds(0.5);
+        Check(main.Learning && At().Now == 9 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
+        Choose(Mine(e => e.Def.Id == "otomo_marine"));
+        await Press(Key.Key1, true);
+        await Reach(10, "a group");
+
+        main.Control.Selection.Clear();
+        await Press(Key.Key1);
+        await Press(Key.A);
+        await Seconds(0.2);
+        await ClickArrow();
+        Tick(1);
+        Entity foe = Sim().Entities.First(e => e.Alive && e.Owner == 1 && e.Def.IsHq);
+        Check(Mine(e => e.Order.Type == OrderType.AttackMove && (e.Order.Goal - foe.Pos).LengthSquared < Fix.FromInt(25)).Length == 6, "the arrow on the small map points at the enemy base");
+        for (int i = 0; i < 200 && !Mine(e => e.Def.Id == "otomo_marine" && (e.Pos - foe.Pos).LengthSquared < Fix.FromInt(200)).Any(); i++) Tick(24);
+        await Reach(11, "at the enemy base");
+        Check(Sim().Players[1].Done is { Made: 4, Built: 1 }, $"four Ruffians guard it ({Sim().Players[1].Done.Made})");
+        int arrived = Sim().Tick;
+        main.Running = true;   // the last tick has to come by itself, for the table
+        for (int i = 0; i < 400 && Sim().Winner == -1; i++) { for (int k = 0; k < 24 && Sim().Winner == -1; k++) main.TickOnce(); if (i % 8 == 0) await Frames(1); }
+        Check(Sim().Winner == 0 && main.Hud.OverlayShown, $"six Riflemen are enough to win, without another order ({(Sim().Tick - arrived) / 24} s, {Mine(e => e.Def.Id == "otomo_marine").Length} left, after {Sim().Tick / 24 / 60} minutes)");
+
+        // The table
+        Tally mine = Sim().Players[0].Done, theirs = Sim().Players[1].Done;
+        int[] own = Score.Values(mine), other = Score.Values(theirs);
+        Check(Shown().OfType<Score>().Count() == 1 && own[0] == 10 && own[3] == 3 && own[5] == 2 && other[4] == 2 && own[2] == other[1] && own[1] == other[2] && own[6] > 700 && own[7] > 0, $"the table: {string.Join(' ', own)} against {string.Join(' ', other)}");
+        await Frames(3);
+        await Click(Middle("LOOK AROUND"));
+        Check(!main.Hud.OverlayShown, "a look around after the victory");
+        await Press(Key.Escape);
+        await Click(Middle("WATCH REPLAY"));
+        await Frames(3);
+        Check(main.Replay != null && !main.Learning && main.Hud.Lesson == null, "the replay has no tasks");
+        main.JumpTo(main.Replay!.End - 10);
+        while (main.Jumping >= 0) await Frames(1);
+        for (int i = 0; i < 300 && !main.Hud.OverlayShown; i++) await Frames(1);
+        Check(Sim().Winner == 0 && Score.Values(Sim().Players[0].Done).SequenceEqual(own) && Score.Values(Sim().Players[1].Done).SequenceEqual(other), "and ends with the same table");
+        await Click(Middle("MAIN MENU"));
+        await Frames(3);
+
+        // What the last page of the tutorial offers
+        await Click(Middle("TUTORIAL"));
+        await Frames(3);
+        main.Running = false;
+        await Click(Middle("SKIP"));
+        Check(At().Now == 2, "SKIP goes on to the next task");
+        await Press(Key.F10);
+        await Click(Middle("SETTINGS"));
+        Check(Lit() == "BACK" && main.Paused, "the settings open from the pause menu too");
+        await Press(Key.Escape);
+        Check(Lit() == "RESUME" && main.Hud.OverlayShown, "Esc goes back to the pause menu");
+        await Press(Key.Escape);
+        Check(!main.Paused, "and once more to the battle");
+        foreach (Entity e in Sim().Entities.Where(e => e.Alive && e.IsBuilding && e.Owner == 1).ToArray()) e.Alive = false;
+        main.Running = true;
+        for (int i = 0; i < 100 && !main.Hud.OverlayShown; i++) await Frames(1);
+        Main.Level = AiLevel.Hard;
+        await Click(Middle("PLAY A REAL MATCH"));
+        await Frames(3);
+        Check(Main.Level == AiLevel.Easy && Shown().OfType<Label>().Any(l => l.Text == "CHOOSE A MAP"), "PLAY A REAL MATCH leads to the maps, with the level set to EASY");
+
+        async Task Seconds(double s) { ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); while (Time.GetTicksMsec() < end) await Frames(1); }
+
+        async Task Reach(int step, string what)
+        {
+            ulong end = Time.GetTicksMsec() + 4000;
+            while (At().Now < step && Time.GetTicksMsec() < end) await Frames(1);
+            Check(At().Now == step, $"task {step - 1} is done: {what} ({At()})");
+            await Seconds(0.2);   // until the arrow has moved on
+        }
+
+        async Task ClickArrow(MouseButton button = MouseButton.Left)
+        {
+            await Frames(2);
+            if (main.Hud.Lesson!.Arrow is { } at) await Click(at, button);
+            else Check(false, $"there is an arrow at task {At().Now}");
+        }
+
+        // A worker, B, the key, and a free place, waiting for the money first
+        async Task Raise(string id, Key key, int cost, bool byArrow, Entity? on = null)
+        {
+            EntityDef d = main.Data.Entities.First(e => e.Id == id);
+            for (int i = 0; i < 100 && Sim().Players[0].Minerals < cost; i++) Tick(24);
+            main.World.Focus(main.World.At(hall.Pos));
+            await Frames(3);
+            main.Control.Selection.Clear();
+            await ClickArrow();
+            Check(main.Control.Selected().Any(e => e.Def.IsWorker), $"{id}: the arrow points at a worker");
+            if (byArrow) { await ClickArrow(); await ClickArrow(); }
+            else { await Press(Key.B); await Press(key); }
+            Check(main.Control.Mode == InputMode.Place, $"{id}: ready to be placed");
+            Vector3 there;
+            if (on != null) there = main.World.At(on.Pos);
+            else
+            {
+                (int x, int y) = Enumerable.Range(0, 128 * 128).Select(c => (X: c % 128, Y: c / 128)).Where(c => Sim().CanPlace(d, 0, c.X, c.Y) && main.World.OnScreen(GameSim.CellCenter(c.X, c.Y)) && main.World.OnScreen(GameSim.CellCenter(c.X + d.Width, c.Y + d.Height + 1)))
+                    .MinBy(c => Math.Abs((GameSim.CellCenter(c.X, c.Y) - hall.Pos).LengthSquared.Raw - Fix.FromInt(64).Raw));
+                there = Ground(x + d.Width / 2f, y + d.Height / 2f);
+            }
+            await Click(Screen(there));
+            for (int i = 0; i < 40 && !Mine(e => e.Def == d).Any(); i++) Tick(12);
+            Check(Mine(e => e.Def == d).Length == 1, $"{id}: the worker begins");
+        }
     }
 
     /// <summary>What only Promise has: crystals and power, shields, copies, two that become one, and units that make what they fight with.</summary>

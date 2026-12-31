@@ -139,9 +139,6 @@ public static class Ui
         return line;
     }
 
-    /// <summary>How loud the game is. Kept for the next time.</summary>
-    public static Control Volume() => Choice("SOUND", [.. Array.ConvertAll(Sound.Steps, s => s == 0 ? "OFF" : $"{s}")], Array.FindIndex(Sound.Steps, s => s >= Sound.Volume), i => Sound.Volume = Sound.Steps[i], 160, 36);
-
     public static TextureRect Picture(Texture2D? texture, int size) => new()
     {
         Texture = texture, Size = new Vector2(size, size), CustomMinimumSize = new Vector2(size, size), MouseFilter = Control.MouseFilterEnum.Ignore,

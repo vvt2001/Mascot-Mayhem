@@ -11,7 +11,7 @@ namespace HoloRts;
 public partial class Sound(Main main) : Node
 {
     private const int WorldVoices = 28, PanelVoices = 8, SameAtOnce = 4;
-    private const string Bus = "SFX", File = "user://settings.cfg";
+    private const string Bus = "SFX";
     public static readonly int[] Steps = [0, 25, 50, 75, 100];
 
     private static Sound? _it;
@@ -47,11 +47,7 @@ public partial class Sound(Main main) : Node
         }
         for (int i = 0; i < PanelVoices; i++) { var p = new AudioStreamPlayer { Bus = Bus }; AddChild(p); _panel.Add(p); }
         AddChild(_speaker = new AudioStreamPlayer { Bus = Bus });
-        var settings = new ConfigFile();
-        // The game had another name before, and Godot names its folder after it.
-        if (!Godot.FileAccess.FileExists(File)) settings.Load(OS.GetUserDataDir().GetBaseDir().PathJoin("Hololive RTS Prototype/settings.cfg"));
-        else settings.Load(File);
-        if (settings.HasSectionKey("sound", "volume")) _percent = Mathf.Clamp((int)settings.GetValue("sound", "volume", _percent), 0, 100);
+        _percent = Mathf.Clamp(Settings.Get("sound", "volume", _percent), 0, 100);
         Apply();
         _last["hover"] = Time.GetTicksMsec() + 400;   // the first button is lit by the game, not by the player
     }
@@ -77,10 +73,7 @@ public partial class Sound(Main main) : Node
         {
             _percent = value;
             Apply();
-            var settings = new ConfigFile();
-            settings.Load(File);
-            settings.SetValue("sound", "volume", value);
-            settings.Save(File);
+            Settings.Set("sound", "volume", value);
         }
     }
 

@@ -127,7 +127,7 @@ public sealed partial class Sim
             if (!e.Alive || e.Owner < 0) continue;
             if (e.Complete && e.Hp < e.Def.MaxHp && Data.Factions[e.Def.Faction].Regenerates) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + RegenerationPerTick);
             if (e.Complete && e.Shield < e.Def.MaxShield) e.Shield = Fix.Min(e.Def.MaxShield, e.Shield + ShieldPerTick);
-            if (Burns(e) && (e.Hp -= BurnPerTick) <= Fix.Zero) { Remove(e); continue; }
+            if (Burns(e) && (e.Hp -= BurnPerTick) <= Fix.Zero) { Fall(e); continue; }
             if (e.Def.Energy && e.Complete && !e.Forming)
             {
                 if (e.Cloaked)
@@ -176,7 +176,7 @@ public sealed partial class Sim
     {
         AbilityDef a = AbilityOf(AbilityKind.Irradiate);
         Fix damage = a.Amount / Fix.FromInt(a.Ticks);
-        if (e.Container != 0) { if ((e.Def.Tags & Tags.Organic) != 0) Burn(e, damage); return; }
+        if (e.Container != 0) { if ((e.Def.Tags & Tags.Organic) != 0) Burn(e, damage, e.Irradiator); return; }
         int c = CellOf(e.Pos), bx = c % N / Bucket, by = c / N / Bucket, r = 1;
         for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
             for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
@@ -184,7 +184,7 @@ public sealed partial class Sim
                 {
                     Entity o = Entities[i];
                     if (!o.Alive || (o.Def.Tags & Tags.Organic) == 0 || o != e && (o.Inside || o.Burrowed || EdgeDistance(e, o) > a.Radius)) continue;
-                    Burn(o, damage);
+                    Burn(o, damage, e.Irradiator);
                 }
     }
 
@@ -222,7 +222,7 @@ public sealed partial class Sim
             Fix damage = Fix.Max(a.Amount, e.Def.Toughness * Fix.FromInt(2) / Three);
             if (d > near) damage = damage * Half;
             if (d > near + near * Half) damage = damage * Half;
-            Strike(e, damage, DamageType.Explosive, 1, Fix.One);
+            Strike(e, damage, DamageType.Explosive, 1, Fix.One, z.Owner);
         }
         Events.Add(new SimEvent { Type = SimEventType.NukeLanded, Owner = z.Owner, Def = Data.Entities[Data.Mineral], From = z.Pos, To = z.Pos, What = a.Index });
     }
@@ -369,10 +369,10 @@ public sealed partial class Sim
             case AbilityKind.Blind: t!.Blind = true; break;
             case AbilityKind.Lockdown: t!.Lockdown = a.Ticks; t.Windup = 0; break;
             case AbilityKind.Matrix: t!.Matrix = a.Amount; t.MatrixTime = a.Ticks; break;
-            case AbilityKind.Irradiate: t!.Irradiate = a.Ticks; break;
-            case AbilityKind.Yamato: Strike(t!, a.Amount, DamageType.Explosive, 1, Fix.One); break;
+            case AbilityKind.Irradiate: t!.Irradiate = a.Ticks; t.Irradiator = e.Owner; break;
+            case AbilityKind.Yamato: Strike(t!, a.Amount, DamageType.Explosive, 1, Fix.One, e.Owner); break;
             case AbilityKind.Feedback:
-                Burn(t!, t!.Energy);
+                Burn(t!, t!.Energy, e.Owner);
                 t.Energy = Fix.Zero;
                 break;
             case AbilityKind.MindControl:
@@ -411,10 +411,11 @@ public sealed partial class Sim
                 break;
             case AbilityKind.Broodling:
                 _damage[t!.Slot] += t.Hp + t.Matrix;
+                t.Bane = e.Owner;
                 for (int k = 0; k < 2; k++) SpawnNear(Data.Entities[a.Spawns], e.Owner, t.Pos + new FixVec2(Fix.FromInt(k) - Half, Fix.Zero));
                 break;
             case AbilityKind.Consume:
-                _damage[t!.Slot] += t.Hp + t.Matrix;
+                Vanish(t!);
                 e.Energy = Fix.Min(StatsOf(e).MaxEnergy, e.Energy + a.Amount);
                 break;
             case AbilityKind.Infest:

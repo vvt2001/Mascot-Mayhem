@@ -6,7 +6,7 @@ A real-time strategy game in which the mascots of **hololive English** go to war
 
 It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe.
 
-> **Status: early prototype.** All three factions are playable against the computer. There is no multiplayer and no music yet. A ready-to-play download will appear under [Releases](../../releases) once the game reaches version 1. Until then you can [run it from source](#run-it-from-source).
+> **Status: Early Access 0.9.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues).
 
 ## Three factions
 
@@ -26,12 +26,20 @@ Every mascot attacks in its own way. Brats bite, Kronies throw time off their ow
 
 ## What is in it
 
+- A tutorial that goes from the first worker to the first victory in a few minutes
 - Three full tech trees with their own units, buildings, spells and upgrades
 - Four maps for 2 to 8 players, free for all or in two teams
 - A computer opponent with four levels, from Easy to Insane
 - Fog of war, high ground, hidden units, transports, and an alarm on the minimap when somebody is in trouble
 - Saved games, automatic saves, and replays you can jump around in
+- A table at the end of every match: units made, lost and beaten, buildings, resources
 - A mode to sit back and watch the computer play itself
+
+## Play
+
+Builds for 64-bit Windows 10 and 11 are published as pre-releases under [Releases](../../releases). Unzip the whole folder and start `MascotMayhem.exe`; nothing has to be installed. The game has no paid signature, so Windows may show a blue "Windows protected your PC" window the first time: click **More info**, then **Run anyway**.
+
+New to the genre? Start with **TUTORIAL** in the main menu. Full screen, window size, sound and the speed of the view are under **SETTINGS**.
 
 ## Run it from source
 
@@ -53,6 +61,7 @@ You need Windows, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [
 | `Space` | Jump to the last alarm |
 | `Shift` | Queue orders |
 | `F5` / `F10` | Quick save / pause |
+| `F11` | Full screen on and off |
 
 Everything else is on the command card at the lower right. Point at a button to see what it does, what it costs and which key it has.
 

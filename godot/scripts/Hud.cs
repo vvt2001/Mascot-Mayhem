@@ -13,9 +13,13 @@ public partial class Hud(Main main) : Control
     private Console _console = null!;
     private PixelLayer _overlay = null!;
     private Label _overlayTitle = null!, _overlayText = null!;
-    private Button _resume = null!, _again = null!, _watch = null!, _replay = null!, _save = null!, _load = null!, _look = null!;
+    private Button _resume = null!, _again = null!, _watch = null!, _replay = null!, _save = null!, _load = null!, _look = null!, _settings = null!;
     /// <summary>The pause menu, and what takes its place when a page of it is opened.</summary>
-    private Control _pausePage = null!, _savePage = null!, _loadPage = null!;
+    private Control _pausePage = null!, _savePage = null!, _loadPage = null!, _settingsPage = null!;
+    private GridContainer _choices = null!;
+    private Score _score = null!;
+    /// <summary>Only in the tutorial.</summary>
+    public Tutorial? Lesson { get; private set; }
     private LineEdit _saveName = null!;
     private Roster? _roster;
     private float _messageTime;
@@ -70,6 +74,8 @@ public partial class Hud(Main main) : Control
 
         static Label Number(int width) { Label l = Ui.Text("", 1, null, HorizontalAlignment.Left); l.CustomMinimumSize = new Vector2(width, 0); return l; }
 
+        if (main.Learning) layer.Root.AddChild(Lesson = new Tutorial(main));
+
         layer.Root.AddChild(_message = Ui.Text("", 1, Ui.Gold));
         _message.AddThemeColorOverride("font_outline_color", Ui.Ink);
         _message.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
@@ -82,22 +88,27 @@ public partial class Hud(Main main) : Control
         _overlay.Root.AddChild(_pausePage = center);
         _overlay.Root.AddChild(_savePage = SavePage());
         _overlay.Root.AddChild(_loadPage = new ArchivePage(main, false, Back) { Visible = false });
+        _overlay.Root.AddChild(_settingsPage = new SettingsPage(Back) { Visible = false });
         var panel = Ui.Panel("panel");
         center.AddChild(panel);
         var box = Ui.Column(6);
         panel.AddChild(box);
         box.AddChild(_overlayTitle = Ui.Text("", 4));
         box.AddChild(_overlayText = Ui.Text("", 1, Ui.Dim));
-        box.AddChild(new Control { CustomMinimumSize = new Vector2(230, 6) });
-        box.AddChild(_resume = Ui.Button("RESUME", TogglePause));
-        box.AddChild(_watch = Ui.Button("WATCH THE REST", Watch));
-        box.AddChild(_again = Ui.Button("PLAY AGAIN", () => { if (main.Replay == null) main.PlayAgain(); else { ShowOverlay(false, false, "", Ui.Gold); main.JumpTo(0); } }));
-        box.AddChild(_look = Ui.Button("LOOK AROUND", () => _overlay.Visible = false));
-        box.AddChild(_replay = Ui.Button("WATCH REPLAY", main.WatchLast));
-        box.AddChild(_save = Ui.Button("SAVE GAME", () => OpenPage(_savePage)));
-        box.AddChild(_load = Ui.Button("LOAD GAME", () => OpenPage(_loadPage)));
-        box.AddChild(Ui.Button("MAIN MENU", main.ShowMenu));
-        box.AddChild(Ui.Volume());
+        box.AddChild(new Control { CustomMinimumSize = new Vector2(230, 2) });
+        box.AddChild(_score = new Score(main));
+        box.AddChild(_choices = new GridContainer { SizeFlagsHorizontal = SizeFlags.ShrinkCenter });
+        _choices.AddThemeConstantOverride("h_separation", 6);
+        _choices.AddThemeConstantOverride("v_separation", 6);
+        _choices.AddChild(_resume = Ui.Button("RESUME", TogglePause));
+        _choices.AddChild(_watch = Ui.Button("WATCH THE REST", Watch));
+        _choices.AddChild(_again = Ui.Button("PLAY AGAIN", Again));
+        _choices.AddChild(_replay = Ui.Button("WATCH REPLAY", main.WatchLast));
+        _choices.AddChild(_look = Ui.Button("LOOK AROUND", () => _overlay.Visible = false));
+        _choices.AddChild(_save = Ui.Button("SAVE GAME", () => OpenPage(_savePage)));
+        _choices.AddChild(_load = Ui.Button("LOAD GAME", () => OpenPage(_loadPage)));
+        _choices.AddChild(_settings = Ui.Button("SETTINGS", () => OpenPage(_settingsPage)));
+        _choices.AddChild(Ui.Button("MAIN MENU", main.ShowMenu));
         _missiles = Missiles();
         OnTick();
     }
@@ -137,12 +148,13 @@ public partial class Hud(Main main) : Control
         return page;
     }
 
-    /// <summary>For screenshots: "save" or "load".</summary>
-    public void OpenPage(string name) => OpenPage(name == "save" ? _savePage : _loadPage);
+    /// <summary>For screenshots: "save", "load" or "settings".</summary>
+    public void OpenPage(string name) => OpenPage(name switch { "save" => _savePage, "settings" => _settingsPage, _ => _loadPage });
 
     private void OpenPage(Control page)
     {
-        foreach (Control p in (Control[])[_pausePage, _savePage, _loadPage]) p.Visible = p == page;
+        foreach (Control p in (Control[])[_pausePage, _savePage, _loadPage, _settingsPage]) p.Visible = p == page;
+        if (page == _settingsPage) page.FindChildren("*", "Button", true, false).OfType<Button>().First(b => !b.ToggleMode).GrabFocus();
         if (page != _savePage) return;
         _saveName.Text = $"{Archive.MapName(main.Match.Start.Map)} {_clock.Text}";
         _saveName.GrabFocus();
@@ -174,6 +186,16 @@ public partial class Hud(Main main) : Control
         Say(Archive.Problem != "" ? Archive.Problem : "Quick save done", 3);
     }
 
+    private void Again()
+    {
+        if (main.Replay != null) { ShowOverlay(false, false, "", Ui.Gold); main.JumpTo(0); }
+        else if (!Passed) main.PlayAgain();
+        else { Main.Level = AiLevel.Easy; main.ShowMenu("maps"); }
+    }
+
+    /// <summary>The tutorial is won.</summary>
+    private bool Passed => Lesson != null && main.Sim.Winner == main.Human;
+
     public void TogglePause()
     {
         if (_overlay.Visible && !_pausePage.Visible) { Back(); return; }
@@ -189,6 +211,7 @@ public partial class Hud(Main main) : Control
         bool won = main.Sim.Allied(main.Human, w), many = main.Sim.Players.Length > 2, team = w >= 0 && main.Sim.Players.Count(p => main.Sim.Allied(p.Id, w)) > 1;
         Sound.Play(won || main.Demo || w < 0 ? "victory" : "defeat");
         if (w < 0) ShowOverlay(true, true, "DRAW", Ui.Gold);
+        else if (Passed) ShowOverlay(true, true, "WELL DONE!", Ui.Gold);
         else if (!main.Demo) ShowOverlay(true, true, won ? "VICTORY!" : "DEFEAT", won ? Ui.Gold : new Color("ff7a6b"));
         else if (!many) ShowOverlay(true, true, $"{main.Sim.FactionOf(w).Name.ToUpperInvariant()} WINS", Ui.FactionColor(main.Sim.Players[w].Faction));
         else if (team) ShowOverlay(true, true, $"TEAM {(won ? 1 : 2)} WINS", Ui.Gold);
@@ -232,10 +255,13 @@ public partial class Hud(Main main) : Control
         _overlayTitle.Text = title;
         _overlayTitle.AddThemeColorOverride("font_color", color);
         bool replay = main.Replay != null;
-        _overlayText.Text = over ? $"Match time {_clock.Text}" : replay ? "F10 or Esc: back to the replay" : "F10 or Esc: back to the battle";
+        _overlayText.Text = over ? Passed ? "That is all you need for a real match. The level is set to EASY for the first one." : $"Match time {_clock.Text}" : replay ? "F10 or Esc: back to the replay" : "F10 or Esc: back to the battle";
         _resume.Visible = !over;
         _again.Visible = over;
-        _again.Text = replay ? "WATCH AGAIN" : "PLAY AGAIN";
+        _again.Text = replay ? "WATCH AGAIN" : Passed ? "PLAY A REAL MATCH" : "PLAY AGAIN";
+        _score.Visible = _over;
+        _choices.Columns = _over ? 2 : 1;   // the table needs the room
+        _settings.Visible = !over;
         _watch.Visible = goesOn;
         _look.Visible = over && !goesOn;
         _replay.Visible = over && !goesOn && !replay && main.HasReplay;

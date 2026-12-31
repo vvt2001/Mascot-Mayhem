@@ -397,6 +397,9 @@ public partial class PlayerControl(Main main) : Control
     /// <summary>Where a button has no letter of its own, its key is the one in the same place on the keyboard.</summary>
     private static readonly Key[] Grid = [Key.Q, Key.W, Key.E, Key.A, Key.S, Key.D, Key.Z, Key.X, Key.C];
 
+    /// <summary>The key of the button in this place, 0 to 8, unless it has a letter of its own.</summary>
+    public static Key KeyAt(int slot) => Grid[slot];
+
     /// <summary>The first building still missing for something, or "" when nothing is.</summary>
     public string Missing(EntityDef d, Entity? at = null)
     {
@@ -729,6 +732,9 @@ public partial class PlayerControl(Main main) : Control
         if (key == Key.Escape) { if (Mode != InputMode.Normal) SetMode(InputMode.Normal); else main.Hud.TogglePause(); }
     }
 
+    /// <summary>Who is in the group with this number, some of them perhaps dead by now.</summary>
+    public IReadOnlyList<int> GroupOf(int n) => _groups[n];
+
     private void Group(int n, bool assign, bool add)
     {
         if (add) { foreach (int id in Selection) if (!_groups[n].Contains(id)) _groups[n].Add(id); return; }
@@ -772,14 +778,14 @@ public partial class PlayerControl(Main main) : Control
         if (Input.IsPhysicalKeyPressed(Key.Right)) pan.X++;
         if (Input.IsPhysicalKeyPressed(Key.Up)) pan.Y--;
         if (Input.IsPhysicalKeyPressed(Key.Down)) pan.Y++;
-        if (EdgeScroll && GetWindow().HasFocus() && !_dragging && new Rect2(Vector2.Zero, Size).HasPoint(mouse))
+        if (EdgeScroll && Settings.EdgeScroll && GetWindow().HasFocus() && !_dragging && new Rect2(Vector2.Zero, Size).HasPoint(mouse))
         {
             if (mouse.X < 6) pan.X--;
             if (mouse.X > Size.X - 6) pan.X++;
             if (mouse.Y < 6) pan.Y--;
             if (mouse.Y > Size.Y - 6) pan.Y++;
         }
-        if (pan != Vector2.Zero) main.World.Pan(pan * main.World.Camera.Size * 1.1f * (float)delta);
+        if (pan != Vector2.Zero) main.World.Pan(pan * main.World.Camera.Size * 1.1f * Settings.ScrollSpeed / 100 * (float)delta);
         if (Mode == InputMode.Place)
         {
             (int x, int y) = Site(main.World.GroundAt(mouse));

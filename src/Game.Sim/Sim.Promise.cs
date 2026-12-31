@@ -12,10 +12,11 @@ public sealed partial class Sim
     // ---- Shields ----
 
     /// <summary>One attack on a target. Shields take every hit first, and whole: size and armor only count for what gets through.
-    /// share: how much of the attack arrives at this distance.</summary>
-    private void Strike(Entity t, Fix power, DamageType type, int hits, Fix share)
+    /// share: how much of the attack arrives at this distance. by: the player behind it.</summary>
+    private void Strike(Entity t, Fix power, DamageType type, int hits, Fix share, int by)
     {
         if (t.Stasis > 0 || t.Def.IsShot) return;
+        t.Bane = by;
         if (t.Phantom) power += power;
         Stats s = StatsOf(t);
         Fix armor = s.Armor - Fix.FromInt(t.Acid);
@@ -31,9 +32,10 @@ public sealed partial class Sim
     }
 
     /// <summary>Damage that no armor helps against.</summary>
-    private void Burn(Entity t, Fix damage)
+    private void Burn(Entity t, Fix damage, int by)
     {
         if (t.Stasis > 0 || t.Def.IsShot) return;
+        t.Bane = by;
         if (t.Phantom) damage += damage;
         if (t.Shield >= Fix.One && t.Matrix == Fix.Zero)
         {
@@ -166,6 +168,7 @@ public sealed partial class Sim
         e.Hp = d.MaxHp;
         e.Shield = d.MaxShield;
         e.Energy = d.Energy ? Fix.FromInt(50) : Fix.Zero;
+        if (o.Irradiate > e.Irradiate) e.Irradiator = o.Irradiator;
         e.Ensnare = Math.Max(e.Ensnare, o.Ensnare); e.Plague = Math.Max(e.Plague, o.Plague); e.Irradiate = Math.Max(e.Irradiate, o.Irradiate);
         e.Stun = Math.Max(e.Stun, o.Stun); e.AcidTime = Math.Max(e.AcidTime, o.AcidTime); e.Acid = Math.Max(e.Acid, o.Acid);
         e.Parasites |= o.Parasites;
@@ -341,23 +344,27 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.IsUnit || e.Inside || e.Container != 0 || !InZone(ZoneType.Storm, e)) continue;
+            if (!e.Alive || !e.IsUnit || e.Inside || e.Container != 0) continue;
+            int by = InZone(ZoneType.Storm, e);
+            if (by < 0) continue;
             a ??= AbilityOf(AbilityKind.Storm);
             if (e.Phantom) Vanish(e);
-            else Burn(e, a.Amount);
+            else Burn(e, a.Amount, by);
         }
     }
 
-    private void Vanish(Entity e) => _damage[e.Slot] += e.Hp + e.Matrix;
+    /// <summary>Gone by itself: no enemy gets the credit.</summary>
+    private void Vanish(Entity e) { _damage[e.Slot] += e.Hp + e.Matrix; e.Bane = -1; }
 
-    private bool InZone(ZoneType type, Entity e)
+    /// <summary>Whose zone of this type covers it, or -1.</summary>
+    private int InZone(ZoneType type, Entity e)
     {
-        foreach (Zone z in Zones) if (z.Type == type && DistanceTo(z.Pos, e) <= z.Radius) return true;
-        return false;
+        foreach (Zone z in Zones) if (z.Type == type && DistanceTo(z.Pos, e) <= z.Radius) return z.Owner;
+        return -1;
     }
 
     /// <summary>Inside a web, where nobody on the ground can attack.</summary>
-    public bool Webbed(Entity e) => Zones.Count > 0 && !e.Def.Flying && InZone(ZoneType.Web, e);
+    public bool Webbed(Entity e) => Zones.Count > 0 && !e.Def.Flying && InZone(ZoneType.Web, e) >= 0;
 
     /// <summary>Brings the owner's units from the area to the one who called them. They keep their places.</summary>
     private void Bring(Zone z)

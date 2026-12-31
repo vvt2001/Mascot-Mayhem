@@ -7,7 +7,7 @@ namespace HoloRts;
 /// <summary>Title, choice of map and faction, and help, in front of a battle that never ends.</summary>
 public partial class Menu(Main main) : PixelLayer
 {
-    private Control _title = null!, _maps = null!, _factions = null!, _help = null!, _saves = null!, _replays = null!, _shade = null!, _logo = null!;
+    private Control _title = null!, _maps = null!, _factions = null!, _help = null!, _saves = null!, _replays = null!, _settings = null!, _shade = null!, _logo = null!;
     /// <summary>The three portraits on each faction card, which take turns through the whole roster.</summary>
     private readonly TextureRect[][] _heroes = [new TextureRect[3], new TextureRect[3], new TextureRect[3]];
     private Texture2D[][] _rosters = [];
@@ -39,18 +39,21 @@ public partial class Menu(Main main) : PixelLayer
         Root.AddChild(_help = Help());
         Root.AddChild(_saves = new ArchivePage(main, false, () => Open("")) { Visible = false });
         Root.AddChild(_replays = new ArchivePage(main, true, () => Open("")) { Visible = false });
-        Label note = Ui.Text("Fan-made game, not affiliated with COVER Corp.", 1, Ui.Dim, HorizontalAlignment.Left);
-        note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 6);
-        _title.AddChild(note);
+        Root.AddChild(_settings = new SettingsPage(() => Open("")) { Visible = false });
+        // On the right: in a small window the buttons reach down to the lower left corner.
+        Label note = Ui.Text("Fan-made game, not affiliated with COVER Corp.", 1, Colors.White, HorizontalAlignment.Right);
+        note.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("150f2bb0"), ContentMarginLeft = 5, ContentMarginRight = 4, ContentMarginTop = 1, ContentMarginBottom = 2 });
+        _title.AddChild(note);   // first, as the font belongs to its size
+        note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 4);
         Open("");
     }
 
-    /// <summary>"maps", "watch", "factions", "help", "saves", "replays", or anything else for the title.</summary>
+    /// <summary>"maps", "watch", "factions", "help", "saves", "replays", "settings", or anything else for the title.</summary>
     public void Open(string page)
     {
         _watching = page == "watch" || page == "factions" && _watching;
-        Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, _ => _title };
-        foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays]) c.Visible = c == open;
+        Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, "settings" => _settings, _ => _title };
+        foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays, _settings]) c.Visible = c == open;
         _shade.Visible = !_title.Visible;
         if (open is ArchivePage) return;   // it knows best what to light
         Button[] buttons = [.. open.FindChildren("*", "Button", true, false).OfType<Button>().Where(b => !b.ToggleMode)];
@@ -96,13 +99,17 @@ public partial class Menu(Main main) : PixelLayer
         var hold = new Control { CustomMinimumSize = texture.GetSize() + new Vector2(0, 8), MouseFilter = Control.MouseFilterEnum.Ignore };
         hold.AddChild(_logo = new TextureRect { Texture = texture });
         box.AddChild(hold);
+        box.AddChild(Ui.Text($"EARLY ACCESS {Version}", 1, Ui.Gold));
         box.AddChild(Ui.Button("PLAY", () => Open("maps"), 220));
-        box.AddChild(Ui.Button("WATCH AI VS AI", () => Open("watch"), 220));
+        box.AddChild(Pair(("TUTORIAL", main.StartTutorial), ("WATCH AI VS AI", () => Open("watch"))));
         box.AddChild(Pair(("LOAD", () => Open("saves")), ("REPLAYS", () => Open("replays"))));
-        box.AddChild(Pair(("HOW TO PLAY", () => Open("help")), ("QUIT", () => main.GetTree().Quit())));
-        box.AddChild(Ui.Volume());
+        box.AddChild(Pair(("HOW TO PLAY", () => Open("help")), ("SETTINGS", () => Open("settings"))));
+        box.AddChild(Ui.Button("QUIT", () => main.GetTree().Quit(), 220));
         return page;
     }
+
+    /// <summary>From project.godot. The last number only counts when it is not zero.</summary>
+    private static string Version => ProjectSettings.GetSetting("application/config/version").AsString() is var v && v.EndsWith(".0") ? v[..^2] : v;
 
     private static Control Pair(params (string Text, System.Action Run)[] two)
     {
@@ -214,7 +221,7 @@ public partial class Menu(Main main) : PixelLayer
         HBoxContainer row = Ui.Line(18);
         inside.AddChild(row);
         row.AddChild(Keys(("Left click", "Select, drag a box"), ("Right click", "Move, attack, harvest"), ("A + click", "Attack on the way"), ("S", "Stop"), ("H", "Hold position"), ("B / V", "Build basic / advanced"), ("Shift", "Queue orders")));
-        row.AddChild(Keys(("Ctrl + 1-9", "Set a group"), ("Shift + 1-9", "Add to a group"), ("1-9", "Pick a group"), ("Space", "Go to the last alarm"), ("Backspace", "Go to main base"), ("Arrows", "Move the camera"), ("Wheel", "Zoom"), ("F5", "Quick save"), ("Esc", "Cancel, pause")));
+        row.AddChild(Keys(("Ctrl + 1-9", "Set a group"), ("Shift + 1-9", "Add to a group"), ("1-9", "Pick a group"), ("Space", "Go to the last alarm"), ("Backspace", "Go to main base"), ("Arrows", "Move the camera"), ("Wheel", "Zoom"), ("F5", "Quick save"), ("F11", "Full screen"), ("Esc", "Cancel, pause")));
         inside.AddChild(Ui.Text("Point at a card to see what it does, what it costs and its key.", 1, Ui.Dim));
         box.AddChild(Ui.Button("BACK", () => Open(""), 110));
         return page;
