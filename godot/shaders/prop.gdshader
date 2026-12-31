@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled;
+#include "colors.gdshaderinc"
 #include "fog.gdshaderinc"
 // Trees, bushes, flowers. INSTANCE_CUSTOM = region in the atlas, in pixels. COLOR.r = how much it sways, COLOR.g = brightness.
 uniform sampler2D atlas : source_color, filter_nearest, repeat_disable;
@@ -22,7 +23,7 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texelFetch(atlas, ivec2(region.xy + min(floor(UV * region.zw), region.zw - 1.0)), 0);
-	ALBEDO = fogged(t.rgb * bright, base);
+	ALBEDO = shown(fogged(light_of(t.rgb) * bright, base));
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }

@@ -21,6 +21,7 @@ string? sheet = args.FirstOrDefault(a => a.StartsWith("--sheet="))?["--sheet=".L
 string[] only = [.. args.Where(a => !a.StartsWith("--")).Skip(1)];
 BuildingSheets.Draw(Path.Combine(folder, "buildings"), only, sheet, WriteInfo);
 HudArt.Draw(folder, only);
+IconArt.Draw(Path.Combine(folder, ".."), only);   // godot/icon.png and icon.ico
 folder = Path.Combine(folder, "units");
 Directory.CreateDirectory(folder);
 var info = new List<string>();

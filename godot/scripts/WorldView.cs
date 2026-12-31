@@ -127,11 +127,14 @@ public partial class WorldView(Main main) : Node3D
         foreach (Entity e in Sim.Entities) if (e.Alive && e.Owner == main.Human && e.IsBuilding) { hq = e; break; }
         Focus(hq != null ? At(hq.Pos) : new Vector3(48, 0, 48));
 
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-40, -32, 0), LightColor = new Color("fff3d6"), LightEnergy = 1.15f, ShadowEnabled = true, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 130, ShadowOpacity = 0.75f });
+        const float height = 40, sunEnergy = 1.15f, skyEnergy = 0.55f;
+        Color sun = new("fff3d6"), sky = new("b9d0ff");
+        bool old = RenderingServer.GetCurrentRenderingMethod() == "gl_compatibility";
+        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-height, -32, 0), LightColor = old ? SunForOpenGl(sun, sunEnergy, sky, skyEnergy, height) : sun, LightEnergy = old ? 1 : sunEnergy, ShadowEnabled = true, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 130, ShadowOpacity = 0.75f });
         AddChild(new WorldEnvironment { Environment = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("0a2a24"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("b9d0ff"), AmbientLightEnergy = 0.55f,
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = sky, AmbientLightEnergy = skyEnergy,
             AdjustmentEnabled = true, AdjustmentSaturation = 1.15f, AdjustmentContrast = 1.04f,
             GlowEnabled = true, GlowIntensity = 0.5f, GlowBloom = 0, GlowHdrThreshold = 1.0f,
         } });
@@ -234,6 +237,17 @@ public partial class WorldView(Main main) : Node3D
     /// <summary>The camera, to put it back later.</summary>
     public (Vector3 At, int Zoom) Where => (_focus, _zoom);
     public void LookAt(Vector3 at, int zoom) { _zoom = Mathf.Clamp(zoom, 0, ZoomSteps.Length - 1); MoveTo(at.X, at.Z); }
+
+    /// <summary>The OpenGL renderer, for old graphics cards, turns the light of the sky and of the sun into picture colours first and adds them up
+    /// afterwards, which is far too bright. This is the weaker sun that makes flat ground look the same as with the other renderers.</summary>
+    private static Color SunForOpenGl(Color sun, float sunEnergy, Color sky, float skyEnergy, float height)
+    {
+        (sun, sky) = (sun.SrgbToLinear(), sky.SrgbToLinear());
+        float slant = Mathf.Sin(Mathf.DegToRad(height));
+        return new Color(Weaker(sun.R, sky.R), Weaker(sun.G, sky.G), Weaker(sun.B, sky.B)).LinearToSrgb();
+
+        float Weaker(float s, float a) => Mathf.Pow(Mathf.Pow(a * skyEnergy + s * sunEnergy * slant, 1 / 2.2f) - Mathf.Pow(a * skyEnergy, 1 / 2.2f), 2.2f) / slant;
+    }
 
     private static ShaderMaterial Shaded(string name) => new() { Shader = GD.Load<Shader>($"res://shaders/{name}.gdshader") };
 

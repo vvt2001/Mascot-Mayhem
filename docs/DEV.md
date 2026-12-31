@@ -16,6 +16,8 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/art/ui`: the pixel font, frames of buttons and panels, drawn by `python art-src/ui/make_ui.py`. `art-src/logos` draws the title of the game (`logo.png`, in `Title.cs`) and the logos of the factions (`logo_advent.png` and so on, in `Factions.cs`), the latter after the pictures in `ref images/faction title logo`.
 - `godot/art/hud`: icons of orders and abilities and the two posts of the console, drawn from the models in `art-src/unit-models/HudArt.cs` (id `hud`). The frames and slots of each faction are in `godot/art/ui`, drawn by `make_ui.py`.
 - `godot/art/fx`: shots and strikes of each mascot, drawn by `python art-src/fx/make_shots.py`. Every picture is a grid of letters in that file. Who shoots what: see `ShootEffect` in `WorldView.cs`.
+- `godot/icon.png` and `godot/icon.ico`: the icon of the game, a Pebble drawn from its model by `art-src/unit-models/IconArt.cs` (id `icon`), each size on its own grid.
+- `godot/shaders`: how the pictures are drawn. Colours are reckoned as light: wrap every picture that is read in `light_of()` and every result in `shown()` (`colors.gdshaderinc`). Vulkan and Direct3D 12 would look right without it, but not OpenGL, which Godot falls back to on old graphics cards. After a change, compare the two with the pictures described below.
 - `godot/art/sfx`: sound effects, synthesised by `python art-src/sfx/make_sfx.py` without any samples. Every sound is a short function in that file.
 - `godot/scripts/Sound.cs`: decides when to play which sound.
 - `godot/scripts/Console.cs`: the console at the bottom of the screen: minimap, portrait of the selected unit, 9 buttons. `PlayerControl.cs` decides which button holds which order.
@@ -67,6 +69,7 @@ godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams -
 godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000 --fight=26          # picture of a battle, as soon as 26 units are fighting
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # frame by frame while everybody shoots
 godot_console --path . -- --shot=picture.png --faction=1 --play --ticks=10 --parade=moving --focus=63,53 --wait=30       # flying and burning buildings and a tunnel
+godot_console --path . --rendering-driver opengl3 --rendering-method gl_compatibility -- --shot=picture.png --ticks=9000   # the same picture as on an old graphics card
 godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --versus=1   # half a minute: counts units that slide, waver, look the wrong way
 ```
 

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "colors.gdshaderinc"
 #include "fog.gdshaderinc"
 uniform sampler2D grass : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D grass_high : source_color, filter_nearest_mipmap, repeat_enable;
@@ -31,7 +32,7 @@ void fragment() {
 	vec3 color;
 	if (normalize(up).y < 0.72) {
 		float along = abs(up.x) > abs(up.z) ? world.z : world.x;
-		color = texture(cliff, vec2(along * 16.0, -world.y * 9.2) / 128.0).rgb;
+		color = light_of(texture(cliff, vec2(along * 16.0, -world.y * 9.2) / 128.0).rgb);
 		// Distance below the edge of the cliff, found by looking uphill.
 		float top = world.y;
 		for (int i = 0; i < 4; i++) {
@@ -39,17 +40,17 @@ void fragment() {
 			top = max(top, height_at(world.xz + dir));
 		}
 		float below = top - world.y, ragged = 0.18 + 0.40 * hash(vec2(floor(along * 8.0), 3.0));
-		if (below < ragged) color = texture(grass, uv).rgb * 0.82;              // turf hanging over the edge
+		if (below < ragged) color = light_of(texture(grass, uv).rgb) * 0.82;              // turf hanging over the edge
 		else if (below < ragged + 0.22) color *= 0.6;
 		color *= mix(1.10, 0.62, smoothstep(0.3, 4.0, below));
 		if (world.y < -0.5 * level_height + 0.45) color *= vec3(0.6, 0.75, 0.9);   // wet rock at the waterline
 	} else {
 		float tone = noise(at * 0.16) * 0.6 + noise(at * 0.45) * 0.3 + level * 0.12 + grain * 0.10;
-		color = tone > 0.78 ? texture(grass_high, uv).rgb : texture(grass, uv).rgb;
+		color = tone > 0.78 ? light_of(texture(grass_high, uv).rgb) : light_of(texture(grass, uv).rgb);
 		vec2 c = texture(cover, world.xz / map_size).rg;
 		float worn = c.r + (noise(at * 0.8) - 0.5) * 0.5 + (noise(at * 2.6) - 0.5) * 0.25 + grain * 0.06;
-		if (worn > 0.62) color = texture(dirt, uv).rgb;
-		else if (worn > 0.55) color = mix(texture(dirt, uv).rgb, texture(grass, uv).rgb, 0.6) * 0.85;
+		if (worn > 0.62) color = light_of(texture(dirt, uv).rgb);
+		else if (worn > 0.55) color = mix(light_of(texture(dirt, uv).rgb), light_of(texture(grass, uv).rgb), 0.6) * 0.85;
 		float shade = c.g + (noise(at * 1.3) - 0.5) * 0.4 + grain * 0.12;
 		if (shade > 0.5) color *= vec3(0.55, 0.68, 0.72);
 		else if (shade > 0.36) color *= vec3(0.78, 0.86, 0.88);
@@ -59,7 +60,7 @@ void fragment() {
 		float behind = texture(creep, (at + vec2(0.0, -0.22)) / map_size).r + (noise((at + vec2(0.0, -0.22)) * 1.1) - 0.5) * 0.34 + (noise((at + vec2(0.0, -0.22)) * 3.1) - 0.5) * 0.20;
 		float front = texture(creep, (at + vec2(0.0, 0.16)) / map_size).r + (noise((at + vec2(0.0, 0.16)) * 1.1) - 0.5) * 0.34 + (noise((at + vec2(0.0, 0.16)) * 3.1) - 0.5) * 0.20;
 		if (cloth > 0.5) {
-			vec3 velvet = texture(gloom, uv).rgb;
+			vec3 velvet = light_of(texture(gloom, uv).rgb);
 			float spark = smoothstep(0.62, 0.95, max(velvet.r, max(velvet.g, velvet.b)));
 			color = velvet * (1.05 + spark * (0.35 + 0.35 * sin(TIME * 1.6 + floor(at.x) * 2.1 + floor(at.y) * 1.3)));
 			if (front <= 0.5) color = vec3(0.10, 0.05, 0.17);          // the edge that faces us
@@ -85,7 +86,7 @@ void fragment() {
 	// Slow cloud shadows.
 	float cloud = noise(at * 0.045 + TIME * vec2(0.02, 0.012)) + grain * 0.03;
 	color *= mix(vec3(1.0), vec3(0.80, 0.87, 0.96), smoothstep(0.60, 0.66, cloud));
-	ALBEDO = fogged(color, world.xz);
+	ALBEDO = shown(fogged(color, world.xz));
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

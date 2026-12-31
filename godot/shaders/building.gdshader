@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled;
+#include "colors.gdshaderinc"
 #include "fog.gdshaderinc"
 // Buildings and resources. Opaque on purpose: they cover units, which then show up as silhouettes (hidden_unit.gdshader).
 // INSTANCE_CUSTOM: x = column (animation frame or construction stage), y = white flash or, below 0, how dark it is, z = row (variant).
@@ -21,6 +22,7 @@ void vertex() {
 
 void fragment() {
 	vec4 t = texture(sprite, UV);
+	t.rgb = light_of(t.rgb);
 	// Armies that look the same: the rim of the picture takes the colour of its player.
 	if (team > 0.5) {
 		vec2 px = 1.0 / vec2(textureSize(sprite, 0));
@@ -32,7 +34,7 @@ void fragment() {
 	vec3 c = mix(t.rgb * glow, vec3(1.0), max(flash, 0.0));
 	// Without power it is grey and dark, and nothing glows.
 	if (flash < 0.0) c = mix(vec3(dot(t.rgb, vec3(0.3, 0.6, 0.1))), t.rgb, 0.3) * (1.0 + flash);
-	ALBEDO = fogged(c, base);
+	ALBEDO = shown(fogged(c, base));
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }

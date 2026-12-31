@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "colors.gdshaderinc"
 #include "fog.gdshaderinc"
 // Per cell: b = closeness to land.
 uniform sampler2D cover : filter_linear, repeat_disable;
@@ -13,8 +14,8 @@ void fragment() {
 	if (ripple > 1.02) color = mix(color, vec3(0.45, 0.88, 0.98), 0.55);
 	if (ripple > 1.24) color = vec3(0.88, 0.98, 1.0);
 	if (shore + (ripple - 0.8) * 0.25 > 0.74) color = vec3(0.80, 0.96, 0.98);
-	ALBEDO = fogged(color, world.xz);
-	EMISSION = fogged(color * 0.12, world.xz);
+	ALBEDO = shown(fogged(color, world.xz));
+	EMISSION = shown(fogged(color * 0.12, world.xz));
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }
