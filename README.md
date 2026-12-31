@@ -6,6 +6,8 @@ A real-time strategy game in which the mascots of **hololive English** go to war
 
 It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe. And then there are the **pets**: they sleep all over the map, and whoever wakes and beats one gets a gift.
 
+This is the `pets` branch, a game of its own next to Mascot Mayhem. The game without pets is on [main](../../tree/main).
+
 > **Status: Early Access 0.10.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
 
 ## Three factions
@@ -47,7 +49,7 @@ Sixteen pets of the talents, and no two matches have the same ones: each draws f
 
 ## Play
 
-Builds for 64-bit Windows 10 and 11 are published as pre-releases under [Releases](../../releases). Unzip the whole folder and start `MascotMayhem.exe`; nothing has to be installed. The game has no paid signature, so Windows may show a blue "Windows protected your PC" window the first time: click **More info**, then **Run anyway**.
+Builds for 64-bit Windows 10 and 11 are published as pre-releases under [Releases](../../releases). Unzip the whole folder and start `MascotMayhemPets.exe`; nothing has to be installed. The game has no paid signature, so Windows may show a blue "Windows protected your PC" window the first time: click **More info**, then **Run anyway**.
 
 New to the genre? Start with **TUTORIAL** in the main menu; it takes nothing for granted. **HOW TO PLAY** has the basics, every key and all the words of the game on three pages. Full screen, window size, sound and the speed of the view are under **SETTINGS**.
 
