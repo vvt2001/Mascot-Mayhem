@@ -12,6 +12,9 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/art/units`: the pixel pictures of the units in 8 directions, with frames for standing, walking (or flying), aiming and striking, and small pictures for the console (`_icon`, `_small`). `art-src/unit-models` makes these files, so do not edit them by hand.
 - `godot/art/buildings`: the pictures of buildings and resources, also made by `art-src/unit-models`: the frames of a loop, then 3 frames of construction.
 - `art-src/unit-models`: the 3D models. Units are in `Mascots.cs` (after the reference pictures), `MascotVariants.cs` (variants), `PromiseMascots.cs` and `PromiseMascots2.cs` (Promise); buildings in `Buildings.cs`, `TechBuildings.cs` and `PromiseBuildings.cs`. Change them, then run the command below. `Render.cs` turns 3D into pixels.
+- `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. Open `pet-preview/index.html` in a browser to see them move.
+- `src/Game.Sim/Sim.Pets.cs`: the rules for pets, see Pets below. `SimpleAi.Pets.cs`: how the computer hunts them. The numbers are under `pets` in `game.json`.
+- `godot/scripts/PetView.cs`: pets, gift boxes and what a gift looks like on units. `PetBoard.cs`: the list behind `F1`. `PetTest.cs`: their part of the self-test. `godot/art/pets`: their pictures.
 - `godot/art/env`: pixel art of the landscape, drawn by `python art-src/make_environment_art.py`. Change colours or shapes in that file and run it again.
 - `godot/art/ui`: the pixel font, frames of buttons and panels, drawn by `python art-src/ui/make_ui.py`. `art-src/logos` draws the title of the game (`logo.png`, in `Title.cs`) and the logos of the factions (`logo_advent.png` and so on, in `Factions.cs`), the latter after the pictures in `ref images/faction title logo`.
 - `godot/art/hud`: icons of orders and abilities and the two posts of the console, drawn from the models in `art-src/unit-models/HudArt.cs` (id `hud`). The frames and slots of each faction are in `godot/art/ui`, drawn by `make_ui.py`.
@@ -40,6 +43,8 @@ dotnet run -c Release --project src/Game.Bench -- perf
 dotnet run -c Release --project src/Game.Bench -- duel
 dotnet run -c Release --project src/Game.Bench -- ai 60                    # 60 matches of computer players; two factions can follow
 dotnet run -c Release --project src/Game.Bench -- watch 1                  # tells the story of one of them: buildings and units minute by minute
+dotnet run -c Release --project src/Game.Bench -- pets                     # how long small pets and giants last against armies of one kind, and what that costs
+dotnet run -c Release --project src/Game.Bench -- giants 240               # does the first giant decide a match? Add "plain" to see the same matches with gifts that do nothing
 dotnet run -c Release --project src/Game.Bench -- save                     # time and size of saving a match
 dotnet run -c Release --project src/Game.Bench -- levels                   # every level of the computer against the one below, same faction
 dotnet run -c Release --project src/Game.Bench -- map quartet              # prints the layout of a map (duet, quartet, grandlive, encore)
@@ -61,6 +66,12 @@ dotnet run -c Release --project art-src/unit-models -- godot/art
 
 Add ids at the end (such as `-- preview grem_mech --sheet=preview.png`) to draw only a few pictures into another folder.
 
+This draws the sheets of the pets into `temp-folder/pets` (about 3 minutes; add ids for only a few, `--draft` for a quick look on grass). Copy them into `pet-preview/sheets` for the preview page:
+
+```
+dotnet run -c Release --project art-src/unit-models -- temp-folder --pets
+```
+
 This draws the title and the faction logos again (run the first line only when the reference pictures have changed):
 
 ```
@@ -74,8 +85,10 @@ In the folder `godot`, after `dotnet build` (`godot_console` is the console vers
 godot_console --headless --path . -- --selftest                    # plays by itself with pretended mouse and keys
 godot_console --headless --path . -- --selftest --faction=2        # the same for what only Promise has
 godot_console --headless --path . -- --selftest --tutorial         # the settings, the whole tutorial and the table at the end
+godot_console --headless --path . -- --selftest --pets             # waking, beating and robbing pets, the list and every gift
 godot_console --path . -- --selftest --window                      # full screen and window sizes; needs a real window
 godot_console --headless --path . -- --storm=100 --seed=1          # random matches with random clicks and keys for 100 seconds, to find errors
+godot_console --path . -- --shot=picture.png --ticks=10 --parade=pets --gifts --zoom=0   # all pets of a match, with gifts for both sides
 godot_console --path . -- --stress                                 # frame rate with 800 units
 godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
@@ -89,7 +102,7 @@ godot_console --path . --rendering-driver opengl3 --rendering-method gl_compatib
 godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --versus=1   # half a minute: counts units that slide, waver, look the wrong way
 ```
 
-The four self-tests do not get in each other's way and can run at the same time.
+The five self-tests do not get in each other's way and can run at the same time.
 
 ## Version
 
@@ -126,8 +139,36 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - **Loading**: LOAD in the main menu, or `Esc` > LOAD GAME. The match goes on exactly where it was saved, with groups, camera and everything explored.
 - **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
 - In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
-- The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
-- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (saves of 0.9.0 and 0.9.1 open in later versions that way).
+- The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem- Pet Party`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
+- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened.
+
+## Pets
+
+- **Who comes**: every match draws 4 of the 11 small pets (2 that suit the beginning, 2 of the later ones) and 3 of the 5 giants. Small ones: the first at 3:00, then every 3 minutes, the same pet at the mirrored place for everybody, 600 health. Giants: the first at 7:00, the next 4 minutes after the last was beaten, announced 40 seconds before, 5000 health.
+- **Fighting**: they sleep until they are attacked, and only on an explicit order. They strike back at that side alone, follow for at most 8 cells, then go back to sleep and heal. One blow takes at most 100 health, so that a single shot of a big gun does not end it.
+- **The box** stays for 60 seconds. The first side to touch it has the gift, a giant's box opens after 3 seconds of standing there alone. In teams everybody has it.
+- **Gifts** are percentages and count for units, not for buildings (Nemu also mends buildings). Lasting ones count once. Everybody sees who has what.
+
+| Pet | Gift | What it does |
+|---|---|---|
+| Mr. Squeaks | Secret Stash | 200 Penlight at once |
+| Boros | Shed Skin | all units get back 40 % of their health and shield at once |
+| Geow | Crystal Coat | 90 s: a crystal takes damage worth 15 % of a unit's health |
+| Hootsie | Night Owl | 90 s: units see 3 farther and find everything that hides |
+| Bloom & Gloom | Double Shift | 90 s: units are ready 25 % faster |
+| Nemu | Sweet Dreams | 90 s: units and buildings heal 1 % a second |
+| Pero (late) | Little Bites | 90 s: units heal by 15 % of the damage they do |
+| Popo (late) | Wrecking Beak | 90 s: 30 % more damage to buildings |
+| Immergold (late) | Golden Tune | 50 energy at once, 90 s: research is 50 % faster |
+| Shadow (late) | Long Night | 90 s: enemies see 3 less far |
+| Yorick (late) | Needle Coat | 90 s: 15 % of the damage goes back |
+| **Bloop** | Big Bite | 4 % more damage for the rest of the match |
+| **Bubba** | Zoomies | 6 % faster for the rest of the match |
+| **Kotori** | Rebirth | 1 min: a unit that falls comes back once at the main base with half its health |
+| **Takodachi** | Call of the Ancient One | once: tentacles for 20 s, in sight of one's own side and away from buildings |
+| **Death-sensei** | Last Lesson | 2 min: enemies below 8 % health fall at once |
+
+How much the first giant decides, in 470 matches of equal factions: whoever takes it wins 66 of 100. With gifts that do nothing it is 56, because the stronger side gets there first anyway.
 
 ## Log
 
@@ -263,7 +304,7 @@ Names in italics are variants that were added; the others follow `ref images/tro
 | Advent | Justice | Promise |
 |---|---|---|
 | Novelite (Drone) | Otomo Worker (SCV) | Sapling (Probe) |
-| *Novelite Balloon* (Overlord), gives supply | Otomo Rifleman (Marine) | Brat (Zealot), bites twice at a time |
+| *Novelite Balloon* (Overlord), gives supply | Otomo Rifleman (Marine) | Brat (Zealot), two swings of its sword at a time |
 | Ruffian (Zergling), hatches in pairs | Otomo Flamer (Firebat) | Kronie (Dragoon) |
 | Pebble (Hydralisk) | *Otomo Medic* (Medic), heals mascots on the ground by winding them up | IRyStocrat (High Templar) |
 | *Spiked Pebble* (Lurker), evolves from a Pebble, hits everybody in a line | Otomo Phantom (Ghost) | Hooman (Dark Templar), always hidden |

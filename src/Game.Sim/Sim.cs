@@ -40,8 +40,8 @@ public sealed partial class Sim
     private readonly int[] _generation = new int[MaxEntities];
     private readonly FlowFields _flow;
 
-    /// <summary>teams: a number for each player, those with the same number are allies. Without it everybody plays alone.</summary>
-    public Sim(GameData data, MapData map, int[] factions, ulong seed, bool startingBases = true, int[]? teams = null)
+    /// <summary>teams: a number for each player, those with the same number are allies. Without it everybody plays alone. pets: see Sim.Pets.cs.</summary>
+    public Sim(GameData data, MapData map, int[] factions, ulong seed, bool startingBases = true, int[]? teams = null, bool pets = false)
     {
         if (startingBases && factions.Length > map.Starts) throw new ArgumentException($"{factions.Length} players on a map for {map.Starts}");
         Data = data; Map = map; Rng = new SimRng(seed);
@@ -52,9 +52,14 @@ public sealed partial class Sim
         _flow = new FlowFields(Occupancy, N, factions.Length);
         Players = new Player[factions.Length];
         for (int p = 0; p < factions.Length; p++)
-            Players[p] = new Player { Id = p, Faction = factions[p], Minerals = 50, Vision = new byte[N * N], Levels = new int[data.Upgrades.Length], Researching = new bool[data.Upgrades.Length], Stats = new Stats[data.Entities.Length] };
+            Players[p] = new Player { Id = p, Faction = factions[p], Minerals = 50, Vision = new byte[N * N], Levels = new int[data.Upgrades.Length], Researching = new bool[data.Upgrades.Length], Stats = new Stats[data.Entities.Length], Gifts = new int[data.Pets.Kinds.Length], Calls = new int[data.Pets.Kinds.Length] };
+        _wild = WildStats(data);
         foreach (Player p in Players) Recalculate(p);
         Seat(teams);
+        WithPets = pets;
+        _nextSmall = data.Pets.First;
+        _nextGiant = data.Pets.GiantFirst;
+        if (pets) DrawPets();
         _hadBuildings = startingBases;
         if (!startingBases) return;
 
@@ -137,6 +142,8 @@ public sealed partial class Sim
         Veil();
         Statuses();
         UpdateZones();
+        WearOff();
+        UpdatePets();
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
@@ -196,6 +203,8 @@ public sealed partial class Sim
     /// what a spell calls up for a while are not worth counting.</summary>
     private void Fall(Entity e)
     {
+        if (e.Def.IsPet) { Beaten(e); return; }
+        if (Revive(e)) return;
         Player p = Players[e.Owner];
         if (!p.Defeated && !e.Phantom && !e.Def.IsMine && !e.Def.IsShot && !e.Def.IsLaunched && e.Def.LifeTicks == 0)
         {
@@ -401,6 +410,7 @@ public sealed partial class Sim
     {
         Player p = Players[c.Player];
         if (c.Type == CommandType.Resign) { p.Resigned = true; return; }
+        if (c.Type == CommandType.CallPet) { Call(c.Player, c.Def, Clamp(c.Pos)); return; }
         if (c.Type == CommandType.Upgrade)
         {
             if (c.Def <= 0 || c.Def >= Data.Entities.Length) return;
@@ -467,7 +477,7 @@ public sealed partial class Sim
                 GroupMove(pos, c.Type switch { CommandType.Move => OrderType.Move, CommandType.Patrol => OrderType.Patrol, _ => OrderType.AttackMove }, c.Queued);
                 break;
             case CommandType.Attack:
-                if (target == null || !Hostile(c.Player, target.Owner) || !IsVisible(c.Player, target)) return;
+                if (target == null || !Attackable(c.Player, target) || !IsVisible(c.Player, target)) return;
                 foreach (Entity e in _group)
                     if (CanHit(e, target)) Give(e, new Order { Type = OrderType.Attack, Target = target.Id }, c.Queued);
                 // Whoever cannot hurt the target goes along with the others.
@@ -763,6 +773,7 @@ public sealed partial class Sim
     public bool IsVisible(int player, Entity e)
     {
         if (Allied(player, e.Owner)) return true;
+        if (player < 0) return !e.Inside;   // a pet smells everybody
         if (e.Inside || e.Hidden && (e.Detected & Players[player].Allies) == 0) return false;
         byte[] v = Players[player].Vision;
         if (e.Roams) return v[CellOf(e.Pos)] == 2;
@@ -780,7 +791,7 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.Def.Detector || e.Blind || !e.Complete || e.MorphTo != 0 || e.Disabled || e.Unpowered || e.Phantom || e.Container != 0 || (mask & 1 << e.Owner) != 0) continue;
+            if (!e.Alive || e.Owner < 0 || !e.Def.Detector && !BoonOf(e).Detects || e.Blind || !e.Complete || e.MorphTo != 0 || e.Disabled || e.Unpowered || e.Phantom || e.Container != 0 || (mask & 1 << e.Owner) != 0) continue;
             Fix reach = Fix.FromInt(e.IsBuilding ? BuildingDetection : StatsOf(e).Sight);
             if ((e.Pos - hidden.Pos).LengthSquared <= reach * reach) mask |= 1 << e.Owner;
         }
@@ -818,6 +829,7 @@ public sealed partial class Sim
         foreach (Player p in Players) { h.Add(p.Handicap); h.Add(p.Minerals); h.Add(p.Gas); h.Add(p.SupplyUsed); h.Add(p.SupplyCap); foreach (int l in p.Levels) h.Add(l); }
         foreach (Zone z in Zones) { h.Add((long)z.Type); h.Add(z.Owner); h.Add(z.Left); h.Add(z.Pos); h.Add(z.Caller); }
         HashCreep(ref h);
+        HashPets(ref h);
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
@@ -831,6 +843,7 @@ public sealed partial class Sim
             h.Add(e.Shift); h.Add(e.Parasites); h.Add(e.Detected); h.Add(e.Mines); h.Add(e.Life); h.Add(e.Research); h.Add(e.ResearchProgress); h.Add(e.BillMinerals); h.Add(e.BillGas);
             h.Add((e.Cloaked ? 1 : 0) | (e.Burrowed ? 2 : 0) | (e.Blind ? 4 : 0) | (e.Loaded ? 8 : 0) | (e.Phantom ? 16 : 0) | (e.Veiled ? 32 : 0) | (e.Forming ? 64 : 0) | (e.Unpowered ? 128 : 0));
             h.Add(e.Shield); h.Add(e.Stasis); h.Add(e.Stun); h.Add(e.Mother); h.Add(e.Pass); h.Add(e.Way); h.Add(e.Ammo);
+            h.Add(e.Grudge); h.Add(e.Anger); h.Add(e.Shell); h.Add(e.Revived ? 1 : 0);
         }
         return h.Value;
     }

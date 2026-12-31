@@ -16,7 +16,7 @@ public sealed partial class Sim
     // ---- Upgrades ----
 
     /// <summary>What this unit is like with its owner's upgrades.</summary>
-    public Stats StatsOf(Entity e) => Players[e.Owner].Stats[e.Def.Index];
+    public Stats StatsOf(Entity e) => e.Owner < 0 ? _wild[e.Def.Index] : Players[e.Owner].Stats[e.Def.Index];
 
     /// <summary>Call after changing a player's upgrade levels.</summary>
     public void Recalculate(Player p)
@@ -44,6 +44,7 @@ public sealed partial class Sim
                 s.MaxEnergy += Fix.FromInt(u.Energy);
                 if (u.CooldownTicks > 0) s.Cooldown = u.CooldownTicks;
             }
+            AddBoon(p, d, ref s);
             p.Stats[d.Index] = s;
         }
 
@@ -92,7 +93,7 @@ public sealed partial class Sim
         if (b.Research == 0) return;
         Player p = Players[b.Owner];
         UpgradeDef u = Data.Upgrades[b.Research - 1];
-        if (++b.ResearchProgress < u.TicksAt(p.Levels[u.Index])) return;
+        if ((b.ResearchProgress += Pace(p.Boon.Research)) < u.TicksAt(p.Levels[u.Index])) return;
         p.Levels[u.Index]++;
         p.Researching[u.Index] = false;
         b.Research = b.ResearchProgress = 0;
@@ -125,7 +126,8 @@ public sealed partial class Sim
         {
             Entity e = Entities[i];
             if (!e.Alive || e.Owner < 0) continue;
-            if (e.Complete && e.Hp < e.Def.MaxHp && Data.Factions[e.Def.Faction].Regenerates) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + RegenerationPerTick);
+            if (e.Complete && e.Hp < e.Def.MaxHp && Players[e.Owner].Boon.Mend is > 0 and var mend) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + Percent(e.Def.MaxHp, mend) / Fix.FromInt(TicksPerSecond));
+            if (e.Complete && e.Hp < e.Def.MaxHp && e.Def.Faction >= 0 && Data.Factions[e.Def.Faction].Regenerates) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + RegenerationPerTick);
             if (e.Complete && e.Shield < e.Def.MaxShield) e.Shield = Fix.Min(e.Def.MaxShield, e.Shield + ShieldPerTick);
             if (Burns(e) && (e.Hp -= BurnPerTick) <= Fix.Zero) { Fall(e); continue; }
             if (e.Def.Energy && e.Complete && !e.Forming)
@@ -183,7 +185,7 @@ public sealed partial class Sim
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                 {
                     Entity o = Entities[i];
-                    if (!o.Alive || (o.Def.Tags & Tags.Organic) == 0 || o != e && (o.Inside || o.Burrowed || EdgeDistance(e, o) > a.Radius)) continue;
+                    if (!o.Alive || o.Def.IsPet || (o.Def.Tags & Tags.Organic) == 0 || o != e && (o.Inside || o.Burrowed || EdgeDistance(e, o) > a.Radius)) continue;
                     Burn(o, damage, e.Irradiator);
                 }
     }
@@ -267,6 +269,7 @@ public sealed partial class Sim
     public bool ValidTarget(Entity e, AbilityDef a, Entity? t)
     {
         if (t == null || t == e || t.IsResource || t.Inside || t.Stasis > 0 || t.Def.IsShot || !IsVisible(e.Owner, t)) return false;
+        if (t.Def.IsPet) return false;   // no trick works on a pet
         bool own = t.Owner == e.Owner, foe = Hostile(e.Owner, t.Owner), organic = (t.Def.Tags & Tags.Organic) != 0, machine = (t.Def.Tags & Tags.Mechanical) != 0;
         return a.Kind switch
         {
@@ -410,7 +413,7 @@ public sealed partial class Sim
                 t.Blind = false;
                 break;
             case AbilityKind.Broodling:
-                _damage[t!.Slot] += t.Hp + t.Matrix;
+                _damage[t!.Slot] += t.Hp + t.Matrix + t.Shell;
                 t.Bane = e.Owner;
                 for (int k = 0; k < 2; k++) SpawnNear(Data.Entities[a.Spawns], e.Owner, t.Pos + new FixVec2(Fix.FromInt(k) - Half, Fix.Zero));
                 break;
@@ -490,7 +493,7 @@ public sealed partial class Sim
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                 {
                     Entity o = Entities[i];
-                    if (!o.Alive || Allied(e.Owner, o.Owner) || o.Inside || o.Burrowed || o.Def.Flying || o.Stasis > 0 || o.Def.IsShot || (o.Def.Tags & Tags.Hover) != 0 || !IsVisible(e.Owner, o)) continue;
+                    if (!o.Alive || o.Def.IsPet || Allied(e.Owner, o.Owner) || o.Inside || o.Burrowed || o.Def.Flying || o.Stasis > 0 || o.Def.IsShot || (o.Def.Tags & Tags.Hover) != 0 || !IsVisible(e.Owner, o)) continue;
                     Fix d = EdgeDistance(e, o);
                     if (d < best || d == best && prey != null && o.Id < prey.Id) { best = d; prey = o; }
                 }

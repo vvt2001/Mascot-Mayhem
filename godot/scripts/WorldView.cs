@@ -155,6 +155,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (EntityDef d in main.Data.Entities)
         {
             if (d.Kind != EntityKind.Unit) continue;
+            if (d.IsPet) { LoadPet(d); continue; }
             _unitBatches[d.Index] = Mascot(d.Id, 4096, out Texture2D sprite, out UnitArt art);
             _art[d.Index] = art;
             ShaderMaterial hidden = Shaded("hidden_unit");
@@ -163,6 +164,7 @@ public partial class WorldView(Main main) : Node3D
             _hiddenBatches[d.Index] = new Batch(this, hidden, 4096, 1);
         }
         _porter = Mascot("chattini_porter", 256, out _, out _porterArt);
+        LoadBoxes();
         sheets = Json.ParseString(FileAccess.GetFileAsString("res://art/buildings/buildings.json")).AsGodotDictionary<string, Godot.Collections.Dictionary>();
         foreach (EntityDef d in main.Data.Entities)
         {
@@ -319,6 +321,7 @@ public partial class WorldView(Main main) : Node3D
             bool seen = main.Demo || Sim.Players[main.Human].Vision[Sim.CellOf(e.To)] == 2;
             if (seen || e.Type == SimEventType.NukeLanded) Sound.Event(main, e, At(e.To));
             seen &= InView(new Vector2(e.To.X.Raw / 65536f, e.To.Y.Raw / 65536f));
+            if (e.Type >= SimEventType.PetNear) { PetEvent(e, seen, source); continue; }
             if (e.Type == SimEventType.Attack)
             {
                 Vector3 to = target != null ? Center(target) : (e.Air ? Aloft(e.To) : At(e.To)) + Vector3.Up * 0.8f, from = At(e.From);
@@ -415,6 +418,7 @@ public partial class WorldView(Main main) : Node3D
         void Mark(string pic, float size, float life, int frame, float angle = 0, float delay = 0, Color? c = null, Vector3 aside = default) =>
             _live.Add(new Shot { From = to + aside, To = to + aside, Age = -delay, Life = life, Size = size, Angle = angle, Color = c ?? Colors.White, Pic = pic, Frame = frame });
         void Scatter(string pic, int n, float size, float far, float life, float delay = 0, Color? c = null, float spin = 1.5f) { for (int k = 0; k < n; k++) Fling(pic, to, k * Mathf.Tau / n + 0.4f, size, far, life, delay, c ?? Colors.White, spin, k); }
+        if (e.Def.IsPet) { PetBlow(e, from, to); return; }
         float toward = Mathf.Atan2(-(to.Z - from.Z) * ToCamera.Y + (to.Y - from.Y) / Tall, to.X - from.X);
         switch (e.Def.Id)
         {
@@ -553,9 +557,9 @@ public partial class WorldView(Main main) : Node3D
                 Throw("seed", 0.85f, 0.12f, 0.1f);
                 Mark("star", 0.6f, 0.12f, 0, 0.4f, 0.11f, new Color(0.9f, 1.5f, 0.6f));
                 break;
-            case "brat":   // two bites
-                Mark("chomp", 1, 0.12f, Once, 0, 0, null, new Vector3(-0.1f, 0.1f, 0));
-                Mark("chomp", 0.9f, 0.13f, Once, 0.25f, 0.1f, null, new Vector3(0.18f, -0.1f, 0));
+            case "brat":   // the sword, there and back
+                Mark("swing", 1.5f, 0.14f, Once, toward - 0.35f);
+                Mark("swing", 1.5f, 0.14f, Once, toward + 0.75f, 0.12f);
                 break;
             case "kronie":   // a ball of time off its clock face
                 Dot(0.75f, 0.24f, new Color(0.35f, 0.65f, 1.4f, 0.5f), 0, 0.035f);
@@ -602,6 +606,11 @@ public partial class WorldView(Main main) : Node3D
                 Throw("sun", 1.15f, 0.2f, 0, 0, 1);
                 Flash(to, 1.8f, 0.28f, new Color(1, 0.8f, 0.35f, 0.9f), 0.19f);
                 for (int k = 0; k < 5; k++) Fling("star", to, k * 1.26f + 0.3f, 0.6f, 1.1f, 0.3f, 0.2f, new Color(1.6f, 1.2f, 0.45f), 1, 0);
+                break;
+            case "ancient_arm":   // comes down like a tree
+                Mark("swing", 2.2f, 0.2f, Once, toward, 0, new Color(0.85f, 0.55f, 1.5f));
+                Flash(to, 1.8f, 0.28f, new Color(0.6f, 0.35f, 1.1f, 0.8f));
+                Scatter("clod", 4, 0.6f, 1.1f, 0.35f, 0, new Color(1, 0.85f, 0.75f));
                 break;
             default:
                 Flash(to, 0.7f, 0.14f, new Color(1, 1, 0.9f, 0.7f));
@@ -885,6 +894,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (Batch b in _hiddenBatches.Values) b.Begin();
         foreach (Batch b in _staticBatches.Values) b.Begin();
         _larva.Begin(); _egg.Begin(); _mound.Begin(); _porter.Begin();
+        foreach (Batch b in _boxes) b.Begin();
         DrawStatics(dt);
         DrawGhost();
 
@@ -897,7 +907,8 @@ public partial class WorldView(Main main) : Node3D
             bool selected = main.Control.IsSelected(e.Id);
             if (e.IsBuilding && main.Control.MarkOn(e) is { } blink) Blink(At(e.Pos), e.Def.Width * 1.75f, (e.Def.Width + e.Def.Height) * 0.875f, blink);
             Color team = main.ColorOf(e.Owner);
-            if (e.IsUnit) DrawUnit(e, team, selected, dt);
+            if (e.Def.IsPet) DrawPet(e, selected, dt);
+            else if (e.IsUnit) DrawUnit(e, team, selected, dt);
             else if (e.Aloft || Landing(e)) DrawCarried(e, team, selected, dt);
             else DrawBuildingOverlay(e, team, selected);
         }
@@ -907,6 +918,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (int id in main.Control.Selection)
             if (Sim.Get(id) is { IsBuilding: true } b && b.Owner == main.Human && b.Def.Trains.Length > 0) DrawRally(b);
         DrawZones();
+        DrawCamps();
         main.Control.DrawMarkers(_markers, real);
         DrawEffects(effects);
 
@@ -915,6 +927,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (Batch b in _hiddenBatches.Values) b.End();
         foreach (Batch b in _staticBatches.Values) b.End();
         _larva.End(); _egg.End(); _mound.End(); _porter.End();
+        foreach (Batch b in _boxes) b.End();
     }
 
     private const int Folds = 64;
@@ -1104,12 +1117,13 @@ public partial class WorldView(Main main) : Node3D
     public Vector3 Center(Entity e)
     {
         if (!e.IsUnit) return e.IsBuilding ? Stand(e, main.Alpha) + Vector3.Up * 1.2f : At(e.Pos);
+        if (e.Def.IsPet) return Stand(e, main.Alpha) + Vector3.Up * (_petHeight[e.Def.Index] * 0.45f);
         UnitArt art = _art[e.Def.Index];
         return Stand(e, main.Alpha) + Vector3.Up * ((art.H * 0.45f - art.Below) / ArtPixels * Tall);
     }
 
     /// <summary>How far from Center a click still counts, in cells.</summary>
-    public float ClickRadius(Entity e) => Mathf.Max(e.Def.Radius.Raw / 65536f * 2, (_art[e.Def.Index].W + _art[e.Def.Index].H) / 2 / ArtPixels * 0.45f);
+    public float ClickRadius(Entity e) => e.Def.IsPet ? PetClick(e) : Mathf.Max(e.Def.Radius.Raw / 65536f * 2, (_art[e.Def.Index].W + _art[e.Def.Index].H) / 2 / ArtPixels * 0.45f);
 
     private Vector3 Muzzle(Entity e)
     {
@@ -1279,6 +1293,11 @@ public partial class WorldView(Main main) : Node3D
             Disc(p, size * 1.25f, new Color(0.35f, 0.85f, 1.2f, shine));
             Disc(p, size * 1.25f, new Color(0.6f, 1.2f, 1.5f, 0.75f), 1);
         }
+        if (e.Shell > Fix.Zero)
+        {
+            Disc(p, size * 1.2f, new Color(0.5f, 1.1f, 0.95f, 0.14f));
+            Disc(p, size * 1.2f, new Color(0.8f, 1.5f, 1.3f, 0.55f), 1);
+        }
         if (e.Lockdown > 0)
             for (int k = 0; k < 2; k++)   // two bracelets
             {
@@ -1357,7 +1376,7 @@ public partial class WorldView(Main main) : Node3D
             DrawConditions(e, p + Vector3.Up * 0.4f, size * 1.4f);
             return;
         }
-        float w = art.W / ArtPixels, h = art.H / ArtPixels * Tall, below = art.Below / ArtPixels * Tall;
+        float w = art.W / ArtPixels, grown = Risen(e), h = art.H / ArtPixels * Tall * grown, below = art.Below / ArtPixels * Tall * grown;
         Vector3 at = Snap(p) + ToCamera * (fly ? 14 : below / ToCamera.Y + 0.1f) + Vector3.Up * (h / 2 - below);
         var right = new Vector3(w, 0, 0);
         var up = new Vector3(0, h, 0);

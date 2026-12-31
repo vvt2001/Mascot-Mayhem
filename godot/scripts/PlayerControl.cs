@@ -7,7 +7,7 @@ using GameSim = Game.Sim.Sim;
 
 namespace HoloRts;
 
-public enum InputMode { Normal, Attack, BuildMenu, Place, Unload, Cast, Move, Patrol, Gather, Rally, Larvae }
+public enum InputMode { Normal, Attack, BuildMenu, Place, Unload, Cast, Move, Patrol, Gather, Rally, Larvae, CallPet }
 
 /// <summary>The ways to move the view.</summary>
 public enum Look { Keys, Drag, Edge, Wheel, Map, Home }
@@ -29,6 +29,8 @@ public partial class PlayerControl(Main main) : Control
     private CommandType _there = CommandType.Build;
     /// <summary>The abilities waiting for a target. More than one when different units have the same trick.</summary>
     private AbilityDef[] _casting = [];
+    /// <summary>The pet whose gift is called up at the next click.</summary>
+    private int _calling;
     /// <summary>Which of the two building menus is open.</summary>
     private bool _advanced;
     private bool _dragging, _middle;
@@ -125,7 +127,7 @@ public partial class PlayerControl(Main main) : Control
                 else SmartOrder(main.World.GroundAt(b.Position), Pick(b.Position, true), b.ShiftPressed);
                 break;
             case MouseButton.Left when b.Pressed:
-                if (Mode is InputMode.Attack or InputMode.Move or InputMode.Patrol or InputMode.Gather or InputMode.Rally) TargetClick(main.World.GroundAt(b.Position), Pick(b.Position, true), b.ShiftPressed);
+                if (Mode is InputMode.Attack or InputMode.Move or InputMode.Patrol or InputMode.Gather or InputMode.Rally or InputMode.CallPet) TargetClick(main.World.GroundAt(b.Position), Pick(b.Position, true), b.ShiftPressed);
                 else if (Mode == InputMode.Unload) { Vector3 at = main.World.GroundAt(b.Position); Order(CommandType.Unload, MyUnits(), at, 0, b.ShiftPressed); Ping(at, new Color(0.4f, 1, 0.5f)); SetMode(InputMode.Normal); }
                 else if (Mode == InputMode.Cast) CastAt(main.World.GroundAt(b.Position), Pick(b.Position), b.ShiftPressed);
                 else if (Mode == InputMode.Place) Place(main.World.GroundAt(b.Position), b.ShiftPressed);
@@ -140,6 +142,9 @@ public partial class PlayerControl(Main main) : Control
         }
     }
 
+    /// <summary>The arms of the Ancient One do what they want.</summary>
+    private static bool Rooted(EntityDef d) => d.LifeTicks > 0 && d.SpeedPerTick == Fix.Zero;
+
     private void SelectBox(Rect2 box, bool add)
     {
         SetMode(InputMode.Normal);
@@ -150,7 +155,7 @@ public partial class PlayerControl(Main main) : Control
         }
         else
         {
-            List<Entity> mine = [.. Sim.Entities.Where(e => e.Alive && e.IsUnit && !e.Inside && !e.Def.IsMine && !e.Def.IsLaunched && e.Owner == main.Human && box.HasPoint(ScreenOf(e)))];
+            List<Entity> mine = [.. Sim.Entities.Where(e => e.Alive && e.IsUnit && !e.Inside && !e.Def.IsMine && !e.Def.IsLaunched && !Rooted(e.Def) && e.Owner == main.Human && box.HasPoint(ScreenOf(e)))];
             // Fighters win over workers when the box holds both, as in most RTS games, and both over supply balloons.
             int Rank(Entity e) => e.Def.IsWorker ? 1 : e.Def.ProvidesHalves > 0 ? 0 : 2;
             int best = mine.Count == 0 ? 0 : mine.Max(Rank);
@@ -265,7 +270,7 @@ public partial class PlayerControl(Main main) : Control
             main.Send(new Command { Player = main.Human, Type = CommandType.Cast, Def = Sim.Get(menders[0])!.Def.Abilities[0], Units = menders, Target = target!.Id, Queued = queued });
             Order(CommandType.Move, units.Except(menders).ToArray(), at, 0, queued);
         }
-        else if (target != null && Sim.Hostile(main.Human, target.Owner)) Order(CommandType.Attack, units, at, target.Id, queued);
+        else if (target != null && Sim.Attackable(main.Human, target)) Order(CommandType.Attack, units, at, target.Id, queued);
         else if (target is { IsBuilding: true, Complete: false } && Mine(target) && workers.Length > 0) Order(CommandType.Resume, workers, at, target.Id, queued);
         else if (target is { Def.IsHq: true } && Mine(target) && workers.Any(id => Sim.Get(id)!.Carry > 0))
             Order(CommandType.Gather, workers, at, 0, queued);
@@ -317,7 +322,20 @@ public partial class PlayerControl(Main main) : Control
     };
 
     /// <summary>Is the next left click the target of an order, on the map or on the minimap?</summary>
-    public bool Targeting => Mode is InputMode.Attack or InputMode.Move or InputMode.Patrol or InputMode.Rally || CastingOnGround;
+    public bool Targeting => Mode is InputMode.Attack or InputMode.Move or InputMode.Patrol or InputMode.Rally or InputMode.CallPet || CastingOnGround;
+
+    /// <summary>The next click calls up what this pet has given to the side.</summary>
+    public void StartCall(int kind)
+    {
+        if (main.Demo || !Sim.HasCall(main.Human, kind)) return;
+        SetMode(InputMode.CallPet);
+        _calling = kind;
+        main.Hud.Say($"{main.Data.Pets.Kinds[kind].Gift}: choose a spot in your sight, away from buildings", 3);
+    }
+
+    /// <summary>Whether the spot will do, and otherwise why not.</summary>
+    private string CallTrouble(FixVec2 at) => Sim.CanCall(main.Human, _calling, at) ? "" : Sim.Players[main.Human].Vision[Sim.CellOf(at)] != 2 ? "Your side cannot see this place"
+        : Sim.BuiltUp(main.Data.Pets.Kinds[_calling].Effect, at) ? "Too close to a building" : "Not here: something is in the way";
 
     public void TargetClick(Vector3 at, Entity? target, bool queued)
     {
@@ -326,6 +344,12 @@ public partial class PlayerControl(Main main) : Control
             case InputMode.Attack: AttackOrder(at, target, queued); break;
             case InputMode.Cast: CastAt(at, target, queued); return;
             case InputMode.Rally: SmartOrder(at, target, false); break;
+            case InputMode.CallPet:
+                if (CallTrouble(ToSim(at)) is { Length: > 0 } why) { main.Hud.Refuse(why); return; }
+                main.Send(new Command { Player = main.Human, Type = CommandType.CallPet, Def = _calling, Pos = ToSim(at) });
+                Ping(at, new Color(0.75f, 0.45f, 1));
+                SetMode(InputMode.Normal);
+                return;
             case InputMode.Gather:
                 if (!GameSim.Harvestable(target, main.Human)) { main.Hud.Refuse("Choose Penlight or a refinery"); return; }
                 SmartOrder(at, target, queued);
@@ -341,7 +365,7 @@ public partial class PlayerControl(Main main) : Control
 
     public void AttackOrder(Vector3 at, Entity? target, bool queued)
     {
-        if (target == null || !Sim.Hostile(main.Human, target.Owner)) target = null;
+        if (target == null || !Sim.Attackable(main.Human, target)) target = null;
         if (target != null) Order(CommandType.Attack, MyUnits(), at, target.Id, queued);
         else Order(CommandType.AttackMove, MyUnits(), at, 0, queued);
         Ping(at, target, new Color(1, 0.3f, 0.2f));
@@ -464,7 +488,7 @@ public partial class PlayerControl(Main main) : Control
     {
         if (Mode is InputMode.Normal or InputMode.BuildMenu or InputMode.Larvae) return Orders();
         // While an order waits for its target there is nothing to do but choose or give up.
-        return Selected().Any(Mine) ? [new Card("Cancel", Key.Escape, () => SetMode(InputMode.Normal), "hud/cancel", 8)] : [];
+        return Mode == InputMode.CallPet || Selected().Any(Mine) ? [new Card("Cancel", Key.Escape, () => SetMode(InputMode.Normal), "hud/cancel", 8)] : [];
     }
 
     private List<Card> Orders()
@@ -729,6 +753,8 @@ public partial class PlayerControl(Main main) : Control
         if (key == Key.F10 || main.Paused && key == Key.Escape) { main.Hud.TogglePause(); return; }
         if (main.Paused) return;
         if (key == Key.F5) { main.Hud.QuickSave(); return; }
+        if (key == Key.F1) { main.Hud.TogglePets(); return; }
+        if (key == Key.F2) { if (Array.FindIndex(main.Data.Pets.Kinds, p => Sim.HasCall(main.Human, p.Index)) is >= 0 and var kind) StartCall(kind); return; }
         if (main.Replay != null && key == Key.Space) { main.HoldReplay(); return; }
         if (key is >= Key.Key0 and <= Key.Key9) { Group((int)(key - Key.Key0), k.CtrlPressed, k.ShiftPressed); return; }
         if (key == Key.Space) { if (main.Hud.NextAlarm() is { } alarm) main.World.Focus(main.World.At(alarm)); else GoHome(); return; }
@@ -801,7 +827,7 @@ public partial class PlayerControl(Main main) : Control
     public override void _Process(double delta)
     {
         Prune();
-        if (Mode != InputMode.Normal && (Mode is InputMode.Cast or InputMode.Rally or InputMode.Larvae || Mode == InputMode.Place && _there == CommandType.Dig ? !Selected().Any(Mine) : MyUnits().Length == 0)) SetMode(InputMode.Normal);
+        if (Mode != InputMode.Normal && (Mode == InputMode.CallPet ? !Sim.HasCall(main.Human, _calling) : Mode is InputMode.Cast or InputMode.Rally or InputMode.Larvae || Mode == InputMode.Place && _there == CommandType.Dig ? !Selected().Any(Mine) : MyUnits().Length == 0)) SetMode(InputMode.Normal);
         Vector2 mouse = Pointer ?? GetViewport().GetMousePosition(), pan = Vector2.Zero;
         if (Input.IsPhysicalKeyPressed(Key.Left)) pan.X--;
         if (Input.IsPhysicalKeyPressed(Key.Right)) pan.X++;
@@ -837,6 +863,14 @@ public partial class PlayerControl(Main main) : Control
             Vector3 at = main.World.GroundAt(GetLocalMousePosition());
             main.World.Spread(at, r, new Color(0.75f, 0.55f, 1, 0.22f));
             main.World.Spread(at, r, new Color(0.85f, 0.7f, 1), 1);
+        }
+        if (Mode == InputMode.CallPet && new Rect2(Vector2.Zero, Size).HasPoint(Pointer ?? GetLocalMousePosition()))
+        {
+            Vector3 at = main.World.GroundAt(Pointer ?? GetLocalMousePosition());
+            Color c = CallTrouble(ToSim(at)) == "" ? new Color(0.75f, 0.45f, 1) : new Color(1, 0.25f, 0.15f);
+            float r = main.Data.Pets.Kinds[_calling].Effect.CallRadius.Raw / 65536f * 2.2f;
+            main.World.Spread(at, r, c with { A = 0.2f });
+            main.World.Spread(at, r, c, 1);
         }
         // What is ready gets a wave on the ground too
         foreach (Hud.News n in main.Hud?.Ready ?? [])

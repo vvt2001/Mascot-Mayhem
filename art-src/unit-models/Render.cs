@@ -83,18 +83,28 @@ public static class Render
 
     private struct Hit { public Mat Mat; public float Tone, Depth; public int Group; }
 
-    /// <summary>Square picture with the standing point in the middle.</summary>
-    public static Picture Draw(Shape shape, View view, int size, float pixelsPerCell = PixelsPerCell)
+    /// <summary>Square picture with the standing point in the middle. Sparse: most of it is empty, so look roughly first where anything is.</summary>
+    public static Picture Draw(Shape shape, View view, int size, float pixelsPerCell = PixelsPerCell, bool sparse = false)
     {
         var tone = new int[size * size];
         var hits = new Hit[size * size];
         var solid = new bool[size * size];
         Vector3 toCamera = view.ToModel(view.ToCamera), light = view.ToModel(Light), upward = view.Up;
+        // One ray for every 2 x 2 pixels; whatever is within 8 pixels of a hit is drawn with care
+        bool[]? near = sparse ? new bool[size * size] : null;
+        if (near != null)
+            Parallel.For(0, size / 2, row =>
+            {
+                for (int x = 1, y = row * 2 + 1; x < size; x += 2)
+                    if (Trace(shape, view.ToModel(Vector3.UnitX * ((x - size / 2f) / pixelsPerCell) + upward * ((size / 2f - y) / pixelsPerCell)), toCamera, light, out _))
+                        for (int ny = Math.Max(0, y - 8); ny < Math.Min(size, y + 8); ny++) for (int nx = Math.Max(0, x - 8); nx < Math.Min(size, x + 8); nx++) near[ny * size + nx] = true;
+            });
         Parallel.For(0, size, y =>
         {
             var found = new Hit[Samples * Samples];
             for (int x = 0; x < size; x++)
             {
+                if (near != null && !near[y * size + x]) continue;
                 int n = 0;
                 for (int s = 0; s < Samples * Samples; s++)
                 {

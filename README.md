@@ -1,12 +1,12 @@
-# Mascot Mayhem
+# Mascot Mayhem: Pet Party
 
 ![Title screen: Promise and Advent mascots fighting behind the menu](docs/images/title.png)
 
 A real-time strategy game in which the mascots of **hololive English** go to war. Mine Penlight, draw Kirameki, raise an army of rats, clocks, puppies and gremlins, and flatten every building the other side owns.
 
-It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe.
+It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe. And then there are the **pets**: they sleep all over the map, and whoever wakes and beats one gets a gift.
 
-> **Status: Early Access 0.9.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
+> **Status: Early Access 0.10.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
 
 ## Three factions
 
@@ -18,11 +18,20 @@ It plays like the classics: the rules and numbers follow *StarCraft: Brood War*,
 | **Justice** | Law, order and big guns. It shoots from far away, repairs what breaks, and ends arguments with the Final Verdict. | Otomos on foot, Gremlins in mechs, Chattinis in the air, Rosarians as artillery |
 | **Promise** | Few, proud and full of hope. Shields heal by themselves, buildings arrive on their own, and its casters call storms, steal minds and stop time. | Brats, Kronies, IRyStocrats, Hoomans, Saplings, Sanallites |
 
-Every mascot attacks in its own way. Brats bite, Kronies throw time off their own clock face, Medics wind you up again with a clockwork key, and a Sanallite bakes buns that run at the enemy and burst.
+Every mascot attacks in its own way. Brats swing a sword, Kronies throw time off their own clock face, Medics wind you up again with a clockwork key, and a Sanallite bakes buns that run at the enemy and burst.
 
 ![A Promise base](docs/images/promise-base.png)
 
 ![Promise attacks an Advent outpost](docs/images/battle.png)
+
+## Pets
+
+Sixteen pets of the talents, and no two matches have the same ones: each draws four small pets and three giants by lot. They belong to nobody, harm nobody and only strike back at the side that attacks them. A beaten pet leaves a gift box; the first side to touch it keeps what is inside.
+
+- **Small pets** come every 3 minutes, one at the same distance from every base. Their gifts help at once or for 90 seconds: Penlight, healing, a crystal coat, night eyes, faster training and more.
+- **Giants** come from minute 7 on, one at a time, in the middle between all bases, and are announced 40 seconds before. It takes about 30 supply to beat one, and its box has to be guarded for 3 seconds. Bloop and Bubba make an army stronger for the rest of the match, Kotori lets the fallen come back, Takodachi calls tentacles, Death-sensei finishes the weak.
+
+`F1` shows which pets are in the match and what everybody has. Attack a pet with `A` + click or a right click; nobody does it by mistake. PETS under the maps switches them off for a match without surprises.
 
 ## What is in it
 
@@ -64,6 +73,7 @@ You need Windows, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [
 | `Ctrl` + number, number | Set a group, pick it. Each group has a picture above the minimap that can be clicked too |
 | `Space` | Jump to the last alarm |
 | `Shift` | Queue orders |
+| `F1` / `F2` | The list of pets / call the tentacles, once you have them |
 | `F5` / `F10` | Quick save / pause |
 | `F11` | Full screen on and off |
 

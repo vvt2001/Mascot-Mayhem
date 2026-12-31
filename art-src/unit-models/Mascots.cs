@@ -50,6 +50,7 @@ public static partial class Mascots
         new("living_page", 1, LivingPage),
         new("otomo_corrupt", 1, (s, p, _) => Otomo(s, p, Job.Corrupt), InCrowds),
         new("grem_mine", 1, GremMine),
+        new("ancient_arm", 1, AncientTentacle, 1.5f),
         new("rosarian_siege", 1, RosarianSiege),
         new("verdict", 1, Verdict),
         .. Promise,

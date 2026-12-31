@@ -110,8 +110,8 @@ def firework(m):
     m.tone(.20, 900, 2400, 'sine', .5, vibrato=.05, rate=40, fall=.8).hiss(.16, 2600, 300, .9, 1.1, .22, grain=2).tone(.2, 170, 50, 'sine', 1, .22)
     for k in range(7): m.hiss(.02, 4500, 3000, 1, .5, .32 + k * .035 + m.r.random() * .02)
 def seed(m): m.tone(.07, 700, 1500, 'sine', .8, bend=.6).hiss(.06, 2600, 1400, 2, .5, .03, band=True).tone(.06, 1100, 700, 'tri', .4, .06)
-def chomp(m):
-    for k in range(2): m.hiss(.04, 3000, 1100, 2, 1, k * .09, band=True).tone(.06, 340, 120, 'tri', .9, k * .09).tone(.03, 1500, 900, 'square', .25, k * .09 + .02, cut=3000)
+def sword(m):
+    for k in range(2): m.hiss(.09, 900, 4200, 2, .9, k * .12, attack=.03, band=True).tone(.13, 2350 + 420 * k, 2200 + 420 * k, 'tri', .45, k * .12 + .05, fall=2.6).tone(.09, 3720 + 500 * k, 3600 + 500 * k, 'sine', .2, k * .12 + .05, fall=3).hiss(.04, 2200, 700, 1, .8, k * .12 + .06)
 def orb(m): m.tone(.24, 210, 640, 'sine', .8, attack=.03, bend=1.4, fall=.8).tone(.24, 420, 1290, 'sine', .3, attack=.03, bend=1.4, fall=.8).hiss(.20, 1700, 260, 1, .8, .22, grain=2).tone(.22, 260, 60, 'sine', 1, .22).tone(.12, 2100, 2050, 'sine', .3, .22, fall=3)
 def stab(m): m.hiss(.10, 1500, 5000, 2.5, .8, attack=.03, band=True).tone(.10, 3300, 2700, 'tri', .4, .06, fall=3).hiss(.05, 1400, 500, 1, .9, .09)
 def sing(m):
@@ -275,7 +275,7 @@ def set_down(m): m.hiss(.40, 900, 140, .9, 1.1, grain=3).tone(.34, 120, 36, 'sin
 
 # How loud each group is. Fights must not drown the interface.
 LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.15: 'haul', 0.13: 'hover click bite tool heal dice comet refill seed',
-        0.17: 'rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order chomp stab chime voice_rat voice_rat_order voice_note storm'}
+        0.17: 'rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order sword stab chime voice_rat voice_rat_order voice_note storm'}
 SOUNDS = {k: v for k, v in list(globals().items()) if callable(v) and getattr(v, '__code__', None) and v.__code__.co_varnames[:1] == ('m',)}
 
 

@@ -126,7 +126,7 @@ public static class Journal
     {
         (_worst, _sum, _ticks) = (0, 0, 0);
         string Who(int p) => $"{data.Factions[s.Factions[p]].Id}{(s.Levels[p] >= 0 ? $" ({(AiLevel)s.Levels[p]})" : "")}{(s.Teams != null ? $" team {s.Teams[p] + 1}" : "")}";
-        Write($"{how}: {s.Map}, {string.Join(", ", s.Factions.Select((_, p) => Who(p)))}, seed {s.Seed}{(tick > 0 ? $", from {Archive.Clock(tick)}" : "")}{(watched ? ", watched" : "")}");
+        Write($"{how}: {s.Map}, {string.Join(", ", s.Factions.Select((_, p) => Who(p)))}, seed {s.Seed}{(s.Pets ? ", with pets" : "")}{(tick > 0 ? $", from {Archive.Clock(tick)}" : "")}{(watched ? ", watched" : "")}");
     }
 
     /// <summary>After every tick of a match. Once a minute that makes a line.</summary>

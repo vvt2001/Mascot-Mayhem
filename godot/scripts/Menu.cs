@@ -19,7 +19,7 @@ public partial class Menu(Main main) : PixelLayer
     private static MapKind _map = MapKind.Duet;
     /// <summary>How many may play, if the map has room for so many.</summary>
     private static int _players = 8;
-    private static bool _teams;
+    private static bool _teams, _pets = true;
     /// <summary>The map is chosen to look on, not to play.</summary>
     private bool _watching;
 
@@ -155,6 +155,7 @@ public partial class Menu(Main main) : PixelLayer
         row.AddChild(MapCard(MapKind.Encore, "ENCORE", "Grand Live where\nPenlight never\nruns out"));
         VBoxContainer choices = Ui.Column(3);
         box.AddChild(choices);
+        choices.AddChild(Ui.Choice("PETS", ["ON", "OFF"], _pets ? 0 : 1, i => _pets = i == 0));
         choices.AddChild(Ui.Text("On maps for more than two", 1, Ui.Dim));
         choices.AddChild(Ui.Choice("PLAYERS", ["2", "4", "6", "FULL"], _players / 2 - 1, i => _players = i * 2 + 2));
         choices.AddChild(Ui.Choice("RULES", ["FREE FOR ALL", "TWO TEAMS"], _teams ? 1 : 0, i => _teams = i == 1));
@@ -186,7 +187,7 @@ public partial class Menu(Main main) : PixelLayer
         return card;
     }
 
-    private Setup Choice(int mine, int theirs) => new(mine, theirs, _watching, _map, _players, _teams);
+    private Setup Choice(int mine, int theirs) => new(mine, theirs, _watching, _map, _players, _teams, Pets: _pets);
 
     private Control Factions()
     {
@@ -281,6 +282,7 @@ public partial class Menu(Main main) : PixelLayer
             (Ui.Keys("A then @left"), "Attack: go there and fight on the way.\nWith a right click they only walk."),
             (Art("ui/badge_sight", 11), "It is dark where none of yours is.\nSend somebody to look what they are up to."),
             (Small(f.Hq), "Destroy every enemy building to win.\nGo on building at home while you fight.")));
+        page.AddChild(Ui.Text("Sleeping pets carry gifts. Beat one, then touch the box it leaves.", 1, new Color("ffe9a8")));
         page.AddChild(Ui.Text("Rest the mouse on a button in a match to see what it does, what it costs and its key.\nNever played a game like this? The TUTORIAL shows all of it, one step at a time.", 1, Ui.Dim));
         return page;
 
@@ -308,7 +310,7 @@ public partial class Menu(Main main) : PixelLayer
         row.AddChild(Keys(("@left", "Choose somebody"), ("@left @box", "Drag a box: choose all in it"), ("@left @twice", "All of this kind in sight"), ("Shift + @left", "Add one, or take one out"), ("@right", "Go, attack, harvest"),
             ("A then @left", "Go and attack on the way"), ("@wheel @around", "Hold and drag: move the view"), ("@wheel @turn", "Closer, farther"), ("@edge", "At the edge: move the view")));
         row.AddChild(Keys(("@arrows", "Move the view"), ("Backspace", "To your base"), ("Space", "To the last alarm"), ("Ctrl + 1", "Make group 1, up to 0"), ("Shift + 1", "Add to group 1"), ("1", "Choose group 1"), ("1 then 1", "Go to group 1")));
-        row.AddChild(Keys(("B", "Buildings"), ("V", "More buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Orders in a row"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
+        row.AddChild(Keys(("B", "Buildings"), ("V", "More buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Orders in a row"), ("F1", "Pets of this match"), ("F2", "Call the Ancient One"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
         return row;
     }
 

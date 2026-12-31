@@ -19,6 +19,7 @@ Pose[] frames =
 string folder = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "godot/art";
 string? sheet = args.FirstOrDefault(a => a.StartsWith("--sheet="))?["--sheet=".Length..];
 string[] only = [.. args.Where(a => !a.StartsWith("--")).Skip(1)];
+if (args.Contains("--pets")) { PetSheets.Draw(Path.Combine(folder, "pets"), only, args.Contains("--draft")); return; }
 BuildingSheets.Draw(Path.Combine(folder, "buildings"), only, sheet, WriteInfo);
 HudArt.Draw(folder, only);
 IconArt.Draw(Path.Combine(folder, ".."), only);   // godot/icon.png and icon.ico

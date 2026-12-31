@@ -78,7 +78,7 @@ public sealed partial class Sim
             b.TrainStarted = true;
             b.TrainProgress = 0;
         }
-        if (++b.TrainProgress < d.BuildTicks) return;
+        if ((b.TrainProgress += Pace(p.Boon.Train)) < d.BuildTicks) return;
         b.TrainQueue.RemoveAt(0);
         b.TrainStarted = false;
         for (int k = 0; k < d.Count; k++) Produce(b, d, k);
@@ -86,12 +86,13 @@ public sealed partial class Sim
 
     private void Grow(Entity b)
     {
+        int step = Pace(Players[b.Owner].Boon.Train);
         if (b.Larvae >= MaxLarvae) b.LarvaTimer = 0;
-        else if (++b.LarvaTimer >= LarvaTicks) { b.LarvaTimer = 0; b.Larvae++; }
+        else if ((b.LarvaTimer += step) >= LarvaTicks) { b.LarvaTimer = 0; b.Larvae++; }
         for (int k = 0; k < b.TrainQueue.Count;)
         {
             EntityDef d = Data.Entities[b.TrainQueue[k]];
-            if (++b.Eggs[k] < d.BuildTicks) { k++; continue; }
+            if ((b.Eggs[k] += step) < d.BuildTicks) { k++; continue; }
             b.TrainQueue.RemoveAt(k);
             b.Eggs.RemoveAt(k);
             for (int n = 0; n < d.Count; n++) Produce(b, d, n);
@@ -134,6 +135,7 @@ public sealed partial class Sim
         e.Inside = false;
         if (e.Disabled) { e.Inside = e.Container != 0; return; }
         if (Morph(e)) return;
+        if (e.Def.IsPet) { Guard(e); return; }
         if (e.Def.IsShot) { Roll(e); return; }
         if (e.Def.IsLaunched && !e.Phantom) { Fly(e); return; }
         if (e.Def.Launches >= 0 && !e.Phantom) Equip(e);
@@ -181,7 +183,7 @@ public sealed partial class Sim
                 break;
             case OrderType.Attack:
                 Entity? t = Get(e.Order.Target);
-                if (t == null || !IsVisible(e.Owner, t) || !CanHit(e, t) || !Hostile(e.Owner, t.Owner) || rooted && !Reaches(e, t) || e.Def.Launches >= 0 && Stock(e) == 0) NextOrder(e);
+                if (t == null || !IsVisible(e.Owner, t) || !CanHit(e, t) || !Attackable(e.Owner, t) || rooted && !Reaches(e, t) || e.Def.Launches >= 0 && Stock(e) == 0) NextOrder(e);
                 else Engage(e, t, true);
                 break;
             case OrderType.Gather: Gather(e); break;
@@ -318,7 +320,7 @@ public sealed partial class Sim
         if (!e.Def.Armed || e.Def.AttacksBurrowed && !e.Burrowed || Webbed(e) || e.Def.Launches >= 0 && Stock(e) == 0) return null;
         Fix range = maxRange ?? Fix.Max(e.Def.Weapon is { } g ? RangeOf(e, g) : Fix.Zero, e.Def.AirWeapon is { } a ? RangeOf(e, a) : Fix.Zero);
         Entity? current = Get(e.Target);
-        if (current != null && (!IsVisible(e.Owner, current) || !CanHit(e, current) || !Hostile(e.Owner, current.Owner))) current = null;
+        if (current != null && (!IsVisible(e.Owner, current) || !CanHit(e, current) || !Fights(e.Owner, current))) current = null;
         bool lost = current == null && e.Target != 0;
         // Fighters stay on a target they can hit; a building is dropped when something better shows up.
         if (current is { IsUnit: true } && Reaches(e, current)) return current;
@@ -336,7 +338,7 @@ public sealed partial class Sim
         for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
             for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
-                    if (Hostile(e.Owner, Entities[i].Owner)) Consider(Entities[i]);
+                    if (Fights(e.Owner, Entities[i])) Consider(Entities[i]);
         if (bestPriority < 1)
             for (int i = 0; i < SlotCount; i++)
                 if (Entities[i].Alive && Entities[i].IsBuilding && Hostile(e.Owner, Entities[i].Owner)) Consider(Entities[i]);
@@ -376,7 +378,7 @@ public sealed partial class Sim
     /// <summary>Whoever stands idle around a victim, with it in sight, goes after the attacker.</summary>
     private void CallForHelp(Entity victim, Entity attacker)
     {
-        if (!Hostile(victim.Owner, attacker.Owner)) return;
+        if (!Hostile(victim.Owner, attacker.Owner) && (!attacker.Def.IsPet || victim.Owner < 0)) return;
         int c = CellOf(victim.Pos), bx = c % N / Bucket, by = c / N / Bucket, r = (HelpReach + 3) / Bucket + 1;   // and the size of the two
         for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
             for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
@@ -458,7 +460,7 @@ public sealed partial class Sim
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                 {
                     Entity o = Entities[i];
-                    if (!o.Alive || o == t || o == e || Allied(e.Owner, o.Owner) && !w.FriendlyFire || o.Inside || o.Def.Flying != t.Def.Flying) continue;
+                    if (!o.Alive || o == t || o == e || Allied(e.Owner, o.Owner) && !w.FriendlyFire || Bystander(e, o) || o.Inside || o.Def.Flying != t.Def.Flying) continue;
                     Fix d = DistanceTo(t.Pos, o);
                     if (d > far) continue;
                     Strike(e, w, o, d <= w.Splash[0] ? Fix.One : d <= w.Splash[1] ? Half : Quarter);
@@ -469,7 +471,7 @@ public sealed partial class Sim
     private void Bounce(Entity e, Entity first, WeaponDef w)
     {
         Entity last = first, before = first;
-        Fix power = w.Damage + w.PerLevel * Fix.FromInt(LevelOf(e, w));
+        Fix power = PowerOf(e, w);
         for (int k = 0; k < w.Bounces; k++)
         {
             power = power / Three;
@@ -481,7 +483,7 @@ public sealed partial class Sim
                     for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                     {
                         Entity o = Entities[i];
-                        if (!o.Alive || Allied(e.Owner, o.Owner) || o == last || o == before || o.Inside || !IsVisible(e.Owner, o)) continue;
+                        if (!o.Alive || Allied(e.Owner, o.Owner) || Bystander(e, o) || o == last || o == before || o.Inside || !IsVisible(e.Owner, o)) continue;
                         Fix d = EdgeDistance(last, o);
                         if (d < best || d == best && next != null && o.Id < next.Id) { best = d; next = o; }
                     }
@@ -504,18 +506,34 @@ public sealed partial class Sim
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                 {
                     Entity o = Entities[i];
-                    if (!o.Alive || Allied(e.Owner, o.Owner) || o == t || o.Inside || o.Def.Flying) continue;
+                    if (!o.Alive || Allied(e.Owner, o.Owner) || Bystander(e, o) || o == t || o.Inside || o.Def.Flying) continue;
                     FixVec2 to = o.Pos - e.Pos;
                     Fix along = to.X * dir.X + to.Y * dir.Y, aside = to.X * dir.Y - to.Y * dir.X, wide = o.Def.Radius + Half;
                     if (along >= Fix.Zero && along <= reach && aside <= wide && -aside <= wide) Strike(e, w, o, Fix.One);
                 }
     }
 
-    private void Strike(Entity e, WeaponDef w, Entity t, Fix share) => Strike(t, w.Damage + w.PerLevel * Fix.FromInt(LevelOf(e, w)), w.Type, w.Hits, share, e.Owner);
+    private void Strike(Entity e, WeaponDef w, Entity t, Fix share)
+    {
+        Fix dealt = Strike(t, PowerAgainst(e, w, t), w.Type, w.Hits, share, e.Owner);
+        if (dealt == Fix.Zero || t.Owner == e.Owner) return;
+        if (BoonOf(e).Leech is > 0 and var leech) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + Percent(dealt, leech));
+        if (BoonOf(t).Thorns is > 0 and var thorns && !w.Suicide && !t.Phantom && !Allied(e.Owner, t.Owner)) Burn(e, Percent(dealt, thorns), t.Owner);
+    }
+
+    /// <summary>One of the gifts makes units stronger against buildings.</summary>
+    private Fix PowerAgainst(Entity e, WeaponDef w, Entity t)
+    {
+        Fix power = PowerOf(e, w);
+        return t.IsBuilding ? power + Percent(power, BoonOf(e).Raze) : power;
+    }
+
+    /// <summary>A pet that nobody of this side has touched yet: no stray shot wakes it up. Pets do not hurt each other.</summary>
+    private bool Bystander(Entity e, Entity o) => o.Def.IsPet && !Fights(e.Owner, o) || e.Def.IsPet && !Fights(o.Owner, e);
 
     /// <summary>With upgrades and effects on both sides, once the shield is gone.</summary>
     public Fix DamageOf(Entity e, WeaponDef w, Entity t) =>
-        Reduce(w.Damage + w.PerLevel * Fix.FromInt(LevelOf(e, w)), w.Type, t) * Fix.FromInt(w.Hits);
+        Reduce(PowerAgainst(e, w, t), w.Type, t) * Fix.FromInt(w.Hits);
 
     private int LevelOf(Entity e, WeaponDef w) => w.Upgrade < 0 ? 0 : Players[e.Owner].Levels[w.Upgrade];
 
@@ -550,7 +568,14 @@ public sealed partial class Sim
             {
                 Fix absorbed = Fix.Min(e.Matrix, _damage[i]);
                 e.Matrix -= absorbed;
-                e.Hp -= _damage[i] - absorbed;
+                Fix crystal = Fix.Min(e.Shell, _damage[i] - absorbed);
+                e.Shell -= crystal;
+                e.Hp -= _damage[i] - absorbed - crystal;
+                if (e.Hp > Fix.Zero && e.IsUnit && Hostile(e.Bane, e.Owner) && Players[e.Bane].Boon.Finish is > 0 and var weak && e.Hp < Percent(e.Def.MaxHp, weak))
+                {
+                    e.Hp = Fix.Zero;
+                    Events.Add(new SimEvent { Type = SimEventType.Finished, Entity = e.Id, Owner = e.Bane, Def = e.Def, From = e.Pos, To = e.Pos });
+                }
                 if (e.Hp <= Fix.Zero) Fall(e);
             }
             _damage[i] = Fix.Zero;
@@ -732,7 +757,7 @@ public sealed partial class Sim
         {
             Entity a = Entities[i];
             _push[i] = default;
-            if (!a.Alive || !a.IsUnit || a.Container != 0 || a.Burrowed || a.Def.IsMine || a.Def.IsLaunched || a.Def.SpeedPerTick == Fix.Zero || a.Order.Type == OrderType.Gather || a.Stasis > 0 || a.Forming) continue;   // miners pass through each other
+            if (!a.Alive || !a.IsUnit || a.Container != 0 || a.Burrowed || a.Def.IsMine || a.Def.IsLaunched || a.Def.SpeedPerTick == Fix.Zero || a.Order.Type == OrderType.Gather || a.Stasis > 0 || a.Forming || a.Def.IsPet) continue;   // miners pass through each other
             int c = CellOf(a.Pos), bx = c % N / Bucket, by = c / N / Bucket;
             FixVec2 push = default;
             for (int y = Math.Max(0, by - 1); y <= Math.Min(B - 1, by + 1); y++)

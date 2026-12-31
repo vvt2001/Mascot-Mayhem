@@ -9,8 +9,8 @@ namespace HoloRts;
 
 /// <summary>Plays the first steps of a match with real mouse and key events. Run with: -- --selftest, with -- --selftest --faction=2 for what only
 /// Promise can do, and with -- --selftest --tutorial for the settings, the whole tutorial and the table at the end. These three also run with --headless;
-/// -- --selftest --window looks at full screen and window sizes and needs a real window.</summary>
-public sealed class SelfTest(Main main)
+/// -- --selftest --window looks at full screen and window sizes and needs a real window. The pets have their own part, -- --selftest --pets, in PetTest.cs.</summary>
+public sealed partial class SelfTest(Main main)
 {
     private int _failed;
 
@@ -18,7 +18,7 @@ public sealed class SelfTest(Main main)
     {
         var errors = new Errors();
         OS.AddLogger(errors);
-        try { await (main.Hud == null ? Settings.OwnsWindow ? Screens() : Lesson() : main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
+        try { await (main.Hud == null ? Settings.OwnsWindow ? Screens() : Lesson() : main.Sim.WithPets ? Pets() : main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
         catch (Exception e) { _failed++; GD.PrintErr(e); }
         OS.RemoveLogger(errors);
         Check(errors.Count == 0, $"no errors in the log ({errors.Count}) {errors.First}");

@@ -8,8 +8,8 @@ using GameSim = Game.Sim.Sim;
 namespace HoloRts;
 
 /// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Teams: the first half of the players against the second.
-/// Tutorial: see Tutorial.</summary>
-public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false)
+/// Tutorial: see Tutorial. Pets: sleeping pets on the map that leave gifts, see Sim.Pets.</summary>
+public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false, bool Pets = false)
 {
     public const int Random = -1;
 }
@@ -66,7 +66,7 @@ public partial class Main : Node3D
         });
         Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
         Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") && !_args.ContainsKey("storm");
-        if (_args.ContainsKey("selftest")) Archive.Root = _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
+        if (_args.ContainsKey("selftest")) Archive.Root = _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("pets") ? "user://selftest-pets" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
         else Archive.Root = _args.GetValueOrDefault("archive", _args.ContainsKey("storm") ? "user://selftest-storm" : "user://");   // --archive=folder: with files to show in a picture
         if (!Settings.OwnsWindow || _args.ContainsKey("selftest")) Settings.Path = _args.ContainsKey("selftest") ? Archive.Root + "/settings.cfg" : "user://measuring.cfg";   // there is none, so everything is as in a new game
         Settings.Load();
@@ -78,7 +78,7 @@ public partial class Main : Node3D
         if (Archive.Enabled) Journal.Open();
         if (_args.TryGetValue("crash", out string? how)) Crash(how);
         if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window"))) { ShowMenu(); _ = new SelfTest(this).Run(); }
-        else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
+        else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false, Pets: _args.ContainsKey("pets"))); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
         else if (_args.TryGetValue("load", out string? file)) LoadGame(Archive.Read(file));   // --load=file: a save that somebody has sent
@@ -139,7 +139,7 @@ public partial class Main : Node3D
         int[] factions = [.. Enumerable.Range(0, n).Select(p => p == 0 ? s.Mine : s.Theirs == Setup.Random || teams && p < half ? Any(p) : s.Theirs)];
         int level = (int)(s.Demo ? AiLevel.Hard : Level);
         return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams ? [.. Enumerable.Range(0, n).Select(p => p / half)] : null,
-            [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)]);
+            [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)], s.Pets && !s.Tutorial);
     }
 
     /// <summary>Blue is always the player's own colour; allies get the cool ones, enemies start with red.</summary>
@@ -399,7 +399,7 @@ public partial class Main : Node3D
     private async System.Threading.Tasks.Task Stress()
     {
         ulong load = Time.GetTicksMsec();
-        StartMatch(_args.TryGetValue("map", out string? on) ? new Setup(0, Setup.Random, true, Enum.Parse<MapKind>(on, true), 8, _args.ContainsKey("teams")) : new Setup(0, 1, true));
+        StartMatch(_args.TryGetValue("map", out string? on) ? new Setup(0, Setup.Random, true, Enum.Parse<MapKind>(on, true), 8, _args.ContainsKey("teams"), Pets: _args.ContainsKey("pets")) : new Setup(0, 1, true));
         GD.Print($"Match ready after {Time.GetTicksMsec() - load} ms");
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         if (on != null)
@@ -448,7 +448,7 @@ public partial class Main : Node3D
     /// <summary>--audit=40000: two computers play for that many ticks, and somebody looks at the animation. See Audit.</summary>
     private async System.Threading.Tasks.Task Watch(int faction)
     {
-        StartMatch(new Setup(faction, int.Parse(_args.GetValueOrDefault("versus", "1")), true));
+        StartMatch(new Setup(faction, int.Parse(_args.GetValueOrDefault("versus", "1")), true, Pets: _args.ContainsKey("pets")));
         World.Audit = new Audit(Sim);
         ulong start = Time.GetTicksMsec();
         while (Running && Sim.Tick < int.Parse(_args["audit"])) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -493,6 +493,7 @@ public partial class Main : Node3D
         if (_args["parade"] == "shots") { Shots(); return; }
         if (_args["parade"] == "casts") { Casts(); return; }
         if (_args["parade"] == "moving") { Moving(); return; }
+        if (_args["parade"] == "pets") { Pets(); return; }
         if (_args["parade"] == "slopes")   // what lies on the ground, on ramps
         {
             var ramps = new List<FixVec2>();
@@ -565,6 +566,24 @@ public partial class Main : Node3D
             casts.Add(new Command { Player = 0, Type = CommandType.Cast, Def = Data.Abilities.First(o => o.Id == spell).Index, Units = [Put(who, 0, x, 68).Id, Put(who, 0, x + 2, 68).Id] });
         for (int i = 0; i < 5; i++) TickOnce();   // until they see each other
         _commands.AddRange(casts);
+    }
+
+    /// <summary>All sixteen pets, two boxes, a giant that is coming and the arms of the Ancient One. Use with --pets.</summary>
+    private void Pets()
+    {
+        for (int k = 0; k < Data.Pets.Kinds.Length; k++)
+        {
+            bool giant = Data.Pets.Kinds[k].Giant;
+            int i = giant ? k - 11 : k;
+            Sim.Settle(k, giant ? -1 : 0, GameSim.CellCenter(giant ? 47 + i * 8 : 47 + i % 8 * 5, giant ? 55 : 61 + i / 8 * 5));
+        }
+        Sim.Boxes.Add(new GiftBox { Id = 1, Kind = 0, Left = 1200, At = GameSim.CellCenter(65, 66) });
+        Sim.Boxes.Add(new GiftBox { Id = 2, Kind = 11, Left = 900, Opening = 40, Opener = 1, At = GameSim.CellCenter(70, 66) });
+        for (int i = 0; i < 5; i++) Sim.SpawnNear(Data.Entities.First(d => d.Id == "ancient_arm"), 0, GameSim.CellCenter(76 + i % 3 * 3, 64 + i / 3 * 4));
+        // With --gifts everybody has some
+        if (_args.ContainsKey("gifts")) for (int k = 0; k < Data.Pets.Kinds.Length; k++) if (Sim.SmallKinds.Contains(k) || Sim.GiantKinds.Contains(k)) Sim.Reward(k % 2, k);
+        if (_args.ContainsKey("gifts")) { Sim.Reward(0, 14); Sim.Reward(0, 11); }
+        for (int i = 0; i < int.Parse(_args.GetValueOrDefault("wait", "14")); i++) TickOnce();
     }
 
     /// <summary>Buildings on their way up, in the air, coming down and on fire, and a tunnel that is used. Use with --film, --play and Justice first.</summary>
@@ -657,7 +676,7 @@ public partial class Main : Node3D
         {
             // --map=grandlive --players=6 --teams: somewhere else than on the ladder map
             MapKind map = Enum.Parse<MapKind>(_args.GetValueOrDefault("map", "duet"), true);
-            StartMatch(new Setup(faction, map != MapKind.Duet ? Setup.Random : _args.ContainsKey("mirror") ? faction : int.Parse(_args.GetValueOrDefault("versus", faction == 0 ? "1" : "0")), !_args.ContainsKey("play"), map, int.Parse(_args.GetValueOrDefault("players", "8")), _args.ContainsKey("teams")));
+            StartMatch(new Setup(faction, map != MapKind.Duet ? Setup.Random : _args.ContainsKey("mirror") ? faction : int.Parse(_args.GetValueOrDefault("versus", faction == 0 ? "1" : "0")), !_args.ContainsKey("play"), map, int.Parse(_args.GetValueOrDefault("players", "8")), _args.ContainsKey("teams"), Pets: _args.ContainsKey("pets")));
             Running = false;
             for (int i = int.Parse(_args.GetValueOrDefault("ticks", "2000")); i > 0 && Sim.Winner == -1; i--) TickOnce();
             Alpha = 1;

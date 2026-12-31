@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://c8i6nrxaqd1go"
-path="res://.godot/imported/chomp.wav-52513d3313d9fa856fd1b85a684dbeb1.sample"
+uid="uid://bjpy2nopxek01"
+path="res://.godot/imported/sword.wav-51ec9fb4899ba4f8d04dc9417307738b.sample"
 
 [deps]
 
-source_file="res://art/sfx/chomp.wav"
-dest_files=["res://.godot/imported/chomp.wav-52513d3313d9fa856fd1b85a684dbeb1.sample"]
+source_file="res://art/sfx/sword.wav"
+dest_files=["res://.godot/imported/sword.wav-51ec9fb4899ba4f8d04dc9417307738b.sample"]
 
 [params]
 

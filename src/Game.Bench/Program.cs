@@ -16,6 +16,27 @@ else if (mode == "map") Map(args.Length > 1 ? Enum.Parse<MapKind>(args[1], true)
 else if (mode == "melee") Melee(Enum.Parse<MapKind>(args[1], true), args.Length > 2 && args[2] == "teams", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 50);
 else if (mode == "ways") Ways();
 else if (mode == "storm") Storm.Run(data, args);
+else if (mode == "pets")
+{
+    // pets [damage of a small one] [damage of a giant] [its splash], all in thousandths, to try other numbers
+    foreach (PetDef p in data.Pets.Kinds)
+    {
+        WeaponDef w = data.Entities[p.Unit].Weapon!;
+        if (args.Length > (p.Giant ? 2 : 1)) w.Damage = Fix.FromMilli(long.Parse(args[p.Giant ? 2 : 1]));
+        if (p.Giant && args.Length > 3) Array.Fill(w.Splash, Fix.FromMilli(long.Parse(args[3])));
+    }
+    PetFights();
+}
+else if (mode == "giants")
+{
+    // giants [matches] [faction] [plain]: plain = the gifts of the giants do nothing, to see how often the stronger side is simply the first there
+    if (args.Contains("plain")) foreach (PetDef p in data.Pets.Kinds) if (p.Giant) p.Effect = new GiftDef { Lasts = 24 };
+    // scale=50: all their gifts at half strength
+    if (args.FirstOrDefault(x => x.StartsWith("scale=")) is { } part && int.Parse(part[6..]) is var k)
+        foreach (GiftDef g in data.Pets.Kinds.Where(p => p.Giant).Select(p => p.Effect))
+            (g.Damage, g.Speed, g.Finish, g.CallCount, g.Lasts) = (g.Damage * k / 100, g.Speed * k / 100, g.Finish * k / 100, g.CallCount * k / 100, g.Revive ? g.Lasts * k / 100 : g.Lasts);
+    Giants(args.Length > 1 ? int.Parse(args[1]) : 60, args.Length > 2 ? int.Parse(args[2]) : -1);
+}
 else if (mode == "save") Save();
 else if (mode == "levels") Levels(args.Length > 1 ? int.Parse(args[1]) : 8);
 else if (mode == "watch") Watch(args.Length > 1 ? ulong.Parse(args[1]) : 1, Side(2, 0), Side(3, 1));
@@ -106,6 +127,78 @@ void Ai(int matches, int a, int b)
     double[] minutes = [.. results.Select(r => r.Ticks / 60.0 / S.TicksPerSecond).Order()];
     Console.WriteLine($"{matches} matches: {data.Factions[a].Name} {first}, {data.Factions[b].Name} {matches - first - unfinished}, unfinished/draw {unfinished}. Bottom-left wins {results.Count(r => r.Winner == 0)}. Length min/median/max: {minutes[0]:F1}/{minutes[matches / 2]:F1}/{minutes[^1]:F1} min");
     Console.WriteLine($"  buildings taken off {moved.Sum(m => m.Lifted)}, landed {moved.Sum(m => m.Landed)}; second tunnel ends {moved.Sum(m => m.Dug)}, units through them {moved.Sum(m => m.Tunneled)}");
+}
+
+// What it costs to beat a pet: armies of one kind of unit against a small one and a giant.
+void PetFights()
+{
+    Console.WriteLine("Seconds until the pet is beaten, and how much of the army is lost, in supply");
+    string[] kinds = ["ruffian", "pebble", "jailbird", "novelknight", "otomo_marine", "otomo_hellbat", "grem", "rosarian", "grem_mech", "brat", "kronie", "hooman"];
+    foreach ((string pet, int supply) in new[] { ("squeaks", 4), ("squeaks", 6), ("squeaks", 10), ("bloop", 20), ("bloop", 30), ("bloop", 45) })
+    {
+        var line = new List<string>();
+        foreach (string k in kinds)
+        {
+            var s = new S(data, MapData.CreateFlat(), [0, 1], 1, startingBases: false);
+            EntityDef d = Def(k);
+            int kind = Array.FindIndex(data.Pets.Kinds, p => p.Id == pet), n = Math.Max(1, supply * 2 / d.SupplyHalves);
+            Entity target = s.Settle(kind, 0, S.CellCenter(64, 64));
+            int[] army = [.. Enumerable.Range(0, n).Select(i => s.SpawnNear(d, 1, S.CellCenter((pet == "bloop" ? 57 : 59) - i / 10, 60 + i % 10)).Id)];
+            for (int t = 0; t < 5; t++) s.Step([]);
+            int start = s.Tick, blow = 0;
+            s.Step([new Command { Player = 1, Type = CommandType.Attack, Units = army, Target = target.Id }]);
+            for (; target.Alive && s.Tick < start + 2400; s.Step([])) if (blow == 0 && target.Hp < target.Def.MaxHp) blow = s.Tick;
+            double lost = army.Count(i => s.Get(i) == null) * d.SupplyHalves / 2.0;
+            line.Add(target.Alive ? $"{k} -- (lost {lost})" : $"{k} {(s.Tick - blow) / 24.0:F0}s/{lost}");
+        }
+        Console.WriteLine($"{pet,-8} {supply,2} supply: {string.Join("  ", line)}");
+    }
+}
+
+// Is it too good to have the first giant? The same faction on both sides, and how often its owner wins. Also what the gifts are worth one by one.
+void Giants(int matches, int faction)
+{
+    // Two runs with the same seed are the same match up to the first giant, so "plain" and normal can be compared match by match.
+    ulong seed = args.FirstOrDefault(x => x.StartsWith("seed=")) is { } from ? ulong.Parse(from[5..]) : 1;
+    var kinds = new int[matches];
+    var rows = new (int First, int Winner, int Ticks, int Small0, int Small1, int Big0, int Big1, int Beaten, int Lost, int Calls, int Revived, int Finished)[matches];
+    Parallel.For(0, matches, i =>
+    {
+        int f = faction < 0 ? i % data.Factions.Length : faction;
+        var s = new S(data, MapData.Of(MapKind.Duet), [f, f], (ulong)i + seed, pets: true);
+        SimpleAi[] ai = [new(0), new(1)];
+        var c = new List<Command>();
+        rows[i].First = -1;
+        while (s.Winner == -1 && s.Tick < 45 * 60 * S.TicksPerSecond)
+        {
+            c.Clear();
+            foreach (SimpleAi x in ai) x.Think(s, c);
+            s.Step(c);
+            foreach (SimEvent e in s.Events)
+                switch (e.Type)
+                {
+                    case SimEventType.PetBeaten: rows[i].Beaten++; break;
+                    case SimEventType.GiftLost: rows[i].Lost++; break;
+                    case SimEventType.Called: rows[i].Calls++; break;
+                    case SimEventType.Revived: rows[i].Revived++; break;
+                    case SimEventType.Finished: rows[i].Finished++; break;
+                    case SimEventType.GiftTaken:
+                        if (!data.Pets.Kinds[e.What].Giant) { if (e.Owner == 0) rows[i].Small0++; else rows[i].Small1++; break; }
+                        if (e.Owner == 0) rows[i].Big0++; else rows[i].Big1++;
+                        if (rows[i].First < 0) (rows[i].First, kinds[i]) = (e.Owner, e.What);
+                        break;
+                }
+        }
+        (rows[i].Winner, rows[i].Ticks) = (s.Winner, s.Tick);
+    });
+    var some = rows.Where(r => r.First >= 0 && r.Winner >= 0).ToArray();
+    Console.WriteLine($"{matches} mirror matches: a giant was won in {rows.Count(r => r.First >= 0)}; its first owner wins {some.Count(r => r.First == r.Winner)} of {some.Length} ({100.0 * some.Count(r => r.First == r.Winner) / Math.Max(1, some.Length):F0}%), unfinished {rows.Count(r => r.Winner < 0)}, bottom-left wins {rows.Count(r => r.Winner == 0)}");
+    Console.WriteLine($"  for each match: {rows.Average(r => r.Beaten):F1} pets beaten, {rows.Average(r => r.Small0 + r.Small1):F1} small and {rows.Average(r => r.Big0 + r.Big1):F1} giant gifts, {rows.Average(r => r.Lost):F1} boxes left lying; {rows.Average(r => r.Ticks) / 1440:F1} min; calls {rows.Sum(r => r.Calls)}, revived {rows.Sum(r => r.Revived)}, finished {rows.Sum(r => r.Finished)}");
+    foreach (PetDef p in data.Pets.Kinds)
+    {
+        var with = rows.Where((r, i) => p.Giant && kinds[i] == p.Index && r.First >= 0 && r.Winner >= 0).ToArray();
+        if (with.Length > 0) Console.WriteLine($"  first giant {p.Name,-14} its owner wins {with.Count(r => r.First == r.Winner),3} of {with.Length,3}");
+    }
 }
 
 // Every level against the next one, both with the same faction, half the time from the other corner.

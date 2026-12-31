@@ -12,23 +12,33 @@ public sealed partial class Sim
     // ---- Shields ----
 
     /// <summary>One attack on a target. Shields take every hit first, and whole: size and armor only count for what gets through.
-    /// share: how much of the attack arrives at this distance. by: the player behind it.</summary>
-    private void Strike(Entity t, Fix power, DamageType type, int hits, Fix share, int by)
+    /// share: how much of the attack arrives at this distance. by: the player behind it. Returns what the target loses.</summary>
+    private Fix Strike(Entity t, Fix power, DamageType type, int hits, Fix share, int by)
     {
-        if (t.Stasis > 0 || t.Def.IsShot) return;
+        if (t.Stasis > 0 || t.Def.IsShot) return Fix.Zero;
         t.Bane = by;
+        if (t.Def.IsPet)
+        {
+            // Nobody blows it away in one go.
+            Provoke(t, by);
+            Fix blows = Fix.Min(Rules.MostBlow, Reduce(power, type, Fix.Zero, t.Def.Size) * Fix.FromInt(hits) * share);
+            _damage[t.Slot] += blows;
+            return blows;
+        }
         if (t.Phantom) power += power;
         Stats s = StatsOf(t);
-        Fix armor = s.Armor - Fix.FromInt(t.Acid);
+        Fix armor = s.Armor - Fix.FromInt(t.Acid), before = _damage[t.Slot], held = Fix.Zero;
         for (; hits > 0 && t.Shield >= Fix.One && t.Matrix == Fix.Zero; hits--)
         {
             Fix blow = power * share, proof = Fix.FromInt(s.ShieldLevel);
             blow = blow > proof ? blow - proof : MinDamage;
             Fix taken = Fix.Min(blow, t.Shield);
             t.Shield -= taken;
+            held += taken;
             if (blow - taken > armor) _damage[t.Slot] += ForSize(blow - taken - armor, type, t.Def.Size);
         }
         if (hits > 0) _damage[t.Slot] += Reduce(power, type, armor, t.Def.Size) * Fix.FromInt(hits) * share;
+        return held + _damage[t.Slot] - before;
     }
 
     /// <summary>Damage that no armor helps against.</summary>
@@ -36,6 +46,7 @@ public sealed partial class Sim
     {
         if (t.Stasis > 0 || t.Def.IsShot) return;
         t.Bane = by;
+        if (t.Def.IsPet) Provoke(t, by);
         if (t.Phantom) damage += damage;
         if (t.Shield >= Fix.One && t.Matrix == Fix.Zero)
         {
@@ -251,7 +262,7 @@ public sealed partial class Sim
     private void Roll(Entity e)
     {
         Entity? t = Get(e.Order.Target);
-        if (t != null && !t.Inside && CanHit(e, t) && Hostile(e.Owner, t.Owner))
+        if (t != null && !t.Inside && CanHit(e, t) && Attackable(e.Owner, t))
         {
             if (EdgeDistance(e, t) <= Reach) { Hit(e, t); return; }
             e.Order.Goal = t.Pos;
@@ -275,7 +286,7 @@ public sealed partial class Sim
             // All of them go for what their carrier goes for. When it has nothing in mind they finish what they have begun.
             if (m.Target != e.Target && Get(m.Target) is { } aim && CanHit(e, aim)) e.Target = m.Target;
             Entity? t = Get(e.Target);
-            if (t == null || t.Inside || !CanHit(e, t) || !IsVisible(e.Owner, t) || !Hostile(e.Owner, t.Owner)) t = Acquire(e, null);
+            if (t == null || t.Inside || !CanHit(e, t) || !IsVisible(e.Owner, t) || !Attackable(e.Owner, t)) t = Acquire(e, null);
             if (t == null || m.Disabled || e.Shield < e.Def.MaxShield * Quarter || EdgeDistance(m, t) > RangeOf(m, m.Def.WeaponAgainst(t.Def)!) + Fix.FromInt(2)) e.Pass = Home;
             else Circle(e, t);
         }
@@ -344,7 +355,7 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.IsUnit || e.Inside || e.Container != 0) continue;
+            if (!e.Alive || !e.IsUnit || e.Inside || e.Container != 0 || e.Def.IsPet) continue;
             int by = InZone(ZoneType.Storm, e);
             if (by < 0) continue;
             a ??= AbilityOf(AbilityKind.Storm);
@@ -354,7 +365,8 @@ public sealed partial class Sim
     }
 
     /// <summary>Gone by itself: no enemy gets the credit.</summary>
-    private void Vanish(Entity e) { _damage[e.Slot] += e.Hp + e.Matrix; e.Bane = -1; }
+    private void Vanish(Entity e) { _damage[e.Slot] += e.Hp + e.Matrix + e.Shell; e.Bane = Nobody; }
+    private const int Nobody = -1;
 
     /// <summary>Whose zone of this type covers it, or -1.</summary>
     private int InZone(ZoneType type, Entity e)
@@ -364,7 +376,7 @@ public sealed partial class Sim
     }
 
     /// <summary>Inside a web, where nobody on the ground can attack.</summary>
-    public bool Webbed(Entity e) => Zones.Count > 0 && !e.Def.Flying && InZone(ZoneType.Web, e) >= 0;
+    public bool Webbed(Entity e) => Zones.Count > 0 && !e.Def.Flying && !e.Def.IsPet && InZone(ZoneType.Web, e) >= 0;
 
     /// <summary>Brings the owner's units from the area to the one who called them. They keep their places.</summary>
     private void Bring(Zone z)

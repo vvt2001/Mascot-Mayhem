@@ -839,7 +839,7 @@ public partial class SimTests
     public void Every_unit_can_be_trained_and_fits_the_command_card()
     {
         var reachable = Data.Entities.SelectMany(e => e.Trains.Concat(e.UpgradesTo).Concat(e.Addons)).Concat(Data.Factions.SelectMany(f => f.Basic.Concat(f.Advanced))).ToHashSet();
-        Assert.All(Data.Entities.Where(e => e.Kind != EntityKind.Resource && !e.Summoned && e.FormOf < 0 && e.Id != "otomo_corrupt" && e.Id != "living_page"), e => Assert.Contains(e.Index, reachable));
+        Assert.All(Data.Entities.Where(e => e.Kind != EntityKind.Resource && !e.Summoned && !e.IsPet && e.FormOf < 0 && e.Id != "otomo_corrupt" && e.Id != "living_page"), e => Assert.Contains(e.Index, reachable));
         Assert.All(Data.Entities, e => Assert.True(e.Trains.Length + e.UpgradesTo.Length + e.Addons.Length + e.Researches.Length <= 17, e.Id));
     }
 

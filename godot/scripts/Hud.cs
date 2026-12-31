@@ -86,6 +86,7 @@ public partial class Hud(Main main) : Control
         _message.AddThemeColorOverride("font_outline_color", Ui.Ink);
         _message.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
         _message.GrowHorizontal = GrowDirection.Both;
+        _message.GrowVertical = GrowDirection.Begin;   // two lines reach up, not into the console
         _message.OffsetTop = -146; _message.OffsetBottom = -134;
 
         AddChild(_overlay = new PixelLayer { Layer = 5, Visible = false });
@@ -132,8 +133,8 @@ public partial class Hud(Main main) : Control
         _messageTime = seconds;
     }
 
-    /// <summary>Tells the player why something cannot be done.</summary>
-    public void Refuse(string text) { Say(text); Sound.Play("error", 0.8f, 150); }
+    /// <summary>Tells the player why something cannot be done. It answers a click, so it does not wait for other words to go.</summary>
+    public void Refuse(string text) { _messageTime = 0; Say(text); Sound.Play("error", 0.8f, 150); }
 
     public bool OverlayShown => _overlay.Visible;
     public byte[] MapPicture() => _console.MapPicture();
@@ -394,7 +395,8 @@ public partial class Hud(Main main) : Control
             if (e.Type == SimEventType.Eliminated) Eliminated(e);
             if (main.Demo) continue;
             bool mine = e.Owner == main.Human;
-            if (e.Type == SimEventType.Spawn && mine && (!e.Def.Summoned || main.Data.Factions[e.Def.Faction].WarpsIn) && !e.Def.IsMine && !e.Def.IsMissile)
+            if (e.Type >= SimEventType.PetNear) PetNews(e);
+            else if (e.Type == SimEventType.Spawn && mine && (!e.Def.Summoned || e.Def.Faction >= 0 && main.Data.Factions[e.Def.Faction].WarpsIn) && !e.Def.IsMine && !e.Def.IsMissile)
             {
                 float weight = Weight(e.Def);
                 Report(e.To, new Color("7dff9a"), weight);
@@ -419,6 +421,51 @@ public partial class Hud(Main main) : Control
         int ready = Missiles();
         if (ready != _missiles) { if (ready > _missiles && !main.Demo) Announce("learned", "Final Verdict ready", 2.5f); _missiles = ready; }
     }
+
+    /// <summary>Giants and the gifts of the other side matter to everybody, small pets only to those next to them.</summary>
+    private void PetNews(SimEvent e)
+    {
+        if (e.Type == SimEventType.Finished) return;
+        if (e.Type == SimEventType.Revived) { if (e.Owner == main.Human) Report(e.To, new Color("ffb35a"), 0.35f); return; }
+        PetDef p = main.Data.Pets.Kinds[e.What];
+        bool ours = e.Owner >= 0 && main.Sim.Allied(main.Human, e.Owner);
+        string who = e.Owner >= 0 ? main.Sim.Players.Length > 2 ? Ui.SideNames[main.SideOf(e.Owner)] : "The enemy" : "";
+        var gold = new Color("ffcf52");
+        switch (e.Type)
+        {
+            case SimEventType.PetNear:
+                Report(e.To, gold, 1);
+                Announce("chime", $"{p.Name}, a giant, will be here in {main.Data.Pets.Notice / GameSim.TicksPerSecond} s", 5);
+                break;
+            case SimEventType.PetCame when p.Giant:
+                Report(e.To, gold, 1);
+                Announce("chime", $"{p.Name} is here. Beat it to get {p.Gift}", 5);
+                break;
+            case SimEventType.PetCame when main.Sim.Camps.Exists(c => c.Pet == e.Entity && c.Side == main.Sim.Players[main.Human].Start):
+                Report(e.To, gold, 0.5f);
+                Say($"{p.Name} sleeps near your base", 2.5f);
+                Sound.Play("chime", 0.5f);
+                break;
+            case SimEventType.PetBeaten when p.Giant:
+                Report(e.To, gold, 1);
+                Announce("chime", ours ? $"{p.Name} is beaten. Stand at its box to open it" : $"{who} has beaten {p.Name}. Its box is still closed", 5);
+                break;
+            case SimEventType.PetBeaten when ours: Say($"{p.Name} is beaten. Fetch its box", 2.5f); break;
+            case SimEventType.GiftTaken when ours: Announce("learned", $"You have {p.Gift}{(p.Effect.Call >= 0 ? ", F2 to use it" : "")}\n{p.Tip}", 6); break;
+            case SimEventType.GiftTaken when p.Giant || main.Sim.Players.Length == 2: Announce(p.Giant ? "alarm" : "ping", $"{who} got {p.Gift}\n{p.Tip}", p.Giant ? 6 : 4); break;
+            case SimEventType.GiftLost when p.Giant: Say($"Nobody wanted the box of {p.Name}", 3); break;
+            case SimEventType.GiftOver when e.Owner == main.Human: Say($"{p.Gift} is over", 2.5f); break;
+            case SimEventType.Called when !ours: Announce("siren", $"{who} calls the Ancient One!", 5); break;
+        }
+    }
+
+    public void TogglePets() => _console.TogglePets();
+    /// <summary>The words in the middle of the screen, or "".</summary>
+    public string Message => _message.Text;
+    public bool PetListShown => _console.PetListShown;
+    public Vector2 PetTabAt => _console.PetTabAt;
+    /// <summary>What the board says below its pictures, for the self-test.</summary>
+    public IReadOnlyList<string> PetWords => _console.PetWords;
 
     private int Missiles() => main.Sim.Entities.Count(e => e.Alive && e.Loaded && e.Owner == main.Human);
 
@@ -513,7 +560,7 @@ public partial class Minimap(Main main) : Control
         for (int s = 0; s < main.Sim.SlotCount; s++)
         {
             Entity e = main.Sim.Entities[s];
-            if (!e.Alive || !(e.Roams ? main.World.Visible_(e) : main.World.Knows(e))) continue;
+            if (!e.Alive || e.Def.IsPet || !(e.Roams ? main.World.Visible_(e) : main.World.Knows(e))) continue;
             Color c = e.Def.IsGeyser ? new Color(1, 0.45f, 0.85f) : e.IsResource ? new Color(0.3f, 0.95f, 0.9f) : Ui.Sides[main.SideOf(e.Owner)];
             int cell = main.Sim.CellOf(e.Pos), x0 = (e.IsUnit ? cell % N : e.Aloft ? cell % N - e.Def.Width / 2 : e.CellX) * Pixels / N, y0 = (e.IsUnit ? cell / N : e.Aloft ? cell / N - e.Def.Height / 2 : e.CellY) * Pixels / N;
             int w = e.IsUnit ? 1 : Math.Max(1, e.Def.Width * Pixels / N), h = e.IsUnit ? 1 : Math.Max(1, e.Def.Height * Pixels / N);
@@ -567,6 +614,7 @@ public partial class Minimap(Main main) : Control
         Vector3 a = main.World.GroundAt(Vector2.Zero), b = main.World.GroundAt(view);
         float k = Side / N;
         Rect2 r = new Rect2(a.X * k, a.Z * k, (b.X - a.X) * k, (b.Z - a.Z) * k).Intersection(new Rect2(0, 0, Side, Side));
+        Pets(k);
         DrawRect(r, Colors.White, false, 1);
         if (main.Hud == null) return;
         foreach (Hud.News news in main.Hud.Ready) Ping(news, k);
@@ -613,6 +661,46 @@ public partial class Minimap(Main main) : Control
         }
         float beat = Mathf.Max(0, Mathf.Sin((t - 0.45f) * 11));
         DrawTexture(_alert, at - (_alert.GetSize() / 2).Floor() - new Vector2(0, beat > 0.5f ? 1 : 0), a.Color.Lerp(Colors.White, beat * 0.45f) with { A = fade });
+    }
+
+    private static readonly string[] Paw = [".#.#.", "#.#.#", ".###.", ".###."], BigPaw = ["..##.##..", "..##.##..", "##.....##", "##.###.##", "..#####..", "..#####..", "...###..."];
+    private static readonly Color PawGold = new("ffd24a");
+
+    /// <summary>A paw for every pet, a big one for a giant, a little parcel for every box, and rings where a giant is about to come. Everybody knows all of this.</summary>
+    private void Pets(float k)
+    {
+        float time = (main.Sim.Tick + main.Alpha) / GameSim.TicksPerSecond;
+        Vector2 Spot(FixVec2 p) => new(Mathf.Round(p.X.Raw / 65536f * k), Mathf.Round(p.Y.Raw / 65536f * k));
+        foreach (Camp c in main.Sim.Camps)
+        {
+            bool angry = main.Sim.Get(c.Pet) is { Anger: > 0 } pet && main.World.Visible_(pet);
+            Print(c.Side < 0 ? BigPaw : Paw, Spot(c.At), angry && time * 4 % 1 < 0.5f ? new Color("ff5a3c") : PawGold);
+        }
+        foreach (GiftBox b in main.Sim.Boxes)
+        {
+            Vector2 at = Spot(b.At);
+            float half = main.Data.Pets.Kinds[b.Kind].Giant ? 4 : 2;
+            bool lit = time * 3 % 1 < 0.6f;
+            DrawRect(new Rect2(at - Vector2.One * (half + 1), Vector2.One * (half * 2 + 3)), Ui.Ink);
+            DrawRect(new Rect2(at - Vector2.One * half, Vector2.One * (half * 2 + 1)), lit ? new Color("ff8ad0") : new Color("b3508a"));
+            DrawRect(new Rect2(at - new Vector2(0, half), new Vector2(1, half * 2 + 1)), PawGold);
+            DrawRect(new Rect2(at - new Vector2(half, 0), new Vector2(half * 2 + 1, 1)), PawGold);
+        }
+        if (main.Sim.Coming < 0) return;
+        Vector2 place = Spot(main.Sim.ComingAt);
+        float turn = time * 0.8f % 1;
+        Ring(place, 9, PawGold);
+        Ring(place, 9 + (1 - turn) * 7, PawGold with { A = 0.25f + turn * 0.6f });
+        if (time * 2 % 1 < 0.65f) Print(BigPaw, place, PawGold);
+    }
+
+    private void Print(string[] rows, Vector2 middle, Color c)
+    {
+        Vector2 corner = middle - new Vector2(rows[0].Length / 2, rows.Length / 2);
+        foreach (bool shade in new[] { true, false })
+            for (int y = 0; y < rows.Length; y++)
+                for (int x = 0; x < rows[y].Length; x++)
+                    if (rows[y][x] == '#') DrawRect(shade ? new Rect2(corner + new Vector2(x - 1, y - 1), new Vector2(3, 3)) : new Rect2(corner + new Vector2(x, y), Vector2.One), shade ? Ui.Ink : c);
     }
 
     /// <summary>A circle made of whole pixels.</summary>

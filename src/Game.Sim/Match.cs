@@ -4,8 +4,8 @@ using System.Linq;
 
 namespace Game.Sim;
 
-/// <summary>Everything that decides how a match begins. Levels: the strength of each computer player, -1 for a person. Teams: see Sim.</summary>
-public sealed record MatchStart(MapKind Map, ulong Seed, int[] Factions, int[]? Teams, int[] Levels);
+/// <summary>Everything that decides how a match begins. Levels: the strength of each computer player, -1 for a person. Teams and Pets: see Sim.</summary>
+public sealed record MatchStart(MapKind Map, ulong Seed, int[] Factions, int[]? Teams, int[] Levels, bool Pets = false);
 
 /// <summary>What people have ordered since the beginning. Together with the start it is the whole match, because everything else follows from the rules.</summary>
 public sealed class CommandLog
@@ -80,7 +80,7 @@ public sealed class Match
     public Match(GameData data, MatchStart start, CommandLog? play = null)
     {
         Start = start;
-        Sim = new Sim(data, MapData.Of(start.Map), start.Factions, start.Seed, teams: start.Teams);
+        Sim = new Sim(data, MapData.Of(start.Map), start.Factions, start.Seed, teams: start.Teams, pets: start.Pets);
         Computers = [.. start.Levels.Select((level, p) => level < 0 ? null : new SimpleAi(p, (AiLevel)level))];
         for (int p = 0; p < start.Levels.Length; p++) if (start.Levels[p] >= 0) Sim.Players[p].Handicap = SimpleAi.Handicap((AiLevel)start.Levels[p]);
         Playing = play != null;

@@ -57,16 +57,18 @@ public partial class Console(Main main) : Control
     private Rect2 MenuTab => new(Size.X - RightWidth + 26, Right.Position.Y - 13, 74, 15);
     private Rect2 SlotRect(int i) => new(Right.Position + new Vector2(Edge + i % 3 * (Slot + Gap), Crest + i / 3 * (Slot + Gap)), new Vector2(Slot, Slot));
 
+    private const int GroupSide = 32;
+    private float GroupTop => Left.Position.Y - GroupSide - 3;
     /// <summary>The groups that have somebody in them, side by side above the minimap, in the order of the keys.</summary>
     private IEnumerable<(int Number, Entity[] Crew, Rect2 At)> Groups()
     {
-        const int side = 32;
+        if (ListOverGroups) yield break;
         float x = 4;
         for (int i = 1; i <= 10; i++)
         {
             if (main.Control.Crew(i % 10) is not { Length: > 0 } crew) continue;
-            yield return (i % 10, crew, new Rect2(x, Left.Position.Y - side - 3, side, side));
-            x += side + 2;
+            yield return (i % 10, crew, new Rect2(x, GroupTop, GroupSide, GroupSide));
+            x += GroupSide + 2;
         }
     }
 
@@ -80,7 +82,7 @@ public partial class Console(Main main) : Control
     }
 
     /// <summary>Clicks beside the console go to the game.</summary>
-    public override bool _HasPoint(Vector2 p) => Left.HasPoint(p) || Right.HasPoint(p) || Middle.HasPoint(p) || Wall.HasPoint(p) || !main.Demo && MenuTab.HasPoint(p) || Groups().Any(g => g.At.HasPoint(p));
+    public override bool _HasPoint(Vector2 p) => Left.HasPoint(p) || Right.HasPoint(p) || Middle.HasPoint(p) || Wall.HasPoint(p) || !main.Demo && MenuTab.HasPoint(p) || Groups().Any(g => g.At.HasPoint(p)) || OnPets(p);
 
     public override void _Process(double delta)
     {
@@ -111,7 +113,7 @@ public partial class Console(Main main) : Control
         return t;
     }
 
-    public static string PictureOf(EntityDef d, string size) => $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{(d.Lands >= 0 ? d.Id[..^4] : d.Id)}_{size}";   // in the air they look the same
+    public static string PictureOf(EntityDef d, string size) => d.IsPet ? $"pets/{d.Id["pet_".Length..]}_{size}" : $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{(d.Lands >= 0 ? d.Id[..^4] : d.Id)}_{size}";   // in the air they look the same
 
     private void Frame(string name, Rect2 at)
     {
@@ -178,8 +180,10 @@ public partial class Console(Main main) : Control
     public override void _Draw()
     {
         _tip = null;
+        _tipBelow = false;
         _buttons.Clear();
         _selected = [.. main.Control.Selected()];
+        DrawPets();
         if (!main.Demo)
         {
             Frame(_look + (Hover(MenuTab) ? "_slot_on" : "_slot"), MenuTab);
@@ -249,9 +253,9 @@ public partial class Console(Main main) : Control
     private void Explain(string text, Rect2 beside)
     {
         if (!Settings.WordHelp) return;
-        float x = beside.Position.X - WordWidth - 2, y = beside.End.Y;
+        float x = beside.Position.X - WordWidth - 2, y = _tipBelow ? beside.Position.Y : beside.End.Y;
         if (x < 2) x = beside.End.X + 2;
-        foreach (Word w in Words.In(text).Take(3)) y -= Explain(w, new Vector2(x, y), true) + 1;
+        foreach (Word w in Words.In(text).Take(3)) y += _tipBelow ? Explain(w, new Vector2(x, y)) + 1 : -Explain(w, new Vector2(x, y), true) - 1;
     }
 
     /// <summary>The mouse rests on the bar in the upper right corner, or on a word in the tutorial.</summary>
@@ -290,7 +294,7 @@ public partial class Console(Main main) : Control
         List<string> lines = t.Body == "" ? [] : Wrap(t.Body, 196);
         bool priced = t.Cost + t.Gas + t.Energy > 0;
         float width = Mathf.Max(priced ? 120 : 0, Mathf.Max(Wide(title), lines.Count == 0 ? 0 : lines.Max(Wide))) + pad * 2, height = pad * 2 + 9 + (priced ? 16 : 0) + (lines.Count > 0 ? lines.Count * 10 + 3 : 0);
-        Vector2 at = new Vector2(Mathf.Clamp(_tipAt.X - width, 2, Size.X - width - 2), _tipAt.Y - height).Round();
+        Vector2 at = new Vector2(Mathf.Clamp(_tipAt.X - (_tipBelow ? 0 : width), 2, Size.X - width - 2), _tipAt.Y - (_tipBelow ? 0 : height)).Round();
         Frame(_look + "_screen", new Rect2(at, width, height));
         float x = at.X + pad, y = at.Y + pad - 1;
         Write(title, x, y, Fair);
@@ -323,7 +327,7 @@ public partial class Console(Main main) : Control
     private void One(Entity e, Rect2 room)
     {
         float width = Mathf.Min(room.Size.X, 330), x = Mathf.Round(room.Position.X + (room.Size.X - width) / 2), y = room.Position.Y;
-        bool own = e.Owner == main.Human || main.Demo;
+        bool own = (e.Owner == main.Human || main.Demo) && !e.Def.IsPet;
         var portrait = new Rect2(x, y, 76, 76);
         Frame(_look + "_screen", portrait);
         DrawTexture(Picture(PictureOf(e.Def, "icon")), portrait.Position + new Vector2(2, 2), !e.Complete || e.Unpowered || e.Forming ? new Color(0.6f, 0.6f, 0.75f) : own && e.Phantom ? new Color(0.6f, 0.85f, 1.25f) : Colors.White);
@@ -354,7 +358,7 @@ public partial class Console(Main main) : Control
         if (own && !e.Unpowered && Work(e) is { } work) { Production(e, work, x, y, width); return; }
         foreach (string line in Status(e, own).SelectMany(l => Wrap(l, width)).Take(5)) { Write(line, x, y, Ui.Dim, width, HorizontalAlignment.Center); y += 10; }
         if (own && Sim.Seats(e) > 0 && e.Complete) Passengers(e, x, room.End.Y - 30, width);
-        else if (!e.IsResource) Boxes(e, x, room.End.Y - 30, width);
+        else if (e.Owner >= 0) Boxes(e, x, room.End.Y - 30, width);
     }
 
     private readonly record struct Job(string Verb, string Icon, string Badge, string Name, float Part);
@@ -490,6 +494,13 @@ public partial class Console(Main main) : Control
     {
         if (e.Def.IsGeyser) { yield return $"Build a {string.Join(" or ", main.Data.Factions.Select(f => main.Data.Entities[f.Refinery].Name))} on top to harvest it"; yield break; }
         if (e.IsResource) { yield return "Choose workers and right click here to harvest it"; yield break; }
+        if (Array.Find(main.Data.Pets.Kinds, p => p.Unit == e.Def.Index) is { } pet)
+        {
+            yield return e.Anger > 0 ? "Awake and angry" : "Asleep: hurts nobody who leaves it alone";
+            yield return $"{pet.Gift}: {pet.Tip}";
+            yield return "Beat it to get its box. No single hit takes more than " + (main.Data.Pets.MostBlow.Raw >> 16);
+            yield break;
+        }
         if (!own && Sim.Players.Length > 2) yield return $"{Ui.SideNames[main.SideOf(e.Owner)]}, {(Sim.Allied(main.Human, e.Owner) ? "your ally" : "enemy")}";
         if (Effects(e, own) is { Length: > 0 } effects) yield return effects;
         if (e.Unpowered && e.Complete) { string why = main.Control.Idle(e.Def); int cut = why.IndexOf(':'); yield return why[..cut]; if (own) yield return char.ToUpper(why[cut + 2]) + why[(cut + 3)..]; }

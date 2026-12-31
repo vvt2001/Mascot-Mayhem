@@ -555,7 +555,7 @@ public static partial class Buildings
                 float at = (i * 22.5f + f * 22.5f + 180) % 360 - 180;
                 if (MathF.Abs(at) < 86) s.In(Turn(0, 0, at), () => s.Box(0, -r, 0, 0.14f, 0.035f, 0.40f, 0.01f, i % 2 == 0 ? TealLight : White));
             }
-            s.In(Size(0.78f) * Turn(-32, -22, 0) * Move(-0.04f, -0.80f, 0.06f), () => Mascots.Guest(s, "brat", f % 4));
+            s.In(Size(0.58f) * Turn(-32, -22, 0) * Move(-0.04f, -0.84f, 0.10f), () => Mascots.BratAtTheGym(s, f % 4));
         });
         for (int side = -1; side <= 1; side += 2) s.Limb(V(-0.18f + side * 0.62f, 0.20f, -0.52f), V(-0.18f, 1.22f, -0.48f), 0.09f, 0.08f, Teal);
         // Weights made of dice, cheese for the winner, a score board

@@ -97,7 +97,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                 if (e.Order.Type == OrderType.None) output.Add(new Command { Player = _player, Type = CommandType.Gather, Units = [e.Id] });
             }
             else if (e.Def.Index == f.Supply) done[e.Def.Index]++;   // stays at home
-            else if (e.Def.IsMine || e.MorphTo != 0 || e.Def.IsLaunched || e.Phantom || e.Forming) { }
+            else if (e.Def.IsMine || e.MorphTo != 0 || e.Def.IsLaunched || e.Phantom || e.Forming || e.Def.LifeTicks > 0 && e.Def.SpeedPerTick == Fix.Zero) { }
             else if (!e.Def.Armed && (e.Def.Energy || e.Def.Detector) && e.Def.Heal == Fix.Zero) { _casters.Add(e.Id); }
             else if (e.Def.Armed || e.Def.Heal > Fix.Zero)
             {
@@ -366,10 +366,15 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         {
             // Nothing left to harvest or to pay with: the workers go themselves.
             if (armySupply < 4 && _workers.Count > 0 && minerals < 50 && sim.Tick % 240 < 10 && sim.Tick > 5 * 60 * Sim.TicksPerSecond && Dry(sim) && Objective(sim, _workers) is { } last) AttackMove(_workers, last.Pos);
+            _picks.Clear();
+            Fetch(sim, output);
+            Summon(sim, output);
             if (_army.Count == 0) { _attacking = false; return; }
             if (hq != null && Threat(sim) is { } threat)
             {
-                if (_idle.Count > 0) AttackMove(_idle, threat.Pos);
+                List<int> free = _quarry != 0 ? _army : _idle;   // a pet can wait
+                _quarry = 0;
+                if (free.Count > 0) AttackMove(free, threat.Pos);
                 return;
             }
             // With no economy left the army will never grow, so waiting for a bigger wave would stall the match.
@@ -381,6 +386,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             if (!_attacking && sim.Tick >= _skill.Peace * 60 * Sim.TicksPerSecond && (armySupply >= goal || p.SupplyUsed >= Sim.MaxSupplyHalves - 12))
             {
                 _attacking = true;
+                _quarry = 0;
                 _attackSupply = armySupply;
                 _wave++;
                 ChoosePrey(sim);
@@ -392,7 +398,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                 else if (_idle.Count > 0 && Objective(sim) is { } o) AttackMove(_idle, o.Pos);
             }
             else if (_idle.Count > 0 && Threat(sim, true) is { } trouble) AttackMove(_idle, trouble.Pos);
-            else
+            else if (!Hunt(sim, armySupply, output))
             {
                 (int gx, int gy) = sim.Map.Gather[p.Start];
                 FixVec2 g = Sim.CellCenter(gx, gy);

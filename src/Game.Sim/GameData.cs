@@ -156,6 +156,8 @@ public sealed class EntityDef
     public bool IsWorker, IsHq, Flying;
     /// <summary>A Kirameki spring, and the building that goes on top of one.</summary>
     public bool IsGeyser, IsRefinery;
+    /// <summary>One of the pets: see Sim.Pets.cs.</summary>
+    public bool IsPet;
     public bool Armed => Weapon != null || AirWeapon != null;
     public WeaponDef? WeaponAgainst(EntityDef target) => target.Flying ? AirWeapon : Weapon;
 
@@ -205,6 +207,7 @@ public sealed class GameData
     public required UpgradeDef[] Upgrades;
     public required AbilityDef[] Abilities;
     public int Mineral, Geyser;
+    public required PetRules Pets;
     /// <summary>Compare between machines before a multiplayer match.</summary>
     public ulong Hash;
 
@@ -225,7 +228,12 @@ public sealed class GameData
     private sealed record AbilityDto(string Id, string Name, AbilityKind Kind, AbilityTarget Target, string Key, string Tip, int Energy = 0, int RangeMilli = 0, int RadiusMilli = 0,
         int AmountMilli = 0, int HealthMilli = 0, int DrainMilli = 0, int Ticks = 0, string? Needs = null, string? Spawns = null, string? Into = null);
     private sealed record FactionDto(string Id, string Name, bool BuilderStays, string Worker, string Hq, string Supply, string Refinery, string[] Basic, string[] Advanced, string[] Plan, string[] Research, bool Regenerates = false, bool Creep = false, bool WarpsIn = false, bool Burns = false);
-    private sealed record RootDto(FactionDto[] Factions, EntityDto[] Entities, UpgradeDto[] Upgrades, AbilityDto[] Abilities, int ExtraSight = 0);
+    private sealed record CallDto(string Unit, int Count, int RadiusMilli, int SpreadMilli);
+    private sealed record GiftDto(int Lasts = 0, bool Lasting = false, int Penlight = 0, int Heal = 0, int Energy = 0, int Shell = 0, int Damage = 0, int Speed = 0, int Sight = 0, int Dim = 0, bool Detects = false,
+        int Train = 0, int Research = 0, int Mend = 0, int Leech = 0, int Raze = 0, int Thorns = 0, int Finish = 0, bool Revive = false, CallDto? Call = null);
+    private sealed record PetDto(string Id, string Name, string Unit, string Gift, string Tip, GiftDto Effect, bool Giant = false, bool Late = false);
+    private sealed record PetsDto(int First, int Every, int GiantFirst, int GiantAgain, int Notice, int Calm, int Early, int Late, int Giants, int BoxLasts, int BoxOpens, int LeashMilli, int MostBlowMilli, PetDto[] Kinds);
+    private sealed record RootDto(FactionDto[] Factions, EntityDto[] Entities, UpgradeDto[] Upgrades, AbilityDto[] Abilities, PetsDto Pets, int ExtraSight = 0);
 
     public static GameData Parse(string json)
     {
@@ -345,9 +353,28 @@ public sealed class GameData
         for (int i = 0; i < root.Entities.Length; i++)
             if (root.Entities[i].InAir is { } air) defs = [.. defs, defs[i].InAir(defs.Length, air.Name, Fix.FromMilli(air.SpeedMilli) / Fix.FromInt(Sim.TicksPerSecond))];
 
+        PetsDto r = root.Pets;
+        var pets = new PetRules
+        {
+            First = r.First, Every = r.Every, GiantFirst = r.GiantFirst, GiantAgain = r.GiantAgain, Notice = r.Notice, Calm = r.Calm, Early = r.Early, Late = r.Late, Giants = r.Giants,
+            BoxLasts = r.BoxLasts, BoxOpens = r.BoxOpens, Leash = Fix.FromMilli(r.LeashMilli), MostBlow = Fix.FromMilli(r.MostBlowMilli),
+            Kinds = [.. r.Kinds.Select((p, i) => new PetDef { Index = i, Id = p.Id, Name = p.Name, Unit = Find(p.Unit), Giant = p.Giant, Late = p.Late, Gift = p.Gift, Tip = p.Tip, Effect = ParseGift(p.Effect) })],
+        };
+        foreach (PetDef p in pets.Kinds)
+        {
+            if (defs[p.Unit] is not { Kind: EntityKind.Unit, Weapon: not null, AirWeapon: not null }) throw new FormatException($"{p.Id} cannot fight back");
+            defs[p.Unit].IsPet = true;
+        }
+        GiftDef ParseGift(GiftDto g) => new()
+        {
+            Lasts = g.Lasts, Lasting = g.Lasting, Penlight = g.Penlight, Heal = g.Heal, Energy = g.Energy, Shell = g.Shell, Damage = g.Damage, Speed = g.Speed, Sight = g.Sight, Dim = g.Dim, Detects = g.Detects,
+            Train = g.Train, Research = g.Research, Mend = g.Mend, Leech = g.Leech, Raze = g.Raze, Thorns = g.Thorns, Finish = g.Finish, Revive = g.Revive,
+            Call = FindOrNone(g.Call?.Unit), CallCount = g.Call?.Count ?? 0, CallRadius = Fix.FromMilli(g.Call?.RadiusMilli ?? 0), CallSpread = Fix.FromMilli(g.Call?.SpreadMilli ?? 0),
+        };
+
         StateHash hash = StateHash.Create();
         foreach (char c in json) if (c != '\r') hash.Add(c);
-        return new GameData { Entities = defs, Factions = factions, Upgrades = upgrades, Abilities = abilities, Mineral = Find("mineral"), Geyser = geyser, Hash = hash.Value };
+        return new GameData { Entities = defs, Factions = factions, Upgrades = upgrades, Abilities = abilities, Pets = pets, Mineral = Find("mineral"), Geyser = geyser, Hash = hash.Value };
     }
 
     private static Tags ParseTags(string[]? names)

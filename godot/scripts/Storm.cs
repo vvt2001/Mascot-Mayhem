@@ -30,7 +30,7 @@ public sealed class Storm(Main main)
             try
             {
                 var dice = new Random(seed);
-                var s = new Setup(dice.Next(main.Data.Factions.Length), Setup.Random, dice.Next(6) == 0, Enum.GetValues<MapKind>()[dice.Next(4)], 2 * dice.Next(1, 5), dice.Next(3) == 0);
+                var s = new Setup(dice.Next(main.Data.Factions.Length), Setup.Random, dice.Next(6) == 0, Enum.GetValues<MapKind>()[dice.Next(4)], 2 * dice.Next(1, 5), dice.Next(3) == 0, Pets: dice.Next(4) > 0);
                 main.StartMatch(s);
                 what = $"seed {seed}: {s.Map}, {string.Join("", main.Match.Start.Factions)}{(s.Teams ? ", teams" : "")}{(s.Demo ? ", watched" : "")}";
                 main.Running = main.Control.EdgeScroll = false;

@@ -26,9 +26,9 @@ public static class Settings
     public static void Load()
     {
         Kept.Clear();
-        // The game had another name before, and Godot names its folder after it.
-        if (Path == Default && !Godot.FileAccess.FileExists(Path)) Kept.Load(OS.GetUserDataDir().GetBaseDir().PathJoin("Hololive RTS Prototype/settings.cfg"));
-        else Kept.Load(Path);
+        // Godot names the folder after the game. The one without pets has its own, and before that it had another name.
+        if (Path != Default || Godot.FileAccess.FileExists(Path)) Kept.Load(Path);
+        else foreach (string older in (string[])["Mascot Mayhem", "Hololive RTS Prototype"]) if (Kept.Load(OS.GetUserDataDir().GetBaseDir().PathJoin(older + "/settings.cfg")) == Error.Ok) break;
         _full = Get("display", "full_screen", !Fits(AllSizes[1]));   // a small screen has no room for the usual window
         _size = Get("display", "window", AllSizes[1]);
         if (Array.IndexOf(AllSizes, _size) < 0) _size = AllSizes[1];

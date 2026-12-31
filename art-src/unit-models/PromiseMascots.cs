@@ -11,7 +11,7 @@ public static partial class Mascots
     private static Unit[] Promise =>
     [
         new("sapling", 1, Sapling, InCrowds),
-        new("brat", 1, Brat, InCrowds),
+        new("brat", 1, Brat, 0.72f),   // taller than the others in a crowd, so a little smaller
         new("kronie", 1, Kronie),
         new("irystocrat", 1, IRyStocrat),
         new("hooman", 1, Hooman, InCrowds),
@@ -88,77 +88,117 @@ public static partial class Mascots
         s.Muzzle = V(0.9f, 1.2f, 0);
     }
 
-    // ---- Brat: a red mouse, mint from the back like a flame ----
+    // ---- Brat: a round red mouse on two feet, with a swirl of hair, an earring and a gold chain ----
 
-    private static readonly Mat Red = M(0xe0383c), RedDark = M(0xa82430), Mint = M(0x8fe3d6), Pink = M(0xffbcb4);
+    private static readonly Mat Red = M(0xe5322f), RedDark = M(0xb32329), Belly = M(0xf79c92), EarPink = M(0xffd9d0), EarDeep = M(0xf58b84);
+    private static readonly Mat Navy = M(0x2b2d70), NavyLight = M(0x5663c4), HotPink = M(0xf52f92), GoldDark = M(0xc07f1c), FaceBlack = Glow(0x1c1a26);   // light would wash the brows out
 
+    /// <summary>It always looks angry: slanted brows over two small eyes, and a mouth that points down.</summary>
     private static Mat BratSkin(Vector3 n)
     {
-        float flame = -0.18f + MathF.Abs(Frac(n.Y * 1.7f + 0.2f) - 0.5f) * 0.72f;
-        if (n.X < flame - 0.10f) return Mint;
-        if (n.X < flame) return M(0xffd9c8);
-        float x = n.X - 0.36f, y = n.Y - 0.16f;
-        if (MathF.Abs(n.Z) > 0.5f && MathF.Abs(x) < 0.21f && MathF.Abs(y) < 0.21f && MathF.Abs(MathF.Abs(x) - MathF.Abs(y)) < 0.10f) return M(0xffd84a);
-        return n.Y < -0.62f ? RedDark : Red;
+        if (n.X > 0.1f)
+        {
+            float z = MathF.Abs(n.Z);
+            if (z is > 0.08f and < 0.46f && MathF.Abs(n.Y - 0.34f - (z - 0.08f) * 0.66f) < 0.085f) return FaceBlack;
+            if ((z - 0.32f) * (z - 0.32f) + (n.Y - 0.17f) * (n.Y - 0.17f) < 0.0095f) return FaceBlack;
+            if (z < 0.14f && MathF.Abs(n.Y + 0.10f + z * z * 5) < 0.035f) return M(0x7a1420);
+            if (n.Z * n.Z / 0.24f + (n.Y + 0.46f) * (n.Y + 0.46f) / 0.13f < 1) return Belly;
+        }
+        return Red;
     }
 
-    /// <summary>Body, face, ears and tail around the origin, looking along X.</summary>
-    private static void BratBody(Shape s, Pose p, float earBack, bool bite)
+    /// <summary>Body, face, ears, hair and chain around the origin, looking along X. Its feet would be 0.8 below.
+    /// seated: the tail stands up behind the seat, and goggles take the place of the front lock.</summary>
+    private static void BratBody(Shape s, Pose p, float earBack, bool seated)
     {
-        s.Blend(0.10f, () => { s.Egg(0, 0, 0, 0.58f, 0.49f, 0.51f, BratSkin); s.Egg(0.47f, -0.06f, 0, 0.27f, 0.21f, 0.24f, Red); });
-        s.Ball(0.73f, -0.02f, 0, 0.075f, M(0x7a1420));
-        if (bite)
+        // The front leans back a little, or the brows would hide the eyes from above
+        s.In(Turn(0, 0, 12), () =>
         {
-            // Wide open, with the two front teeth of a mouse
-            s.Egg(0.52f, -0.27f, 0, 0.19f, 0.16f, 0.18f, M(0x5a1020));
-            s.In(Turn(0, 0, -24) * Move(0.40f, -0.40f, 0), () => s.Egg(0.10f, 0, 0, 0.23f, 0.08f, 0.17f, Red));
-            for (int side = -1; side <= 1; side += 2) s.Box(0.69f, -0.21f, side * 0.055f, 0.035f, 0.095f, 0.05f, 0.015f, White);
-        }
+            s.Egg(0, 0, 0, 0.51f, 0.53f, 0.55f, BratSkin);
+            s.Egg(0.51f, 0.03f, 0, 0.05f, 0.04f, 0.06f, FaceBlack);
+            // Gold chain with a dollar on it
+            for (int i = 0; i < 26; i++)
+            {
+                (float sn, float cs) = MathF.SinCos(i * MathF.Tau / 26);
+                s.Ball(0.02f + cs * 0.51f, 0.02f - cs * 0.15f, sn * 0.555f, 0.05f, i % 2 == 0 ? Gold : GoldDark);
+            }
+            s.In(Move(0.56f, -0.24f, 0), () => s.Box(0, 0, 0, 0.05f, 0.150f, 0.130f, 0.05f, l => Dollar(-l.Z / 0.130f, l.Y / 0.150f) ? M(0x8a4f0c) : l.Y > 0.12f ? M(0xffe9a0) : Gold));
+        });
+        for (int side = -1; side <= 1; side += 2)
+            s.In(Turn(side * 30, side * -12, earBack) * Move(-0.06f, 0.34f, side * 0.33f), () =>
+            {
+                s.Egg(0, 0.31f, 0, 0.09f, 0.35f, 0.32f, Red);
+                s.Egg(0.05f, 0.30f, 0, 0.07f, 0.27f, 0.235f, n => n.Y < -0.35f || MathF.Abs(n.Z) < 0.16f && n.Y < 0.25f ? EarDeep : EarPink);
+                if (side < 0) return;
+                s.Ring(V(0, 0.50f, 0.27f), V(1, 0, 0), 0.075f, 0.028f, Gold);
+                s.Ring(V(0, 0.38f, 0.34f), V(1, 0, 0), 0.075f, 0.028f, M(0x9a6cf0));
+            });
+        // The hair: one roll on top of the other, like soft ice cream
+        (float Y, float R)[] rolls = [(0.47f, 0.29f), (0.59f, 0.25f), (0.70f, 0.19f), (0.80f, 0.12f)];
+        foreach ((float y, float r) in rolls) s.Egg(-0.02f, y, 0, r, 0.085f, r, n => n.Y > 0.30f && n.Y + n.Z * 0.35f < 0.80f ? NavyLight : Navy);
+        s.Tube(V(-0.02f, 0.84f, 0), V(0.05f, 0.97f, 0), 0.07f, 0.01f, Navy);
+        if (!seated) s.Egg(0.24f, 0.44f, 0, 0.09f, 0.07f, 0.13f, Navy);
+        // A thin tail with a pink bow at its end
+        float w = p.Swing * 0.10f;
+        Vector3[] tail = seated ? [V(-0.44f, -0.06f, 0), V(-0.74f, 0.02f, w), V(-0.86f, 0.28f, w * 1.6f), V(-0.78f, 0.52f, w * 1.8f)]
+            : [V(-0.42f, -0.36f, 0), V(-0.66f, -0.52f, w), V(-0.90f, -0.42f, w * 1.6f), V(-0.98f, -0.16f, w * 1.8f)];
+        s.Rope(tail, 0.045f, 0.035f, _ => M(0x7a1c26));
+        Vector3 end = tail[3];
+        for (int side = -1; side <= 1; side += 2) s.Tube(end, end + V(-0.02f, 0.06f, side * 0.22f), 0.035f, 0.13f, HotPink);
+        s.Ball(end.X, end.Y, end.Z, 0.07f, M(0xb81868));
+    }
+
+    /// <summary>The sign on the pendant; u and v run from -1 to 1.</summary>
+    private static bool Dollar(float u, float v)
+    {
+        if (MathF.Abs(u) < 0.13f && MathF.Abs(v) < 0.86f) return true;
+        if (MathF.Abs(u) > 0.56f || MathF.Abs(v) > 0.66f) return false;
+        return MathF.Abs(MathF.Abs(v) - 0.52f) < 0.14f || MathF.Abs(v) < 0.14f || (v > 0 ? u < -0.30f : u > 0.30f);
+    }
+
+    /// <summary>A broad sword, held at the origin, blade along Y with its edge towards X.</summary>
+    private static void BratSword(Shape s)
+    {
+        s.Ball(0, -0.17f, 0, 0.065f, Gold);
+        s.Limb(V(0, -0.13f, 0), V(0, 0.09f, 0), 0.045f, 0.045f, Navy);
+        s.Box(0, 0.13f, 0, 0.20f, 0.05f, 0.075f, 0.02f, Gold);
+        s.Box(0, 0.56f, 0, 0.105f, 0.41f, 0.04f, 0.01f, l => l.X > 0.03f ? White : l.X > -0.03f ? M(0xb9c9ea) : M(0xdfe8fa));
+        s.In(Move(0, 0.95f, 0), () => s.Gem(0, 0, 0, 0.115f, 0.20f, 0.05f, n => n.X > 0 ? White : M(0xdfe8fa)));
+    }
+
+    /// <summary>Walks on two feet and swings a sword.</summary>
+    private static void Brat(Shape s, Pose p, int _) => BratOnFoot(s, p, true);
+
+    /// <summary>For the buildings: the same one without its sword.</summary>
+    public static void BratAtTheGym(Shape s, int step) => BratOnFoot(s, new Pose(step, false, false, false), false);
+
+    private static void BratOnFoot(Shape s, Pose p, bool armed)
+    {
+        const float hips = 0.82f;
+        float ahead = p.Windup ? -0.10f : p.Fire ? 0.26f : 0;
         for (int side = -1; side <= 1; side += 2)
         {
-            s.Egg(0.47f, 0.16f, side * 0.24f, 0.08f, 0.115f, 0.085f, Black);
-            s.Ball(0.535f, 0.21f, side * 0.235f, 0.034f, White);
-            s.In(Turn(-side * 16, side * 22, earBack) * Move(-0.06f, 0.36f, side * 0.34f), () =>
-            {
-                s.Egg(0, 0.24f, 0, 0.09f, 0.33f, 0.30f, Red);
-                s.Egg(0.055f, 0.23f, 0, 0.06f, 0.24f, 0.21f, Pink);
-            });
+            float step = p.Swing * side, dx = p.Fire ? side * -0.26f + 0.14f : p.Windup ? side * 0.12f : step * 0.20f, lift = p.Step >= 0 ? MathF.Max(0, step) * 0.12f : 0;
+            s.Limb(V(ahead * 0.6f, 0.44f, side * 0.24f), V(dx, 0.14f + lift, side * 0.27f), 0.14f, 0.115f, Red);
+            s.Egg(dx + 0.10f, 0.09f + lift, side * 0.27f, 0.21f, 0.095f, 0.145f, M(0xff7a5e));
         }
-        // Tail with a mint bow
-        float w = p.Swing * 0.10f;
-        s.Rope([V(-0.52f, -0.06f, 0), V(-0.80f, 0.02f, w), V(-0.92f, 0.30f, w * 1.6f), V(-0.84f, 0.56f, w * 1.8f)], 0.06f, 0.04f, _ => RedDark);
-        for (int side = -1; side <= 1; side += 2) s.Tube(V(-0.90f, 0.30f, w * 1.6f), V(-0.93f, 0.38f, w * 1.6f + side * 0.24f), 0.03f, 0.13f, Mint);
-        s.Ball(-0.90f, 0.31f, w * 1.6f, 0.075f, M(0x54b8ac));
-    }
-
-    /// <summary>Four small paws under the body, red in front and mint behind. spread: 1 when it leaps.</summary>
-    private static void BratPaws(Shape s, float swing, float spread)
-    {
-        for (int fx = -1; fx <= 1; fx += 2)
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float x = fx * (0.24f + spread * 0.20f) + swing * fx * 0.16f, y = -0.45f + spread * 0.12f;
-                s.Limb(V(fx * 0.24f, -0.30f, side * 0.23f), V(x, y, side * 0.26f), 0.11f, 0.09f, fx > 0 ? Red : Mint);
-                s.Egg(x + 0.04f, y - 0.04f, side * 0.26f, 0.12f, 0.075f, 0.10f, fx > 0 ? RedDark : M(0x54b8ac));
-            }
-    }
-
-    /// <summary>Runs on its four paws, leaps and bites.</summary>
-    private static void Brat(Shape s, Pose p, int _)
-    {
-        float leap = p.Fire ? 1 : p.Step is 1 or 3 ? 0.6f : 0;
-        s.In(Turn(0, 0, p.Windup ? -14 : p.Fire ? 20 : p.Step >= 0 ? p.Swing * 5 : 4) * Move(p.Windup ? -0.16f : p.Fire ? 0.34f : 0, 0.57f + leap * 0.16f + p.Bob * 0.6f - (p.Windup ? 0.05f : 0), 0), () =>
+        s.In(Turn(p.Swing * 5, p.Windup ? -16 : p.Fire ? 16 : 0, p.Windup ? 10 : p.Fire ? -14 : p.Step >= 0 ? -5 : 0) * Move(ahead, hips + p.Bob * 0.7f, 0), () =>
         {
-            BratBody(s, p, p.Fire || p.Windup ? 34 : p.Step >= 0 ? 26 : 6, p.Fire);
-            BratPaws(s, p.Swing, leap);
+            BratBody(s, p, p.Step >= 0 || p.Fire ? 16 : p.Windup ? 10 : 2, false);
+            // Short arms; the sword is in the right one
+            Vector3 left = p.Fire ? V(-0.18f, 0.04f, -0.70f) : p.Windup ? V(0.30f, 0.02f, -0.60f) : V(0.14f - p.Swing * 0.12f, -0.22f, -0.62f);
+            s.Limb(V(0.05f, 0, -0.47f), left, 0.12f, 0.10f, Red);
+            Vector3 hand = !armed ? V(0.14f + p.Swing * 0.12f, -0.22f, 0.62f) : p.Windup ? V(0.04f, 0.24f, 0.74f) : p.Fire ? V(0.52f, -0.06f, 0.44f) : V(0.24f + p.Swing * 0.05f, -0.10f, 0.68f);
+            s.Limb(V(0.05f, 0, 0.47f), hand, 0.12f, 0.10f, Red);
+            if (armed) s.In(Turn(p.Windup ? 24 : p.Fire ? 0 : 20, p.Fire ? 22 : 0, p.Windup ? 48 : p.Fire ? -98 : p.Step >= 0 ? -14 + p.Swing * 6 : 2) * Move(hand.X, hand.Y, hand.Z), () => BratSword(s));
         });
-        s.Muzzle = V(1.0f, 0.6f, 0);
+        s.Muzzle = V(1.1f, 0.7f, 0);
     }
 
     private static void Goggles(Shape s)
     {
-        s.Ring(V(0.10f, 0.26f, 0), V(0.62f, 0.78f, 0), 0.44f, 0.045f, M(0x4a3440));
-        for (int side = -1; side <= 1; side += 2) s.In(Turn(0, 0, 55) * Move(0.33f, 0.42f, side * 0.15f), () => { s.Ball(0, 0, 0, 0.12f, Gold); s.Ball(0.05f, 0, 0, 0.095f, Glow(0xc8f6ff)); });
+        s.Ring(V(0, 0.33f, 0), V(0.25f, 1, 0), 0.43f, 0.045f, M(0x4a3440));
+        for (int side = -1; side <= 1; side += 2) s.In(Turn(0, 0, 40) * Move(0.36f, 0.36f, side * 0.15f), () => { s.Ball(0, 0, 0, 0.12f, Gold); s.Ball(0.05f, 0, 0, 0.095f, Glow(0xc8f6ff)); });
     }
 
     /// <summary>Flies a light propeller plane whose wings curve forward like a crescent, and throws the dice from their tips.</summary>
@@ -182,7 +222,7 @@ public static partial class Mascots
                 s.In(Turn(-side * 10, side * -20, 0) * Move(-0.84f, 0.36f, side * 0.08f), () => s.Box(0, 0, side * 0.20f, 0.12f, 0.035f, 0.22f, 0.02f, l => l.Z * side > 0.10f ? Red : body));
             }
             s.Tube(V(-0.78f, 0.40f, 0), V(-1.00f, 0.80f, 0), 0.15f, 0.07f, t => t > 0.6f ? Red : body);
-            s.In(Size(0.92f) * Move(-0.06f, 0.78f, 0), () => { BratBody(s, p, 34, false); Goggles(s); });
+            s.In(Size(0.92f) * Move(-0.06f, 0.78f, 0), () => { BratBody(s, p, 20, true); Goggles(s); });
         });
         s.Muzzle = V(0.9f, 0.6f, 0);
     }
@@ -194,7 +234,7 @@ public static partial class Mascots
         float burn = p.Step >= 0 ? (p.Step % 2 == 0 ? 0.62f : 0.46f) : p.Breath ? 0.34f : 0.26f;
         s.In(Turn(p.Swing * 4, 0, p.Windup ? 6 : 2) * Move(p.Fire ? -0.08f : 0, 0.34f + p.Bob * 0.6f, 0), () =>
         {
-            s.Limb(V(-0.98f, 0.26f, 0), V(0.62f, 0.22f, 0), 0.22f, 0.36f, t => t < 0.16f ? DarkSteel : t < 0.44f ? Mint : hull);
+            s.Limb(V(-0.98f, 0.26f, 0), V(0.62f, 0.22f, 0), 0.22f, 0.36f, t => t < 0.16f ? DarkSteel : t < 0.44f ? NavyLight : hull);
             s.Tube(V(0.90f, 0.22f, 0), V(1.22f, 0.20f, 0), 0.25f, 0.09f, t => t < 0.25f ? Gold : Red);
             s.Ring(V(-0.06f, 0.44f, 0), V(0.06f, 1, 0), 0.52f, 0.085f, Gold);   // edge of the open cockpit
             for (int side = -1; side <= 1; side += 2)
@@ -202,8 +242,8 @@ public static partial class Mascots
                 s.In(Turn(-side * 5, side * -22, 0) * Move(-0.10f, 0.20f, side * 0.30f), () => s.Box(0, 0, side * 0.52f, 0.28f, 0.05f, 0.54f, 0.03f, l =>
                 {
                     float x = l.X + 0.02f, z = l.Z - side * 0.14f;
-                    if (MathF.Abs(x) < 0.17f && MathF.Abs(z) < 0.17f && MathF.Abs(MathF.Abs(x) - MathF.Abs(z)) < 0.06f) return M(0xffd84a);
-                    return l.X > 0.20f ? White : l.Z * side > 0.36f ? Mint : Red;
+                    if (x * x + z * z < 0.033f) return Dollar(-z * side / 0.16f, x / 0.16f) ? GoldDark : Gold;
+                    return l.X > 0.20f ? White : l.Z * side > 0.36f ? NavyLight : Red;
                 }));
                 float gone = p.Fire ? 0.36f : 0;
                 s.Limb(V(-0.24f, 0.06f, side * 0.80f), V(0.16f, 0.06f, side * 0.80f), 0.11f, 0.11f, DarkSteel);
@@ -212,7 +252,7 @@ public static partial class Mascots
                 s.Tube(V(-0.78f, 0.34f, side * 0.12f), V(-1.04f, 0.76f, side * 0.34f), 0.14f, 0.05f, t => t > 0.6f ? Gold : Red);
             }
             s.Limb(V(-1.18f, 0.26f, 0), V(-1.22f - burn, 0.24f, 0), 0.18f, 0.03f, t => Glow(t < 0.3f ? 0xf2fffb : 0x5fe8d2));
-            s.In(Size(0.92f) * Move(-0.06f, 0.78f, 0), () => { BratBody(s, p, 26, false); Goggles(s); });
+            s.In(Size(0.92f) * Move(-0.06f, 0.78f, 0), () => { BratBody(s, p, 14, true); Goggles(s); });
         });
         s.Muzzle = V(1.2f, 0.5f, 0);
     }

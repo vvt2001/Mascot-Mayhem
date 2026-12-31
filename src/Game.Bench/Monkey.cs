@@ -23,6 +23,7 @@ public static class Monkey
                 if (d.Kind == EntityKind.Unit && !d.IsShot && !d.IsLaunched && !d.IsMissile && d.Faction >= 0) s.SpawnNear(d, player, S.CellCenter(bx + dice.Next(-8, 12), by + dice.Next(-8, 12))).Energy = d.Energy ? Fix.FromInt(200) : Fix.Zero;
                 else if (d.Kind == EntityKind.Building && d.Faction >= 0 && !d.IsRefinery && bx + dice.Next(-12, 14) is var x && by + dice.Next(-12, 14) is var y && s.CanPlace(d, player, x, y)) s.PlaceStatic(d, player, x, y);
             }
+            if (s.SmallKinds.Count > 0 && dice.Next(4) == 0) s.Reward(player, dice.Next(s.Data.Pets.Kinds.Length));
             // Everything researched, a little at a time.
             int u = dice.Next(s.Data.Upgrades.Length);
             if (me.Levels[u] < s.Data.Upgrades[u].Levels) { me.Levels[u]++; s.Recalculate(me); }
@@ -37,7 +38,8 @@ public static class Monkey
         CommandType type;
         do type = Enum.GetValues<CommandType>()[dice.Next(Enum.GetValues<CommandType>().Length)]; while (type == CommandType.Resign);
         if (dice.Next(2) == 0) type = CommandType.Cast;
-        int[] can = type switch { CommandType.Cast => one.Def.Abilities, CommandType.Train => one.Def.Trains, CommandType.Upgrade => one.Def.UpgradesTo, _ => [] };
+        else if (dice.Next(20) == 0) type = CommandType.CallPet;
+        int[] can = type switch { CommandType.CallPet => [Array.FindIndex(s.Data.Pets.Kinds, p => p.Effect.Call >= 0)], CommandType.Cast => one.Def.Abilities, CommandType.Train => one.Def.Trains, CommandType.Upgrade => one.Def.UpgradesTo, _ => [] };
         int def = can.Length > 0 && dice.Next(10) > 0 ? can[dice.Next(can.Length)] : dice.Next(-1, s.Data.Entities.Length + 1);
         int slot = dice.Next(s.SlotCount);
         Entity target = s.Entities[slot];

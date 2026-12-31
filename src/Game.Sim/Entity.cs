@@ -65,8 +65,13 @@ public sealed class Entity
     public int Ammo;
     /// <summary>A building that needs a power field and has none: it does nothing at all.</summary>
     public bool Unpowered;
-    /// <summary>The player who hurt it last (-1: nobody), and the one whose radiation it carries. Only for the table at the end: no rule looks at them.</summary>
+    /// <summary>The player who hurt it last (-1: nobody), and the one whose radiation it carries. Mostly for the table at the end.</summary>
     public int Bane, Irradiator;
+    /// <summary>For a pet: the players it is angry with, one bit each, and for how many ticks still. Way is its place.</summary>
+    public int Grudge, Anger;
+    /// <summary>Gifts of pets: damage its crystal can still take, and whether it has come back from the dead before.</summary>
+    public Fix Shell;
+    public bool Revived;
     /// <summary>Damage the barrier can still absorb.</summary>
     public Fix Matrix;
     /// <summary>Number of acid spores, up to 9.</summary>
@@ -134,7 +139,8 @@ public sealed class Entity
         Energy = def.Energy ? Fix.FromInt(50) : Fix.Zero;
         Stim = Lockdown = Ensnare = Plague = Irradiate = MatrixTime = AcidTime = Acid = Shift = Parasites = Detected = Research = ResearchProgress = 0;
         Matrix = BillMinerals = BillGas = Fix.Zero;
-        Stasis = Stun = Mother = Pass = Ammo = 0;
+        Stasis = Stun = Mother = Pass = Ammo = Grudge = Anger = 0;
+        Shell = Fix.Zero; Revived = false;
         Way = default;
         Bane = -1; Irradiator = 0;
         Cloaked = Burrowed = Blind = Loaded = Phantom = Veiled = Forming = Unpowered = Dug = false;
@@ -162,6 +168,9 @@ public sealed class Player
     /// <summary>Per entity type: what it is like with this player's upgrades.</summary>
     public Stats[] Stats = [];
     public bool Has(int upgrade) => upgrade < 0 || Levels[upgrade] > 0;
+    /// <summary>Per kind of pet: ticks that its gift still lasts (Sim.ForGood: always), and how often it can still be called up.</summary>
+    public int[] Gifts = [], Calls = [];
+    public Boon Boon;
     /// <summary>All buildings are gone. The player is out for good and so are the units, unless the match is over.</summary>
     public bool Defeated;
     /// <summary>Has given up.</summary>
@@ -201,7 +210,7 @@ public struct Zone
     public int Caller;
 }
 
-public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge, Lift, Land, Dig, Resign }
+public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge, Lift, Land, Dig, Resign, CallPet }
 
 /// <summary>The only way anything outside the sim changes it. Replays and lockstep will carry these.</summary>
 public sealed class Command
@@ -210,7 +219,7 @@ public sealed class Command
     public CommandType Type;
     public int[] Units = [];
     public FixVec2 Pos;
-    /// <summary>Def: what to build, train, research or cast.</summary>
+    /// <summary>Def: what to build, train, research or cast, or whose gift to use.</summary>
     public int Target, Def, CellX, CellY;
     public bool Queued;
     /// <summary>For cloaking and burrowing: come out again.</summary>
@@ -219,8 +228,11 @@ public sealed class Command
 
 /// <summary>Taken: an enemy has made this one his own; the owner of the event is the one who lost it. Eliminated: a player has no buildings left.
 /// Launch: an interceptor or a scarab leaves. Recalled: a unit was pulled from one place to another. Lifted, Landed: a building starts to rise or to settle down.
-/// Tunneled: a unit went in at one end of a tunnel (From) and came out at the other (To).</summary>
-public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled }
+/// Tunneled: a unit went in at one end of a tunnel (From) and came out at the other (To).
+/// PetNear: a giant will be there soon. PetCame, PetLeft: one is there, or has gone by itself. PetBeaten: it left a box. GiftTaken: the side of the owner opened it. GiftLost: nobody did.
+/// GiftOver: one has worn off. Called: a gift was used at a place. What: always the kind of pet. Revived: a unit fell at one place (From) and is back at another (To). Finished: a weak one fell at once.</summary>
+public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled,
+    PetNear, PetCame, PetLeft, PetBeaten, GiftTaken, GiftLost, GiftOver, Called, Revived, Finished }
 
 public struct SimEvent
 {

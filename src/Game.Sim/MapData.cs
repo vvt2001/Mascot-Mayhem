@@ -10,7 +10,7 @@ public enum MapKind { Duet, Quartet, GrandLive, Encore }
 /// Terrain: height per cell, what blocks walking, and base locations. Integer-only, like the rest of the sim.
 /// Levels: 0 water, 1 low ground, 2 natural and third bases, 3 main bases. One level is 16 height steps.
 /// </summary>
-public sealed class MapData
+public sealed partial class MapData
 {
     public const int LevelStep = 16;
     /// <summary>Neighbouring cells further apart than this form a cliff. Ramps stay well below it.</summary>
@@ -76,13 +76,18 @@ public sealed class MapData
         lock (Made) { if (!Made.TryGetValue(kind, out MapData? m)) Made[kind] = m = Create(kind); return m; }
     }
 
-    public static MapData Create(MapKind kind) => kind switch
+    public static MapData Create(MapKind kind)
     {
-        MapKind.Quartet => CreateQuartet(),
-        MapKind.GrandLive => CreateGrandLive(false),
-        MapKind.Encore => CreateGrandLive(true),
-        _ => CreateLadder(),
-    };
+        MapData m = kind switch
+        {
+            MapKind.Quartet => CreateQuartet(),
+            MapKind.GrandLive => CreateGrandLive(false),
+            MapKind.Encore => CreateGrandLive(true),
+            _ => CreateLadder(),
+        };
+        m.FindCamps();
+        return m;
+    }
 
     /// <summary>How many can play on it.</summary>
     public static int PlayersOn(MapKind kind) => kind switch { MapKind.Duet => 2, MapKind.Quartet => 4, _ => 8 };

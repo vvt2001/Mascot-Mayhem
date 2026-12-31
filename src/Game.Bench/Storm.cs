@@ -68,9 +68,10 @@ public static class Storm
         int same = dice.Next(5) == 0 ? dice.Next(data.Factions.Length) : -1, level = dice.Next(6);
         int[] levels = [.. Enumerable.Range(0, n).Select(_ => level < 4 ? level : dice.Next(4))];
         int wild = plain || dice.Next(3) == 0 ? 0 : dice.Next(1, 3);
+        bool pets = dice.Next(4) > 0;
         for (int p = 0; p < wild; p++) levels[p] = -1;
-        var start = new MatchStart(map, (ulong)seed, [.. Enumerable.Range(0, n).Select(_ => same >= 0 ? same : dice.Next(data.Factions.Length))], teams, levels);
-        place.What = $"seed {seed}: {map}, factions {string.Join("", start.Factions)}, teams {(teams == null ? "-" : string.Join("", teams))}, levels {string.Join(" ", levels)}";
+        var start = new MatchStart(map, (ulong)seed, [.. Enumerable.Range(0, n).Select(_ => same >= 0 ? same : dice.Next(data.Factions.Length))], teams, levels, pets);
+        place.What = $"seed {seed}: {map}, factions {string.Join("", start.Factions)}, teams {(teams == null ? "-" : string.Join("", teams))}, levels {string.Join(" ", levels)}{(pets ? ", pets" : "")}";
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"storm_{thread}.txt"), place.What);
         var m = new Match(data, start) { Recording = false };
         place.Told = false;

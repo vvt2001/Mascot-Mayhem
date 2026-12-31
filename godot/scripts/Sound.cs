@@ -158,6 +158,7 @@ public partial class Sound(Main main) : Node
         "irystocrat" => ("voice_note", 1), "irystocrat_seraph" => ("voice_note", 0.75f),
         "hooman" => ("voice_owl", 1), "hooman_lookout" => ("voice_owl", 1.25f), "hooman_nightmare" => ("voice_owl", 0.65f),
         "sanallite" => ("voice_dog", 1), "sanallite_big" => ("voice_dog", 0.7f), "sanallite_pup" => ("voice_dog", 1.4f),
+        "ancient_arm" => ("voice_shade", 0.55f),
         _ => ("voice_otomo", 1),
     };
 
@@ -213,6 +214,7 @@ public partial class Sound(Main main) : Node
         else if (e.Type == SimEventType.Cast) _it!.Cast(m.Data.Abilities[e.What], e, at);
         else if (e.Type == SimEventType.Death) _it!.Death(e.Def, at);
         else if (e.Type == SimEventType.NukeLanded) _it!.At("verdict", at, 1.4f, 1, 45, 0.6f);
+        else if (e.Type >= SimEventType.PetNear) _it!.Pet(m, e, at);
     }
 
     /// <summary>An Abyss Tentacle dives into the ground.</summary>
@@ -223,6 +225,21 @@ public partial class Sound(Main main) : Node
 
     /// <summary>Work on a building has begun.</summary>
     public static void Placed(Main m, EntityDef d, Vector3 at) { if (!Off(m)) _it!.At(d.Faction >= 0 && m.Data.Factions[d.Faction].WarpsIn ? "warp" : "place", at); }
+
+    private void Pet(Main m, SimEvent e, Vector3 at)
+    {
+        bool giant = e.Type is not (SimEventType.Revived or SimEventType.Finished) && m.Data.Pets.Kinds[e.What].Giant;
+        switch (e.Type)
+        {
+            case SimEventType.PetCame: At("poof_big", at, 0.9f, giant ? 0.65f : 1.2f); break;
+            case SimEventType.PetLeft: case SimEventType.GiftLost: At("poof", at, 0.7f, 1.1f); break;
+            case SimEventType.PetBeaten: At("poof_big", at, 1.1f, giant ? 0.75f : 1.1f); At("roll", at, 0.7f); break;
+            case SimEventType.GiftTaken: At("cleanse", at, 1.1f, giant ? 0.85f : 1.1f); break;
+            case SimEventType.Called: At("giga", at, 1, 0.7f); At("dig", at, 1, 0.7f); break;
+            case SimEventType.Revived: At("flame", m.World.At(e.From), 0.7f, 0.9f, 120); At("merge", at, 0.5f, 1.2f, 250); break;
+            case SimEventType.Finished: At("sword", at, 0.6f, 1.35f, 90); break;
+        }
+    }
 
     private void Attack(SimEvent e, Vector3 at)
     {
@@ -236,8 +253,11 @@ public partial class Sound(Main main) : Node
             "rosarian" => ("fireball", 1, 1), "rosarian_siege" => ("fireball_big", 1.1f, 1), "grem_mech" => e.Air ? ("rocket", 0.8f, 1.1f) : ("autogun", 1, 0.85f),
             "chattini_wraith" => ("laser", 0.9f, 1), "chattini_valkyrie" => ("rocket", 1, 1), "chattini_cruiser" => ("big_laser", 1, 1),
             "adv_sunken" => ("tentacle", 1, 1), "adv_spore" => ("spore", 1, 1), "jus_turret" => ("firework", 1, 1),
-            "sapling" => ("seed", 1, 1), "brat" => ("chomp", 1, 1), "kronie" => ("orb", 1, 1), "hooman" => ("stab", 1, 1), "irystocrat_seraph" => ("sing", 1, 1), "bun" => ("bun", 1, 1),
+            "sapling" => ("seed", 1, 1), "brat" => ("sword", 1, 1), "kronie" => ("orb", 1, 1), "hooman" => ("stab", 1, 1), "irystocrat_seraph" => ("sing", 1, 1), "bun" => ("bun", 1, 1),
             "brat_pilot" => e.Air ? ("cheese", 1, 1) : ("laser", 0.8f, 1.15f), "brat_dicer" => ("dice", 0.9f, 1), "sanallite_pup" => ("comet", 0.8f, 1), "kronie_timekeeper" => ("chime", 1, 1), "pro_cannon" => ("sunbeam", 1, 1),
+            "ancient_arm" => ("tentacle", 1.1f, 0.75f), "pet_takodachi" => ("tentacle", 1.1f, 0.85f), "pet_bloop" => ("heavy", 1.1f, 0.7f), "pet_bubba" => ("bite", 1.2f, 0.6f), "pet_kotori" => ("fireball_big", 1, 0.9f), "pet_death_sensei" => ("sword", 1.1f, 0.6f),
+            "pet_geow" => ("gem", 0.9f, 1.1f), "pet_hootsie" => ("feather", 1, 0.9f), "pet_nemu" => ("orb", 0.8f, 0.8f), "pet_popo" or "pet_yorick" => ("stab", 0.9f, e.Def.Id == "pet_popo" ? 1.15f : 0.85f), "pet_immergold" => ("chime", 0.9f, 1.2f),
+            "pet_boros" or "pet_shadow" => ("bite", 0.9f, 0.85f), "pet_squeaks" or "pet_bloom_gloom" or "pet_pero" => ("bite", 0.8f, 1.35f),
             _ => ("bite", 0.8f, 1f),
         };
         At(name, at, volume, pitch);
