@@ -288,6 +288,8 @@ public partial class WorldView(Main main) : Node3D
     private Vector2I _lastPort;
     private Vector2I PortSize => ((SubViewport)GetViewport()).Size;
     public void Pan(Vector2 d) => MoveTo(_focus.X + d.X, _focus.Z + d.Y);
+    /// <summary>Pulls the ground along with the mouse, which has moved by so much in the window.</summary>
+    public void Drag(Vector2 moved) => Pan(-moved / ScreenScale / new Vector2(1, Mathf.Sin(Mathf.DegToRad(Pitch))));
     public void Zoom(int step) { _zoom = Mathf.Clamp(_zoom + step, 0, ZoomSteps.Length - 1); Pan(Vector2.Zero); }
     /// <summary>Window (UI) units per map cell.</summary>
     public float ScreenScale => main.Control.Size.Y / Camera.Size;

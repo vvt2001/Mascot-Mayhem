@@ -18,7 +18,7 @@ public static class Settings
     public static readonly int[] Speeds = [50, 75, 100, 150, 200];
 
     private static readonly ConfigFile Kept = new();
-    private static bool _full, _edge = true;
+    private static bool _full, _edge = true, _words = true;
     private static Vector2I _size = AllSizes[1];
     private static int _speed = 100;
 
@@ -34,6 +34,7 @@ public static class Settings
         if (Array.IndexOf(AllSizes, _size) < 0) _size = AllSizes[1];
         _edge = Get("camera", "edge_scroll", true);
         _speed = Mathf.Clamp(Get("camera", "speed", 100), Speeds[0], Speeds[^1]);
+        _words = Get("help", "words", true);
         ApplyWindow();
     }
 
@@ -93,6 +94,9 @@ public static class Settings
     public static bool EdgeScroll { get => _edge; set { _edge = value; Set("camera", "edge_scroll", value); } }
 
     public static int ScrollSpeed { get => _speed; set { _speed = value; Set("camera", "speed", value); } }
+
+    /// <summary>Are the words of the game explained next to the texts they are used in?</summary>
+    public static bool WordHelp { get => _words; set { _words = value; Set("help", "words", value); } }
 }
 
 /// <summary>The settings, in the main menu and in the pause menu.</summary>
@@ -123,7 +127,8 @@ public partial class SettingsPage(Action back) : CenterContainer
         rows.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
         rows.AddChild(Ui.Choice("VIEW SPEED", [.. Array.ConvertAll(Settings.Speeds, s => $"{s}%")], Array.FindIndex(Settings.Speeds, s => s >= Settings.ScrollSpeed), i => Settings.ScrollSpeed = Settings.Speeds[i], Width, Name));
         rows.AddChild(Ui.Choice("EDGE SCROLL", ["ON", "OFF"], Settings.EdgeScroll ? 0 : 1, i => Settings.EdgeScroll = i == 0, Width, Name));
-        rows.AddChild(Note("ON: push the mouse against the edge of the screen to move the view.\nThe arrow keys always work"));
+        rows.AddChild(Note("ON: push the mouse against the edge of the screen to move the view.\nIn a window it is easier to hold the mouse wheel down and drag"));
+        rows.AddChild(Ui.Choice("WORD HELP", ["ON", "OFF"], Settings.WordHelp ? 0 : 1, i => Settings.WordHelp = i == 0, Width, Name));
         HBoxContainer below = Ui.Line(4);
         below.Alignment = BoxContainer.AlignmentMode.Center;
         below.AddChild(Ui.Button("BACK", back, 110));

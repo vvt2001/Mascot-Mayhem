@@ -9,6 +9,9 @@ namespace HoloRts;
 
 public enum InputMode { Normal, Attack, BuildMenu, Place, Unload, Cast, Move, Patrol, Gather, Rally, Larvae }
 
+/// <summary>The ways to move the view.</summary>
+public enum Look { Keys, Drag, Edge, Wheel, Map, Home }
+
 /// <summary>A button of the command card. Icon and Badge are pictures in res://art; Slot is its place, 0 to 8 (-1: any).</summary>
 public sealed record Card(string Text, Key Key, Action Run, string Icon, int Slot = -1, bool Enabled = true, string Tip = "", string Badge = "", int Cost = 0, int Gas = 0, int Energy = 0, bool Lit = false, string Shows = "");
 
@@ -33,6 +36,11 @@ public partial class PlayerControl(Main main) : Control
     private readonly List<int>[] _groups = Enumerable.Range(0, 10).Select(_ => new List<int>()).ToArray();
     private int _lastGroup = -1;
     private ulong _lastGroupTime;
+    private readonly ulong[] _grouped = new ulong[10];
+    /// <summary>How often a group has been picked.</summary>
+    public int Recalled;
+    /// <summary>How much each way to move the view has been used: in cells, or how often.</summary>
+    public readonly float[] Looked = new float[Enum.GetValues<Look>().Length];
     private Vector3 _pingAt;
     private float _ping;
     private Color _pingColor;
@@ -101,7 +109,7 @@ public partial class PlayerControl(Main main) : Control
     {
         if (ev is InputEventMouseMotion motion)
         {
-            if (_middle) main.World.Pan(-motion.Relative * main.World.Camera.Size / Size.Y);
+            if (_middle) { main.World.Drag(motion.Relative); Looked[(int)Look.Drag] += motion.Relative.Length() / main.World.ScreenScale; }
             if (_dragging) QueueRedraw();
             return;
         }
@@ -109,8 +117,8 @@ public partial class PlayerControl(Main main) : Control
         AcceptEvent();
         switch (b.ButtonIndex)
         {
-            case MouseButton.WheelUp when b.Pressed: main.World.Zoom(-1); break;
-            case MouseButton.WheelDown when b.Pressed: main.World.Zoom(1); break;
+            case MouseButton.WheelUp when b.Pressed: main.World.Zoom(-1); Looked[(int)Look.Wheel]++; break;
+            case MouseButton.WheelDown when b.Pressed: main.World.Zoom(1); Looked[(int)Look.Wheel]++; break;
             case MouseButton.Middle: _middle = b.Pressed; break;
             case MouseButton.Right when b.Pressed:
                 if (Mode != InputMode.Normal) SetMode(InputMode.Normal);
@@ -735,12 +743,32 @@ public partial class PlayerControl(Main main) : Control
     /// <summary>Who is in the group with this number, some of them perhaps dead by now.</summary>
     public IReadOnlyList<int> GroupOf(int n) => _groups[n];
 
+    /// <summary>The living ones of a group that still belong to the player.</summary>
+    public Entity[] Crew(int n) => _groups[n].Count == 0 ? [] : [.. _groups[n].Select(id => Sim.Get(id)).OfType<Entity>().Where(Mine)];
+
+    /// <summary>Who stands for a group in a picture: the kind that takes the most supply in it, or of which there are the most when none takes any.</summary>
+    public static EntityDef Face(IEnumerable<Entity> crew) => crew.GroupBy(e => e.Def).OrderByDescending(g => g.Count() * g.Key.SupplyHalves).ThenByDescending(g => g.Count()).ThenBy(g => g.Key.Index).First().Key;
+
+    /// <summary>A group that has just been made or changed. For a moment, so that the player sees where it went.</summary>
+    public bool Fresh(int n) => _grouped[n] != 0 && Time.GetTicksMsec() - _grouped[n] < 700;
+
+    /// <summary>The same as its number on the keyboard, with Shift too.</summary>
+    public void Call(int n) => Group(n, false, Input.IsKeyPressed(Key.Shift));
+
     private void Group(int n, bool assign, bool add)
     {
-        if (add) { foreach (int id in Selection) if (!_groups[n].Contains(id)) _groups[n].Add(id); return; }
-        if (assign) { _groups[n].Clear(); _groups[n].AddRange(Selection); return; }
-        _groups[n].RemoveAll(id => Sim.Get(id) == null);
+        if (assign || add)
+        {
+            int[] own = [.. Selected().Where(Mine).Select(e => e.Id)];
+            if (own.Length == 0 && Selection.Count > 0) return;   // an enemy or a resource is only looked at
+            if (assign) _groups[n].Clear();
+            _groups[n].AddRange(own.Except(_groups[n]).ToArray());
+            _grouped[n] = Time.GetTicksMsec();
+            return;
+        }
+        _groups[n].RemoveAll(id => Sim.Get(id) is not { } e || !Mine(e));
         if (_groups[n].Count == 0) return;
+        Recalled++;
         SetMode(InputMode.Normal);
         Selection.Clear();
         Selection.AddRange(_groups[n]);
@@ -761,10 +789,11 @@ public partial class PlayerControl(Main main) : Control
         foreach (List<int> l in (List<int>[])[Selection, .. _groups]) { l.Clear(); for (int n = r.ReadInt32(); n > 0; n--) l.Add(r.ReadInt32()); }
     }
 
-    private void GoHome()
+    public void GoHome()
     {
+        Looked[(int)Look.Home]++;
         Entity? hq = Sim.Entities.FirstOrDefault(e => e.Alive && e.Owner == main.Human && (e.Def.IsHq || e.Aloft && main.Data.Entities[e.Def.Lands].IsHq));
-        if (hq != null) main.World.Focus(main.World.At(hq.Pos));
+        if (hq != null) main.World.Focus(main.World.At(hq.Pos) + (main.Hud?.Lesson?.Aside ?? Vector3.Zero));
     }
 
     // ---- Per frame ----
@@ -778,20 +807,26 @@ public partial class PlayerControl(Main main) : Control
         if (Input.IsPhysicalKeyPressed(Key.Right)) pan.X++;
         if (Input.IsPhysicalKeyPressed(Key.Up)) pan.Y--;
         if (Input.IsPhysicalKeyPressed(Key.Down)) pan.Y++;
-        if (EdgeScroll && Settings.EdgeScroll && GetWindow().HasFocus() && !_dragging && new Rect2(Vector2.Zero, Size).HasPoint(mouse))
+        bool keys = pan != Vector2.Zero;
+        if (EdgeScroll && Settings.EdgeScroll && GetWindow().HasFocus() && !_dragging && !_middle && new Rect2(Vector2.Zero, Size).HasPoint(mouse))
         {
             if (mouse.X < 6) pan.X--;
             if (mouse.X > Size.X - 6) pan.X++;
             if (mouse.Y < 6) pan.Y--;
             if (mouse.Y > Size.Y - 6) pan.Y++;
         }
-        if (pan != Vector2.Zero) main.World.Pan(pan * main.World.Camera.Size * 1.1f * Settings.ScrollSpeed / 100 * (float)delta);
+        if (pan != Vector2.Zero)
+        {
+            pan *= main.World.Camera.Size * 1.1f * Settings.ScrollSpeed / 100 * (float)delta;
+            main.World.Pan(pan);
+            Looked[(int)(keys ? Look.Keys : Look.Edge)] += pan.Length();
+        }
         if (Mode == InputMode.Place)
         {
             (int x, int y) = Site(main.World.GroundAt(mouse));
             main.World.ShowGhost(_placing, x, y, Sim.CanPlace(_placing!, main.Human, x, y));
         }
-        MouseDefaultCursorShape = Targeting || Mode is InputMode.Cast or InputMode.Gather or InputMode.Unload ? CursorShape.Cross : CursorShape.Arrow;
+        MouseDefaultCursorShape = _middle ? CursorShape.Drag : Targeting || Mode is InputMode.Cast or InputMode.Gather or InputMode.Unload ? CursorShape.Cross : CursorShape.Arrow;
     }
 
     public void DrawMarkers(Batch markers, float dt)

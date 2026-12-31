@@ -29,8 +29,16 @@ public partial class Hud(Main main) : Control
     public Rect2 MinimapArea => _console.MinimapArea;
     /// <summary>Middle of a button of the command card, 0 to 8, in window coordinates.</summary>
     /// <summary>For screenshots: the number of a button, or a spot such as 300,400.</summary>
-    public void PointAt(string what) { if (what.Split(',') is [var x, var y]) _console.Pointer = new Vector2(float.Parse(x), float.Parse(y)); else _console.PointAt(int.Parse(what)); }
+    public void PointAt(string what) { if (what == "") _console.Pointer = null; else if (what.Split(',') is [var x, var y]) _console.Pointer = new Vector2(float.Parse(x), float.Parse(y)); else _console.PointAt(int.Parse(what)); }
     public Vector2 ButtonAt(int slot) => _console.ButtonAt(slot);
+    /// <summary>Middle of the picture of a group, in window coordinates, or null when it is not there.</summary>
+    public Vector2? GroupAt(int n) => _console.GroupAt(n);
+    /// <summary>Where the words Penlight, Kirameki and Supply stand for themselves, in the pixels of the console.</summary>
+    public readonly List<(string Word, Control[] Parts)> Purse = [];
+    /// <summary>A word somebody has asked about, and where its box goes: the upper left corner.</summary>
+    public (Word Word, Vector2 At)? Asked;
+    /// <summary>The words that are explained right now.</summary>
+    public IReadOnlyList<Word> Explained => _console.Explained;
 
     public Hud() : this(null!) { }
 
@@ -48,13 +56,11 @@ public partial class Hud(Main main) : Control
         layer.Root.AddChild(top);
         HBoxContainer bar = Ui.Line(4);
         top.AddChild(bar);
-        bar.AddChild(Icon("penlight"));
-        bar.AddChild(_penlight = Number(34));
-        bar.AddChild(Icon("kirameki"));
-        bar.AddChild(_kirameki = Number(34));
-        bar.AddChild(Icon("supply"));
-        bar.AddChild(_supply = Number(46));
+        Known("Penlight", Icon("penlight"), _penlight = Number(34));
+        Known("Kirameki", Icon("kirameki"), _kirameki = Number(34));
+        Known("Supply", Icon("supply"), _supply = Number(46));
         bar.AddChild(_clock = Number(28));
+        void Known(string word, params Control[] parts) { foreach (Control c in parts) bar.AddChild(c); Purse.Add((word, parts)); }
         top.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 2);
         top.GrowHorizontal = GrowDirection.Begin;
         if (main.Replay != null)
@@ -629,7 +635,7 @@ public partial class Minimap(Main main) : Control
         {
             _drag = l.Pressed && !main.Control.Targeting;
             if (l.Pressed && main.Control.Targeting) main.Control.TargetClick(At(l.Position), null, l.ShiftPressed);
-            else if (l.Pressed) main.World.Focus(At(l.Position));
+            else if (l.Pressed) { main.World.Focus(At(l.Position)); main.Control.Looked[(int)Look.Map]++; }
         }
         else if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } r) main.Control.SmartOrder(At(r.Position), null, r.ShiftPressed);
         else if (ev is InputEventMouseMotion m && _drag) main.World.Focus(At(m.Position));

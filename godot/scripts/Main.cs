@@ -705,6 +705,18 @@ public partial class Main : Node3D
                 while (Jumping >= 0) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 Held = true;
             }
+            // --groups=ruffian*6+jailbird*2,chattini*8: that many of them next to the base, in the groups 1, 2, ...
+            if (_args.TryGetValue("groups", out string? teamed))
+            {
+                foreach ((int n, string[] crew) in teamed.Split(',').Select((g, i) => (i + 1, g.Split('+'))))
+                {
+                    Control.Selection.Clear();
+                    foreach (string[] part in crew.Select(c => c.Split('*')))
+                        for (int i = 0; i < int.Parse(part[1]); i++) Control.Selection.Add(Sim.SpawnNear(Data.Entities.First(d => d.Id == part[0]), 0, GameSim.CellCenter(28, 97)).Id);
+                    GetViewport().PushInput(new InputEventKey { PhysicalKeycode = Key.Key0 + n, Keycode = Key.Key0 + n, CtrlPressed = true, Pressed = true }, true);
+                }
+                TickOnce();
+            }
             if (_args.ContainsKey("pause")) Hud.TogglePause();
             if (_args.TryGetValue("page", out string? open)) Hud.OpenPage(open);
             if (_args.ContainsKey("result")) Hud.ShowResult(int.Parse(_args["result"]));

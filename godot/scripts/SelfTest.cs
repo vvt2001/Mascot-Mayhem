@@ -187,6 +187,8 @@ public sealed class SelfTest(Main main)
         main.Control.Selection.Clear();
         await Press(Key.Key5);
         Check(main.Control.Selection.Order().SequenceEqual(two.Select(e => e.Id).Order()), "Ctrl+5, then Shift+5 with another unit: 5 picks both");
+        await Groups();
+        await Explanations(hq);
         Entity scout = main.Sim.SpawnNear(prey.Def, 0, GameSim.CellCenter(80, 60)), foe = main.Sim.SpawnNear(prey.Def, 1, GameSim.CellCenter(82, 60));
         Tick(60);
         await Frames(3);
@@ -576,7 +578,23 @@ public sealed class SelfTest(Main main)
         await Click(Middle("SETTINGS"));
         Check(Shown().Any(c => c is Button { Text: "LOG FOLDER" }), "the settings lead to the log as well");
         Tidy("the settings in a small window");
-        main.GetWindow().Size = new Vector2I(1600, 900);
+        await Press(Key.Escape);
+        await Click(Middle("HOW TO PLAY"));
+        foreach (Vector2I size in (Vector2I[])[new(1280, 720), new(1600, 900)])
+        {
+            main.GetWindow().Size = size;
+            await Frames(3);
+            Vector2 tab = Middle("BASICS");
+            foreach (string sheet in (string[])["MOUSE AND KEYS", "WORDS", "BASICS"])
+            {
+                await Click(Middle(sheet));
+                await Frames(3);
+                Tidy($"HOW TO PLAY, {sheet}, in a window of {size.X}");
+                Check(Middle("BASICS") == tab, "and the tabs stay where they are");
+            }
+        }
+        await Press(Key.Escape);
+        Check(Shown().Any(c => c is Button { Text: "TUTORIAL" }), "Esc goes back to the title");
         main.ShowMenu();
         await Frames(3);
 
@@ -620,6 +638,72 @@ public sealed class SelfTest(Main main)
     }
 
     private static bool Heard(string sound) => Sound.Played.ContainsKey(sound);
+
+    /// <summary>The pictures of the groups above the small map. Group 5 is there already.</summary>
+    private async Task Groups()
+    {
+        await Frames(2);
+        Check(Enumerable.Range(0, 10).Where(n => main.Hud.GroupAt(n) != null).SequenceEqual([5]), "group 5 has a picture, and no other number");
+        Entity[] pack = [.. Enumerable.Range(0, 5).Select(i => Unit("ruffian", 30 + i, 104)), Unit("jailbird", 30, 106), Unit("jailbird", 32, 106)];
+        Choose(pack);
+        await Press(Key.Key2, ctrl: true);
+        Check(main.Control.Crew(2).Length == 7 && PlayerControl.Face(main.Control.Crew(2)).Id == "jailbird", "two Jailbirds (4 supply) stand for a group with five Ruffians (2.5)");
+        Entity[] more = [.. Enumerable.Range(0, 4).Select(i => Unit("ruffian", 34 + i, 106))];
+        Choose(more);
+        await Press(Key.Key2, shift: true);
+        pack = [.. pack, .. more];
+        Check(PlayerControl.Face(main.Control.Crew(2)).Id == "ruffian", "with four Ruffians more (4.5) it is a Ruffian");
+        main.Control.Selection.Clear();
+        await Frames(2);
+        Rect2 map = main.Hud.MinimapArea;
+        Vector2 at = main.Hud.GroupAt(2) ?? default, other = main.Hud.GroupAt(5) ?? default;
+        Check(at.X < other.X && other.X < map.End.X && at.Y < map.Position.Y && at.Y == other.Y, $"the pictures stand above the small map in the order of their numbers ({at}, {other}, {map})");
+        await Click(at);
+        Check(main.Control.Selection.Order().SequenceEqual(pack.Select(e => e.Id).Order()), $"a click on the picture picks the group ({main.Control.Selection.Count})");
+        await Seconds(0.5);
+        main.World.Focus(new Vector3(100, 0, 20));
+        await Click(at);
+        Check(!main.World.OnScreen(pack[0].Pos), "one click leaves the view where it is");
+        await Click(at);
+        Check(main.World.OnScreen(pack[0].Pos), "two clicks go there");
+        Entity foe = Unit("otomo_marine", 40, 104, 1);
+        Choose(foe);
+        await Press(Key.Key2, ctrl: true);
+        Check(main.Control.Crew(2).Length == pack.Length, "an enemy cannot be put into a group");
+        pack[0].Owner = 1;
+        Check(main.Control.Crew(2).Length == pack.Length - 1, "who changes sides is out of it");
+        main.Control.Selection.Clear();
+        foreach (Entity e in pack.Append(foe)) { e.Hp = Fix.Zero; e.Alive = false; }
+        await Frames(2);
+        Check(main.Hud.GroupAt(2) == null && main.Hud.GroupAt(5) == at, "nobody is left: the picture goes, and the next one moves up");
+        async Task Seconds(double s) { ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); while (Time.GetTicksMsec() < end) await Frames(1); }
+    }
+
+    /// <summary>The boxes that say what a word means.</summary>
+    private async Task Explanations(Entity hq)
+    {
+        async Task<string> At(string where) { main.Hud.PointAt(where); await Frames(3); return string.Join(' ', main.Hud.Explained.Select(w => w.Name)); }
+        Choose(hq);
+        Check(await At("0") == "Hatchling", $"the button for hatchlings explains them ({await At("0")})");
+        await Press(Key.Q);
+        Check(await At("0") == "Supply Penlight", $"a unit with a price: what supply and Penlight are ({await At("0")})");
+        Settings.WordHelp = false;
+        Check(await At("0") == "", "WORD HELP off: nothing");
+        foreach ((string word, Control[] parts) in main.Hud.Purse)
+        {
+            Vector2 at = parts[0].GetGlobalRect().GetCenter();
+            Check(await At($"{(int)at.X},{(int)at.Y}") == word, $"but {word} at the top right is always explained");
+        }
+        Settings.WordHelp = true;
+        main.Hud.PointAt("");
+        await Press(Key.Escape);
+        string In(string text) => string.Join(' ', Words.In(text).Select(w => w.Name));
+        Check(In("Lookout: sees hidden units") == "Lookout Hidden" && In("Needs the power of a Hope Crystal close by") == "Power" && In("+50 energy for Bookwyrms") == "Energy" && In("Teaches Chattini Scientists Power Cut") == "" && In("Hooman Lookouts see farther") == ""
+            && In("Place on a Kirameki Spring so workers can harvest Kirameki") == "Kirameki", "words are found where they mean what is explained, and only there");
+        foreach (Word w in Words.All)
+            if (w.Icon != "" && !ResourceLoader.Exists($"res://art/{w.Icon}.png") || Enumerable.Range(-1, 4).Any(f => Words.About(w, main.Data, f) is var s && (s.Contains('{') || s.Length > 150))) Check(false, $"the word {w.Name} has a picture and a text");
+        main.Control.Selection.Clear();
+    }
 
     /// <summary>Every unit and every ability has a sound file, and what the player cannot see is silent.</summary>
     private void Sounds()
@@ -706,7 +790,37 @@ public sealed class SelfTest(Main main)
         main.Control.EdgeScroll = main.Running = false;
         GameSim Sim() => main.Sim;
         (int Now, int All) At() => main.Hud.Lesson!.At;
-        Check(main.Learning && At().Now == 1 && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+        Check(main.Learning && At() == (1, 15) && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+
+        // Every task has room for its text, in the smallest window too, and none of it lies on the console
+        foreach (Vector2I size in (Vector2I[])[new(1280, 720), new(1600, 900)])
+        {
+            main.GetWindow().Size = size;
+            await Frames(3);
+            for (int task = 1; task <= At().All; task++)
+            {
+                main.Hud.Lesson!.Go(task);
+                await Frames(4);
+                Rect2 panel = main.Hud.Lesson.Panel;
+                float floor = main.Hud.Lesson.Size.Y - (task >= 13 ? 186 : 151);
+                string cut = string.Join(", ", main.Hud.Lesson.FindChildren("*", "Label", true, false).OfType<Label>().Where(l => l.IsVisibleInTree() && l.Text != "" && (!panel.Encloses(l.GetGlobalRect()) || l.GetLineCount() > l.GetVisibleLineCount())).Select(l => l.Text));
+                Check(panel.End.Y <= floor && panel.Size.X < 330 && cut == "", $"task {task} fits into a window of {size.X} ({panel.Size}, {floor - panel.End.Y} left) {cut}");
+            }
+        }
+        main.Hud.Lesson!.Go(1);
+        await Frames(3);
+
+        // A word in the text
+        Rect2 text = main.Hud.Lesson.Panel;
+        Vector2[] on = [.. Enumerable.Range(0, (int)(text.Size.X * text.Size.Y)).Select(i => text.Position + new Vector2(i % (int)text.Size.X, i / (int)text.Size.X)).Where(p => main.Hud.Lesson.WordAt(p) != null)];
+        // Penlight stands there twice, 8 letters of 5 or 6 pixels each on a line of 11
+        Check(on.Length is > 2 * 40 * 9 and < 2 * 50 * 13 && on.All(p => main.Hud.Lesson.WordAt(p)!.Name == "Penlight"), $"the text knows where its words are ({on.Length} pixels)");
+        main.Hud.Lesson.Pointer = on[0] + new Vector2(5, 3);
+        await Frames(3);
+        Check(main.Hud.Asked is { Word.Name: "Penlight" } && main.Hud.Explained.Count == 1, $"the mouse on the word Penlight brings up what it is ({main.Hud.Asked?.Word.Name})");
+        main.Hud.Lesson.Pointer = null;
+        await Click(Middle("NEXT"));
+        Check(At().Now == 2 && main.Hud.Asked == null, "NEXT goes on to the first task");
 
         // How fast the view moves
         async Task<float> Travel(int speed)
@@ -726,18 +840,47 @@ public sealed class SelfTest(Main main)
         float slow = await Travel(50), fast = await Travel(200);
         Check(slow > 0.5f && fast > slow * 2.5f, $"VIEW SPEED counts ({slow:F1} and {fast:F1} cells)");
         Settings.ScrollSpeed = 100;
-        await Reach(2, "looking around");
+        await Seconds(0.3);
+        Check(At().Now == 2 && main.Hud.Lesson.Shown.Done == 1, $"one way to move the view is not enough ({main.Hud.Lesson.Shown.Done})");
+        main.World.Focus(new Vector3(60, 0, 60));
+        await Frames(2);
+        Vector2 hold = new(900, 300), pull = new(140, -90);
+        Vector3 held = main.World.GroundAt(hold);
+        Button_(hold, MouseButton.Middle, true);
+        for (int i = 1; i <= 10; i++) main.GetViewport().PushInput(new InputEventMouseMotion { Position = hold + pull * i / 10, GlobalPosition = hold + pull * i / 10, Relative = pull / 10, ButtonMask = MouseButtonMask.Middle }, true);
+        Button_(hold + pull, MouseButton.Middle, false);
+        await Frames(2);
+        Vector3 now = main.World.GroundAt(hold + pull);
+        Check(new Vector2(now.X - held.X, now.Z - held.Z).Length() < 0.4f, $"the ground stays under the mouse while the wheel is held down ({held} {now})");
+        await Reach(3, "looking around in two ways");
 
+        Vector3 before = main.World.Where.At;
+        await ClickArrow();
+        Check(main.World.Where.At.DistanceTo(before) > 3, "the arrow points at the small map, and a click there moves the view");
+        await Seconds(0.3);
         await Press(Key.Backspace);
-        await Drag(new Vector2(1400, 60), new Vector2(200, 560));   // not across the text in the corner, which keeps clicks to itself
-        await Reach(3, "a box around the workers");
+        await Reach(4, "to the small map and back");
 
         Entity hall = Mine(e => e.Def.IsHq)[0];
+        Check(Screen(main.World.At(hall.Pos)).X > main.Hud.Lesson.GetGlobalTransformWithCanvas().X.X * main.Hud.Lesson.Panel.End.X, "the base lies beside the text");
+        await ClickArrow();
+        await Reach(5, "a worker is chosen");
+        await ClickArrow(MouseButton.Right);
+        Tick(1);
+        Check(main.Control.Selected().Single().Order.Type == OrderType.Move, "the arrow points at free ground");
+        await Seconds(0.3);
+        await ClickArrow(MouseButton.Right);
+        Tick(1);
+        await Reach(6, "to free ground and back to work");
+
+        await Drag(new Vector2(1400, 60), new Vector2(200, 560));   // not across the text in the corner, which keeps clicks to itself
+        await Reach(7, "a box around the workers");
+
         await ClickArrow();
         Check(main.Control.Selection.SequenceEqual([hall.Id]), "the arrow points at the Hall");
         await ClickArrow(MouseButton.Right);
         Tick(1);
-        await Reach(4, "then at a Penlight, where the workers shall go");
+        await Reach(8, "then at a Penlight, where the workers shall go");
 
         for (int i = 0; i < 200 && Mine(e => e.Def.IsWorker).Length < 8; i++)
         {
@@ -745,12 +888,12 @@ public sealed class SelfTest(Main main)
             Tick(24);
         }
         Check(Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather).Length == 8, "eight workers, all of them at work");
-        await Reach(5, "eight workers");
+        await Reach(9, "eight workers");
 
         await Raise("jus_supply", Key.W, 100, false);
-        await Reach(6, "a Rose Garden");
+        await Reach(10, "a Rose Garden");
         await Raise("jus_barracks", Key.A, 150, true);
-        await Reach(7, "a Training Ground");
+        await Reach(11, "a Training Ground");
         Entity spring = Sim().Entities.Where(e => e.Alive && e.Def.IsGeyser).MinBy(e => (e.Pos - hall.Pos).LengthSquared.Raw)!;
         await Raise("jus_gas", Key.E, 100, false, spring);
         Entity pump = Mine(e => e.Def.IsRefinery)[0];
@@ -760,7 +903,7 @@ public sealed class SelfTest(Main main)
         Choose([builder, .. Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e != builder)[..2]]);   // the builder should have stayed
         await ClickArrow(MouseButton.Right);
         for (int i = 0; i < 40 && Sim().Players[0].Gas == 0; i++) Tick(24);
-        await Reach(8, "the first Kirameki");
+        await Reach(12, "the first Kirameki");
 
         main.Control.Selection.Clear();
         await Seconds(0.3);
@@ -779,17 +922,22 @@ public sealed class SelfTest(Main main)
             if (Sim().Players[0].Minerals >= 50 && ground.TrainQueue.Count + Mine(e => e.Def.Id == "otomo_marine").Length < 6) await Press(Key.Q);
             Tick(24);
         }
-        await Reach(9, "six Riflemen");
+        await Reach(13, "six Riflemen");
 
         // Put away and taken up again
         await Press(Key.F5);
         main.LoadGame(Archive.Read(Archive.List(false).First(e => e.Info.Kind == "quick").Path));
         main.Running = main.Control.EdgeScroll = false;
         await Seconds(0.5);
-        Check(main.Learning && At().Now == 9 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
+        Check(main.Learning && At().Now == 13 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
         Choose(Mine(e => e.Def.Id == "otomo_marine"));
         await Press(Key.Key1, true);
-        await Reach(10, "a group");
+        main.Control.Selection.Clear();
+        await Seconds(0.5);
+        Check(At().Now == 13 && main.Hud.Lesson!.Shown.Done == 2, $"the group is made, but nobody has used it yet ({main.Hud.Lesson!.Shown.Done})");
+        await ClickArrow();
+        Check(main.Control.Selection.Count == 6, "the arrow points at the picture of the group");
+        await Reach(14, "a group");
 
         main.Control.Selection.Clear();
         await Press(Key.Key1);
@@ -800,7 +948,7 @@ public sealed class SelfTest(Main main)
         Entity foe = Sim().Entities.First(e => e.Alive && e.Owner == 1 && e.Def.IsHq);
         Check(Mine(e => e.Order.Type == OrderType.AttackMove && (e.Order.Goal - foe.Pos).LengthSquared < Fix.FromInt(25)).Length == 6, "the arrow on the small map points at the enemy base");
         for (int i = 0; i < 200 && !Mine(e => e.Def.Id == "otomo_marine" && (e.Pos - foe.Pos).LengthSquared < Fix.FromInt(200)).Any(); i++) Tick(24);
-        await Reach(11, "at the enemy base");
+        await Reach(15, "at the enemy base");
         Check(Sim().Players[1].Done is { Made: 4, Built: 1 }, $"four Ruffians guard it ({Sim().Players[1].Done.Made})");
         int arrived = Sim().Tick;
         main.Running = true;   // the last tick has to come by itself, for the table
@@ -829,8 +977,9 @@ public sealed class SelfTest(Main main)
         await Click(Middle("TUTORIAL"));
         await Frames(3);
         main.Running = false;
+        await Click(Middle("NEXT"));
         await Click(Middle("SKIP"));
-        Check(At().Now == 2, "SKIP goes on to the next task");
+        Check(At().Now == 3, "SKIP goes on to the next task");
         await Press(Key.F10);
         await Click(Middle("SETTINGS"));
         Check(Lit() == "BACK" && main.Paused, "the settings open from the pause menu too");

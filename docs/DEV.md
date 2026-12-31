@@ -20,11 +20,12 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/shaders`: how the pictures are drawn. Colours are reckoned as light: wrap every picture that is read in `light_of()` and every result in `shown()` (`colors.gdshaderinc`). Vulkan and Direct3D 12 would look right without it, but not OpenGL, which Godot falls back to on old graphics cards. After a change, compare the two with the pictures described below.
 - `godot/art/sfx`: sound effects, synthesised by `python art-src/sfx/make_sfx.py` without any samples. Every sound is a short function in that file.
 - `godot/scripts/Sound.cs`: decides when to play which sound.
-- `godot/scripts/Console.cs`: the console at the bottom of the screen: minimap, portrait of the selected unit, 9 buttons. `PlayerControl.cs` decides which button holds which order.
+- `godot/scripts/Console.cs`: the console at the bottom of the screen: minimap, pictures of the groups, portrait of the selected unit, 9 buttons, tooltips. `PlayerControl.cs` decides which button holds which order.
+- `godot/scripts/Words.cs`: the words of the game that somebody new cannot know, what they mean and how to find them in a text. A word added there turns up in the tooltips, the tutorial and the WORDS page by itself.
 - `src/Game.Sim/Sim.Promise.cs`: what only Promise has: shields, the power field of the Hope Crystal, two units that become one, the buns and pups that units make themselves, and the abilities of the faction.
 - `src/Game.Sim/Sim.Moving.cs`: buildings that fly, buildings that burn and tunnels. `SimpleAi.Moving.cs`: how the computer uses them.
 - `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: a match with its record of orders, the files of saved games and replays, and how the whole state of a match is packed. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: storing the files, the page that lists them, the time line of a replay.
-- `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu.
+- `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu. `Ui.Keys("Ctrl + 1")` and `Ui.Keys("A then @left")` make pictures of keys and of the mouse.
 - `godot/scripts/Settings.cs`: what the player can set, the page for it and the file it is kept in. `Score.cs`: the table at the end of a match; the numbers are counted in `Player.Done` (`Tally` in `src/Game.Sim/Entity.cs`). `Tutorial.cs`: the tasks of the tutorial, each with its text, what the arrow points at and when it is done.
 - `godot/scripts/Journal.cs`: the log of each run, see Log below. `Storm.cs`: random matches with random clicks and keys, to find errors of the picture and the console. `src/Game.Bench/Storm.cs` does the same for the rules alone, and `Monkey.cs` is the senseless player of both.
 - `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
@@ -80,6 +81,7 @@ godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate 
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
 godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000 --fight=26          # picture of a battle, as soon as 26 units are fighting
 godot_console --path . -- --shot=picture.png --tutorial=6 --select=otomo_worker --build              # picture of a task of the tutorial
+godot_console --path . -- --shot=picture.png --faction=0 --play --ticks=300 --groups=ruffian*6+jailbird*1,pebble*8 --hover=2    # groups 1 and 2, and the mouse on the third button
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # frame by frame while everybody shoots
 godot_console --path . -- --shot=picture.png --faction=1 --play --ticks=10 --parade=moving --focus=63,53 --wait=30       # flying and burning buildings and a tunnel
 godot_console --path . -- --shot=picture.png --ticks=10 --parade=slopes --zoom=0                        # scan, storm and other rings on the ground, on ramps
@@ -100,11 +102,12 @@ SETTINGS in the main menu or while paused. Every change works at once and is kep
 - **Sound**: off, 25, 50, 75 or 100.
 - **Screen**: full screen, or a window of a size that fits on the screen. `F11` or `Alt` + `Enter` switches between the two at any time. In full screen the mouse cannot leave the game, so that the edges work with a second monitor too.
 - **View speed**: how fast the arrow keys and the edges move the view.
-- **Edge scroll**: whether the mouse moves the view at the edge of the screen.
+- **Edge scroll**: whether the mouse moves the view at the edge of the screen. In a window it is easier to hold the mouse wheel down and drag.
+- **Word help**: whether tooltips come with boxes that explain the words in them.
 
 ## Tutorial
 
-TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives one task after another and an arrow points at the right place; SKIP goes on without doing it. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 15 tasks, one after another, and an arrow points at the right place; SKIP goes on without doing it. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
 
 ## End of a match
 
@@ -124,7 +127,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
 - In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
 - The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
-- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (saves of 0.9.0 and 0.9.1 open in 0.9.2 that way).
+- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (saves of 0.9.0 and 0.9.1 open in later versions that way).
 
 ## Log
 
@@ -386,7 +389,10 @@ There are only effects so far, no music and no voices. The mascots make short no
 
 ## Controls
 
-The command card has 9 buttons as in StarCraft, with the key in the corner of each. Point at a button to see its price and what it does.
+- Left click selects, twice everybody of that kind on the screen. Hold the left button and drag for a box. `Shift` adds to the selection.
+- To move the view: hold the mouse wheel down and drag the ground (best in a window), the arrow keys, the edge of the screen, or a click on the minimap. Turn the wheel to zoom.
+
+The command card has 9 buttons as in StarCraft, with the key in the corner of each. Point at a button to see its price and what it does. Words with a meaning of their own (Penlight, Supply, Lookout, ...) are explained in boxes next to it, as on a playing card; WORD HELP in the settings turns that off. The numbers at the upper right explain themselves the same way.
 
 - Units: `M` move, `S` stop, `A` attack, `P` patrol, `H` hold position. Workers: `G` gather, `R` repair (Justice), `B` basic buildings, `V` advanced buildings.
 - Buttons for training, building and research use the key at their place on the keyboard: `Q W E` / `A S D` / `Z X C`.
@@ -400,7 +406,7 @@ The command card has 9 buttons as in StarCraft, with the key in the corner of ea
 - Advent: select an Escape Tunnel, press `D` and choose a place on Gloom for the other end. Right click on either end with ground units to go through.
 - Right click on your own transport or bunker to go inside. Justice workers: right click on a damaged building or machine of yours to repair it.
 - `F5`: quick save. `F11`: full screen on and off.
-- `Ctrl` + number: set a group. `Shift` + number: add the selected units to it. Number: select the group, twice to jump there.
+- `Ctrl` + number: set a group. `Shift` + number: add the selected units to it. Number: select the group, twice to jump there. Every group has a picture above the minimap: the kind of unit in it that takes up the most supply, and how many units it has. A click does the same as the number, `Shift` + click adds the group to the selection.
 - Under attack, the minimap shows a ping: red for buildings, orange for workers, yellow for fighters. `Space` jumps to the latest alarm, again for the one before; without an alarm it goes to the main base. `Backspace` always goes to the main base.
 - New units, finished buildings and finished upgrades send a round wave over the minimap and the ground: green for units, blue for buildings, purple for upgrades. The bigger the unit, the wider and longer the wave.
 - Idle units help when one of your units or buildings within their sight (at least 8 cells) is attacked. Units on hold (`H`), units on the move and workers do not.

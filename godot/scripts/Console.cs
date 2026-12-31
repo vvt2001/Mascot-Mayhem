@@ -37,6 +37,8 @@ public partial class Console(Main main) : Control
     public Rect2 MinimapArea => _minimap.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, _minimap.Size);
     /// <summary>Middle of a button of the command card, 0 to 8, in window coordinates.</summary>
     public Vector2 ButtonAt(int slot) => GetGlobalTransformWithCanvas() * SlotRect(slot).GetCenter();
+    public Vector2? GroupAt(int n) => Groups().Where(g => g.Number == n).Select(g => (Vector2?)(GetGlobalTransformWithCanvas() * g.At.GetCenter())).FirstOrDefault();
+    public readonly List<Word> Explained = [];
 
     // ---- Layout ----
 
@@ -55,6 +57,19 @@ public partial class Console(Main main) : Control
     private Rect2 MenuTab => new(Size.X - RightWidth + 26, Right.Position.Y - 13, 74, 15);
     private Rect2 SlotRect(int i) => new(Right.Position + new Vector2(Edge + i % 3 * (Slot + Gap), Crest + i / 3 * (Slot + Gap)), new Vector2(Slot, Slot));
 
+    /// <summary>The groups that have somebody in them, side by side above the minimap, in the order of the keys.</summary>
+    private IEnumerable<(int Number, Entity[] Crew, Rect2 At)> Groups()
+    {
+        const int side = 32;
+        float x = 4;
+        for (int i = 1; i <= 10; i++)
+        {
+            if (main.Control.Crew(i % 10) is not { Length: > 0 } crew) continue;
+            yield return (i % 10, crew, new Rect2(x, Left.Position.Y - side - 3, side, side));
+            x += side + 2;
+        }
+    }
+
     public override void _Ready()
     {
         Ui.Cover(this);
@@ -65,7 +80,7 @@ public partial class Console(Main main) : Control
     }
 
     /// <summary>Clicks beside the console go to the game.</summary>
-    public override bool _HasPoint(Vector2 p) => Left.HasPoint(p) || Right.HasPoint(p) || Middle.HasPoint(p) || Wall.HasPoint(p) || !main.Demo && MenuTab.HasPoint(p);
+    public override bool _HasPoint(Vector2 p) => Left.HasPoint(p) || Right.HasPoint(p) || Middle.HasPoint(p) || Wall.HasPoint(p) || !main.Demo && MenuTab.HasPoint(p) || Groups().Any(g => g.At.HasPoint(p));
 
     public override void _Process(double delta)
     {
@@ -135,6 +150,13 @@ public partial class Console(Main main) : Control
         return lines;
     }
 
+    /// <summary>The same with every word that can be explained in the colour for that.</summary>
+    private void WriteLit(string text, float x, float y, Color color)
+    {
+        Write(text, x, y, color);
+        foreach ((int from, int length, _) in Words.Spots(text)) Write(text.Substring(from, length), x + Wide(text[..from]), y, Words.Lit);
+    }
+
     private void Bar(Rect2 at, float part, Color color)
     {
         DrawRect(at.Grow(1), Ui.Ink);
@@ -178,7 +200,66 @@ public partial class Console(Main main) : Control
         else if (_selected.Count > 1) Many(inside);
         else if (main.Demo) Write(main.Replay != null ? "REPLAY" : "WATCHING AI VS AI", inside.Position.X, inside.Position.Y + 44, Ui.Dim, inside.Size.X, HorizontalAlignment.Center);
         CommandCard();
+        GroupBar();
+        Explained.Clear();
         if (_tip != null) ShowTip(_tip);
+        else if (!main.Paused) Ask();
+    }
+
+    /// <summary>A click on a picture picks the group, just like its number on the keyboard. Two clicks go there.</summary>
+    private void GroupBar()
+    {
+        foreach ((int n, Entity[] crew, Rect2 at) in Groups())
+        {
+            bool hot = Hover(at), chosen = crew.Length == _selected.Count && crew.All(e => main.Control.IsSelected(e.Id));
+            Frame(_look + (hot || chosen || main.Control.Fresh(n) ? "_slot_on" : "_slot"), at);
+            DrawTexture(Picture(PictureOf(PlayerControl.Face(crew), "small")), at.Position + new Vector2(2, 2));
+            DrawRect(new Rect2(at.Position + new Vector2(2, 2), Wide($"{n}") + 3, 10), new Color(Ui.Ink, 0.75f));
+            Write($"{n}", at.Position.X + 3, at.Position.Y + 2, Fair);
+            DrawRect(new Rect2(at.End - new Vector2(Wide($"{crew.Length}") + 5, 12), Wide($"{crew.Length}") + 3, 10), new Color(Ui.Ink, 0.75f));
+            Write($"{crew.Length}", at.Position.X, at.End.Y - 12, Text, 28, HorizontalAlignment.Right);
+            _buttons.Add((at, () => main.Control.Call(n)));
+            if (hot) Point(new Tip($"Group {n}", string.Join("\n", crew.GroupBy(e => e.Def).OrderByDescending(g => g.Count() * g.Key.SupplyHalves).Select(g => $"{g.Count()} {g.Key.Name}")) + "\nClick: choose them. Click twice: look there", $"{n}"), new Vector2(at.Position.X + 180, at.Position.Y - 3));
+        }
+    }
+
+    // ---- What the words mean ----
+
+    private const int WordWidth = 166;
+    private int Faction => Sim.Players[main.Human].Faction;
+
+    /// <summary>A box for a word, like those next to a playing card. Returns how high it is. up: the corner is the lower left one.</summary>
+    private float Explain(Word w, Vector2 corner, bool up = false)
+    {
+        const int pad = 6;
+        List<string> lines = Wrap(Words.About(w, main.Data, Faction), WordWidth - pad * 2);
+        float height = pad * 2 + 10 + lines.Count * 10;
+        if (up) corner.Y -= height;
+        if (corner.Y < 1) return 0;
+        Explained.Add(w);
+        corner = new Vector2(Mathf.Clamp(corner.X, 2, Size.X - WordWidth - 2), corner.Y).Round();
+        Frame(_look + "_screen", new Rect2(corner, WordWidth, height));
+        float x = corner.X + pad, y = corner.Y + pad - 1;
+        Write(w.Name, x, y, Words.Lit);
+        for (int i = 0; i < lines.Count; i++) Write(lines[i], x, y + 11 + i * 10, Text);
+        return height;
+    }
+
+    /// <summary>The words in a text, in boxes next to it that pile up from its lower edge.</summary>
+    private void Explain(string text, Rect2 beside)
+    {
+        if (!Settings.WordHelp) return;
+        float x = beside.Position.X - WordWidth - 2, y = beside.End.Y;
+        if (x < 2) x = beside.End.X + 2;
+        foreach (Word w in Words.In(text).Take(3)) y -= Explain(w, new Vector2(x, y), true) + 1;
+    }
+
+    /// <summary>The mouse rests on the bar in the upper right corner, or on a word in the tutorial.</summary>
+    private void Ask()
+    {
+        if (main.Hud?.Asked is { } asked) { Explain(asked.Word, asked.At); return; }
+        foreach ((string word, Control[] parts) in main.Hud?.Purse ?? [])
+            if (parts[0].IsVisibleInTree() && parts.Select(p => p.GetGlobalRect()).Aggregate((a, b) => a.Merge(b)) is var at && Hover(at.Grow(2))) Explain(Words.Find(word)!, new Vector2(at.Position.X - 60, at.End.Y + 8));
     }
 
     private void CommandCard()
@@ -222,7 +303,8 @@ public partial class Console(Main main) : Control
             y += 16;
         }
         y += 2;
-        for (int i = 0; i < lines.Count; i++, y += 10) Write(lines[i], x, y, t.Warn && i == 0 ? Poor : Text);
+        for (int i = 0; i < lines.Count; i++, y += 10) WriteLit(lines[i], x, y, t.Warn && i == 0 ? Poor : Text);
+        Explain($"{t.Title}\n{t.Body}\n{(t.Cost > 0 ? "Penlight " : "")}{(t.Gas > 0 ? "Kirameki " : "")}{(t.Energy > 0 ? "Energy" : "")}", new Rect2(at, width, height));
 
         void Price(string icon, int n, Color c)
         {
@@ -246,6 +328,11 @@ public partial class Console(Main main) : Control
         Frame(_look + "_screen", portrait);
         DrawTexture(Picture(PictureOf(e.Def, "icon")), portrait.Position + new Vector2(2, 2), !e.Complete || e.Unpowered || e.Forming ? new Color(0.6f, 0.6f, 0.75f) : own && e.Phantom ? new Color(0.6f, 0.85f, 1.25f) : Colors.White);
         if (e.Owner >= 0 && Sim.Players.Length > 2) { DrawRect(new Rect2(portrait.Position + new Vector2(3, 3), 9, 9), Ui.Ink); DrawRect(new Rect2(portrait.Position + new Vector2(4, 4), 7, 7), Ui.Sides[main.SideOf(e.Owner)]); }
+        if (Hover(portrait))
+        {
+            string health = $"Health: {Points(e.Hp, e.Def.MaxHp)}", shield = e.Def.MaxShield > Fix.Zero ? $"Shield: {Points(e.Shield, e.Def.MaxShield)}\n" : "", energy = e.Def.Energy && e.Complete && own ? $"\nEnergy: {e.Energy.Raw >> 16}/{Sim.StatsOf(e).MaxEnergy.Raw >> 16}" : "";
+            Point(new Tip(e.Def.Name, e.IsResource ? $"{e.Amount} left" : shield + health + energy), new Vector2(portrait.End.X + 90, Middle.Position.Y - 2));
+        }
         if (e.IsResource) Write($"{e.Amount}", x, y + 78, Text, 76, HorizontalAlignment.Center);
         else
         {
@@ -402,7 +489,7 @@ public partial class Console(Main main) : Control
     private IEnumerable<string> Status(Entity e, bool own)
     {
         if (e.Def.IsGeyser) { yield return $"Build a {string.Join(" or ", main.Data.Factions.Select(f => main.Data.Entities[f.Refinery].Name))} on top to harvest it"; yield break; }
-        if (e.IsResource) yield break;
+        if (e.IsResource) { yield return "Choose workers and right click here to harvest it"; yield break; }
         if (!own && Sim.Players.Length > 2) yield return $"{Ui.SideNames[main.SideOf(e.Owner)]}, {(Sim.Allied(main.Human, e.Owner) ? "your ally" : "enemy")}";
         if (Effects(e, own) is { Length: > 0 } effects) yield return effects;
         if (e.Unpowered && e.Complete) { string why = main.Control.Idle(e.Def); int cut = why.IndexOf(':'); yield return why[..cut]; if (own) yield return char.ToUpper(why[cut + 2]) + why[(cut + 3)..]; }

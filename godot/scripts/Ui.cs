@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace HoloRts;
@@ -148,14 +150,81 @@ public static class Ui
     /// <summary>A key as it looks on a keyboard.</summary>
     public static Control Key(string text)
     {
+        Label l = Text(text, 1, new Color("2a2350"));
+        l.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
+        return Key(l);
+    }
+
+    private static Control Key(Control inside)
+    {
         var p = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
         StyleBoxTexture style = Frame("key", 3);
         style.ContentMarginLeft = style.ContentMarginRight = 5;
         style.ContentMarginTop = 2; style.ContentMarginBottom = 3;
         p.AddThemeStyleboxOverride("panel", style);
-        Label l = Text(text, 1, new Color("2a2350"));
-        l.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
-        p.AddChild(l);
+        p.AddChild(inside);
         return p;
+    }
+
+    /// <summary>What to press or click, in pictures: "Ctrl + 1", "A then @left", "@left @box". Everything is the name of a key, except for "+", "then" and what starts with @:
+    /// left, right and wheel are the mouse with that part of it lit; box, around, turn and twice go behind it and say what to do with it; arrows are the four keys.</summary>
+    public static HBoxContainer Keys(string combination)
+    {
+        HBoxContainer line = Line(2);
+        line.MouseFilter = Control.MouseFilterEnum.Ignore;
+        foreach (string s in combination.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (Control c in s switch
+            {
+                "+" or "then" => [Text(s, 1, Dim)],
+                "@twice" => [Text("x2", 1, Gold)],
+                "@arrows" => [Key(Sign("key_left")), Key(Sign("key_up")), Key(Sign("key_down")), Key(Sign("key_right"))],
+                _ when s[0] == '@' => [Sign(s[1..])],
+                _ => (Control[])[Key(s)],
+            }) line.AddChild(c);
+        return line;
+    }
+
+    public static TextureRect Sign(string name) => new()
+    {
+        Texture = SignOf(name), StretchMode = TextureRect.StretchModeEnum.KeepCentered, MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+    };
+
+    private static readonly Dictionary<string, ImageTexture> Drawn = [];
+
+    // One letter for each pixel. In the mouse l, m and r are the parts that can be lit.
+    private static readonly string[] Mouse =
+    [
+        "..#########..", ".#lll#m#rrr#.", "#llll#m#rrrr#", "#llll#m#rrrr#", "#llll#m#rrrr#", "#lllll#rrrrr#", "#############",
+        "#wwwwwwwwwww#", "#wwwwwwwwwww#", "#wwwwwwwwwww#", "#wwwwwwwwwww#", ".#wwwwwwwww#.", "..#########..",
+    ];
+    private static readonly Dictionary<string, string[]> Signs = new()
+    {
+        ["box"] = ["nn.nn.nn.nn", "n.........n", "...........", "n.........n", "n.........n", "...........", "n.........n", "nn.nn.nn.nn"],
+        ["around"] = [".....y.....", "....yyy....", ".....y.....", "..y.....y..", ".y.......y.", "yyy.....yyy", ".y.......y.", "..y.....y..", ".....y.....", "....yyy....", ".....y....."],
+        ["turn"] = ["..y..", ".yyy.", "yyyyy", ".....", ".....", ".....", "yyyyy", ".yyy.", "..y.."],
+        ["edge"] = ["#############", "#wwwwwwwwwyy#", "#wwwwwwwwwyy#", "#wwwwwwwywyy#", "#wwwwyyyyyyy#", "#wwwwwwwywyy#", "#wwwwwwwwwyy#", "#wwwwwwwwwyy#", "#############"],
+        ["key_left"] = [".......", "..k....", ".kk....", "kkkkkkk", ".kk....", "..k....", "......."],
+        ["key_right"] = [".......", "....k..", "....kk.", "kkkkkkk", "....kk.", "....k..", "......."],
+        ["key_up"] = ["...k...", "..kkk..", ".kkkkk.", "...k...", "...k...", "...k...", "...k..."],
+        ["key_down"] = ["...k...", "...k...", "...k...", "...k...", ".kkkkk.", "..kkk..", "...k..."],
+        ["todo"] = ["ddddddd", "d.....d", "d.....d", "d.....d", "d.....d", "d.....d", "ddddddd"],
+        ["now"] = ["yy.....", "yyyy...", "yyyyyy.", "yyyyyyy", "yyyyyy.", "yyyy...", "yy....."],
+        ["done"] = [".......", "......n", ".....nn", "n...nn.", "nn.nn..", ".nnn...", "..n...."],
+        ["blank"] = [".......", ".......", ".......", ".......", ".......", ".......", "......."],
+    };
+
+    private static ImageTexture SignOf(string name)
+    {
+        if (Drawn.TryGetValue(name, out ImageTexture? known)) return known;
+        char lit = name switch { "left" => 'l', "right" => 'r', "wheel" => 'm', _ => ' ' };
+        string[] rows = lit == ' ' ? Signs[name] : Mouse;
+        var image = Image.CreateEmpty(rows[0].Length, rows.Length, false, Image.Format.Rgba8);
+        for (int y = 0; y < rows.Length; y++)
+            for (int x = 0; x < rows[y].Length; x++)
+                image.SetPixel(x, y, rows[y][x] is var c && c == lit ? Gold : c switch
+                {
+                    '#' => Ink, 'w' or 'l' or 'r' => new Color("d9d2f5"), 'm' => new Color("9a92c4"), 'y' => Gold, 'n' => new Color("8fffb0"), 'd' => new Color("7a739c"), 'k' => new Color("2a2350"), _ => Colors.Transparent,
+                });
+        return Drawn[name] = ImageTexture.CreateFromImage(image);
     }
 }

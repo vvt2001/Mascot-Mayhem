@@ -72,6 +72,7 @@ public partial class Menu(Main main) : PixelLayer
     {
         _watching = page == "watch" || page == "factions" && _watching;
         Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, "settings" => _settings, _ => _title };
+        if (open == _help) Turn(0);
         foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays, _settings]) c.Visible = c == open;
         _shade.Visible = !_title.Visible;
         if (open is ArchivePage) return;   // it knows best what to light
@@ -226,34 +227,138 @@ public partial class Menu(Main main) : PixelLayer
         return panel;
     }
 
+    // ---- How to play ----
+
+    private readonly System.Collections.Generic.List<(Button Tab, Control Page)> _pages = [];
+    private PanelContainer _sheet = null!;
+
+    /// <summary>Three pages: what somebody who has played such games before takes for granted, the mouse and the keys, and the words of this one.</summary>
     private Control Help()
     {
         var page = Ui.Cover(new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore });
-        VBoxContainer box = Ui.Column(8);
+        VBoxContainer box = Ui.Column(6);
         page.AddChild(box);
         box.AddChild(Ui.Text("HOW TO PLAY", 2, Ui.Gold));
-        PanelContainer panel = Ui.Panel("panel");
-        box.AddChild(panel);
-        VBoxContainer inside = Ui.Column(8);
-        panel.AddChild(inside);
-        inside.AddChild(Ui.Text("Mine Penlight, draw Kirameki, raise an army\nand destroy every enemy building.", 1, new Color("e6e1ff")));
-        HBoxContainer row = Ui.Line(18);
-        inside.AddChild(row);
-        row.AddChild(Keys(("Left click", "Select, drag a box"), ("Right click", "Move, attack, harvest"), ("A + click", "Attack on the way"), ("S", "Stop"), ("H", "Hold position"), ("B / V", "Build basic / advanced"), ("Shift", "Queue orders")));
-        row.AddChild(Keys(("Ctrl + 1-9", "Set a group"), ("Shift + 1-9", "Add to a group"), ("1-9", "Pick a group"), ("Space", "Go to the last alarm"), ("Backspace", "Go to main base"), ("Arrows", "Move the camera"), ("Wheel", "Zoom"), ("F5", "Quick save"), ("F11", "Full screen"), ("Esc", "Cancel, pause")));
-        inside.AddChild(Ui.Text("Point at a card to see what it does, what it costs and its key.", 1, Ui.Dim));
+        HBoxContainer tabs = Ui.Line(3);
+        tabs.Alignment = BoxContainer.AlignmentMode.Center;
+        box.AddChild(tabs);
+        box.AddChild(_sheet = Ui.Panel("panel", 9));
+        var group = new ButtonGroup();
+        foreach ((string name, Control sheet) in new[] { ("BASICS", Basics()), ("MOUSE AND KEYS", Controls()), ("WORDS", Glossary()) })
+        {
+            int n = _pages.Count;
+            Button tab = Ui.Option(name, group, n == 0, 110, () => Turn(n));
+            tabs.AddChild(tab);
+            _sheet.AddChild(sheet);
+            _pages.Add((tab, sheet));
+        }
         box.AddChild(Ui.Button("BACK", () => Open(""), 110));
         return page;
     }
 
-    private static Control Keys(params (string Key, string Does)[] keys)
+    private void Turn(int page)
     {
-        var grid = new GridContainer { Columns = 2 };
+        for (int i = 0; i < _pages.Count; i++) { _pages[i].Page.Visible = i == page; _pages[i].Tab.SetPressedNoSignal(i == page); }
+        // As big as the biggest, so that the tabs stay where they are
+        _sheet.CustomMinimumSize = _pages.Select(p => p.Page.GetCombinedMinimumSize()).Aggregate((a, b) => a.Max(b)) + new Vector2(18, 18);
+    }
+
+    private Control Basics()
+    {
+        FactionDef f = main.Data.Factions[1];
+        Control Art(string path, int size = 28) => Ui.Picture(GD.Load<Texture2D>($"res://art/{path}.png"), size);
+        Control Small(int entity) => Art(Console.PictureOf(main.Data.Entities[entity], "small"));
+        VBoxContainer page = Ui.Column(8);
+        HBoxContainer two = Ui.Line(14);
+        page.AddChild(two);
+        two.AddChild(List(
+            (Ui.Keys("@left"), "Left click: choose who.\nTheir picture appears below."),
+            (Ui.Keys("@right"), "Right click: tell them what to do.\nGround, Penlight or an enemy: they know."),
+            (Small(f.Worker), "Workers fetch Penlight and Kirameki.\nThe more of them, the richer you are."),
+            (Art("hud/res_penlight", 14), "Spend it as fast as it comes in.\nWhat lies around wins nothing.")));
+        two.AddChild(List(
+            (Art("hud/res_supply", 14), "Every unit needs room, called Supply.\nMake more before it runs out."),
+            (Ui.Keys("A then @left"), "Attack: go there and fight on the way.\nWith a right click they only walk."),
+            (Art("ui/badge_sight", 11), "It is dark where none of yours is.\nSend somebody to look what they are up to."),
+            (Small(f.Hq), "Destroy every enemy building to win.\nGo on building at home while you fight.")));
+        page.AddChild(Ui.Text("Rest the mouse on a button in a match to see what it does, what it costs and its key.\nNever played a game like this? The TUTORIAL shows all of it, one step at a time.", 1, Ui.Dim));
+        return page;
+
+        static Control List(params (Control Picture, string Text)[] lines)
+        {
+            var grid = new GridContainer { Columns = 2 };
+            grid.AddThemeConstantOverride("h_separation", 8);
+            grid.AddThemeConstantOverride("v_separation", 8);
+            foreach ((Control picture, string text) in lines)
+            {
+                var hold = new CenterContainer { CustomMinimumSize = new Vector2(30, 30) };
+                hold.AddChild(picture);
+                grid.AddChild(hold);
+                Label l = Ui.Text(text, 1, new Color("e6e1ff"), HorizontalAlignment.Left);
+                l.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                grid.AddChild(l);
+            }
+            return grid;
+        }
+    }
+
+    private Control Controls()
+    {
+        HBoxContainer row = Ui.Line(12);
+        row.AddChild(Keys(("@left", "Choose somebody"), ("@left @box", "Drag a box: choose all in it"), ("@left @twice", "All of this kind in sight"), ("Shift + @left", "Add one, or take one out"), ("@right", "Go, attack, harvest"),
+            ("A then @left", "Go and attack on the way"), ("@wheel @around", "Hold and drag: move the view"), ("@wheel @turn", "Closer, farther"), ("@edge", "At the edge: move the view")));
+        row.AddChild(Keys(("@arrows", "Move the view"), ("Backspace", "To your base"), ("Space", "To the last alarm"), ("Ctrl + 1", "Make group 1, up to 0"), ("Shift + 1", "Add to group 1"), ("1", "Choose group 1"), ("1 then 1", "Go to group 1")));
+        row.AddChild(Keys(("B", "Buildings"), ("V", "More buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Orders in a row"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
+        return row;
+    }
+
+    private Control Glossary()
+    {
+        HBoxContainer two = Ui.Line(12);
+        for (int side = 0; side < 2; side++)
+        {
+            VBoxContainer list = Ui.Column(3);
+            two.AddChild(list);
+            int half = (Words.All.Length + 1) / 2;
+            foreach (Word w in Words.All.Skip(side * half).Take(half))
+            {
+                HBoxContainer line = Ui.Line(5);
+                list.AddChild(line);
+                var hold = new CenterContainer { CustomMinimumSize = new Vector2(16, 0), SizeFlagsVertical = Control.SizeFlags.ShrinkBegin };
+                line.AddChild(hold);
+                if (w.Icon != "") hold.AddChild(Ui.Picture(GD.Load<Texture2D>($"res://art/{w.Icon}.png"), 16));
+                VBoxContainer text = Ui.Column(0);
+                line.AddChild(text);
+                text.AddChild(Ui.Text(w.Name, 1, Words.Lit, HorizontalAlignment.Left));
+                text.AddChild(Ui.Text(Broken(Words.About(w, main.Data, -1), 262), 1, new Color("e6e1ff"), HorizontalAlignment.Left));
+            }
+        }
+        return two;
+
+        // By hand, because the page has to know its size before it is shown
+        static string Broken(string text, float width)
+        {
+            string all = "", line = "";
+            foreach (string word in text.Split(' '))
+            {
+                if (line != "" && Ui.Theme.DefaultFont.GetStringSize($"{line} {word}", HorizontalAlignment.Left, -1, 10).X > width) { all += line + "\n"; line = word; }
+                else line = line == "" ? word : $"{line} {word}";
+            }
+            return all + line;
+        }
+    }
+
+    private static Control Keys(params (string Keys, string Does)[] keys)
+    {
+        var grid = new GridContainer { Columns = 2, SizeFlagsVertical = Control.SizeFlags.ShrinkBegin };
         grid.AddThemeConstantOverride("h_separation", 6);
         grid.AddThemeConstantOverride("v_separation", 4);
         foreach ((string key, string does) in keys)
         {
-            grid.AddChild(Ui.Key(key));
+            HBoxContainer press = Ui.Keys(key);
+            press.Alignment = BoxContainer.AlignmentMode.End;
+            press.CustomMinimumSize = new Vector2(0, 16);
+            grid.AddChild(press);
             grid.AddChild(Ui.Text(does, 1, Colors.White, HorizontalAlignment.Left));
         }
         return grid;
