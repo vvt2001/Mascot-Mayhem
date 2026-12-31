@@ -869,14 +869,15 @@ public partial class WorldView(Main main) : Node3D
 
     public override void _Process(double delta)
     {
-        float dt = (float)delta;
+        // Nobody walks on the spot while the match is held, and a replay that runs faster is drawn faster. What still flies when a match ends may land.
+        float real = (float)delta, dt = real * main.Pace, effects = main.Paused || main.Held ? 0 : Mathf.Max(real, dt);
         if (_lastPort != PortSize) { _lastPort = PortSize; Pan(Vector2.Zero); }
         _clock += dt;
         // Tall pictures and flyers reach into the screen from below its lower edge.
         Vector2 half = new Vector2(PortSize.X, PortSize.Y / ToCamera.Y) / ZoomSteps[_zoom] / 2, middle = new(Camera.Position.X, Camera.Position.Z - Camera.Position.Y / Mathf.Tan(Mathf.DegToRad(Pitch)));
         _inView = new Rect2(middle - half, half * 2).GrowIndividual(5, 8, 5, 14);
-        UpdateFog(dt);
-        UpdateCreep(dt);
+        UpdateFog(real);
+        UpdateCreep(real);
         _markers.Begin(); _spread.Begin(); _bars.Begin(); _shots.Begin(); _beams.Begin(); _pictures.Begin(); _claw.Begin();
         foreach (Batch b in _unitBatches.Values) b.Begin();
         foreach (Batch b in _hiddenBatches.Values) b.Begin();
@@ -904,8 +905,8 @@ public partial class WorldView(Main main) : Node3D
         foreach (int id in main.Control.Selection)
             if (Sim.Get(id) is { IsBuilding: true } b && b.Owner == main.Human && b.Def.Trains.Length > 0) DrawRally(b);
         DrawZones();
-        main.Control.DrawMarkers(_markers, dt);
-        DrawEffects(dt);
+        main.Control.DrawMarkers(_markers, real);
+        DrawEffects(effects);
 
         _markers.End(); _spread.End(); _bars.End(); _shots.End(); _beams.End(); _pictures.End(); _claw.End();
         foreach (Batch b in _unitBatches.Values) b.End();

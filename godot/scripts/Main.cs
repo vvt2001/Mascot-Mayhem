@@ -173,11 +173,14 @@ public partial class Main : Node3D
         if (_jump is { IsCompleted: true }) Arrive();
         if (!Running || Paused || Held || _jump != null) return;
         // After a hitch, slow down instead of trying to catch up without limit.
-        int speed = Replay != null ? Speed : 1;
+        int speed = Pace;
         _time = Math.Min(_time + delta * speed, TickTime * 5 * speed);
         while (_time >= TickTime && Running) { _time -= TickTime; TickOnce(); }
         Alpha = (float)Math.Min(1, _time / TickTime);
     }
+
+    /// <summary>How fast the world moves on screen: 0 while it is held or over, more than 1 in a replay that runs faster.</summary>
+    public int Pace => Paused || Held || _jump != null || !Running && (Sim.Winner != -1 || Replay != null) ? 0 : Replay != null ? Speed : 1;
 
     public void TickOnce()
     {
