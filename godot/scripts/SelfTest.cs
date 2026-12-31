@@ -1,0 +1,821 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Game.Sim;
+using Godot;
+using GameSim = Game.Sim.Sim;
+
+namespace HoloRts;
+
+/// <summary>Plays the first steps of a match with real mouse and key events. Run with: -- --selftest, and -- --selftest --faction=2 for what only Promise can do.</summary>
+public sealed class SelfTest(Main main)
+{
+    private int _failed;
+
+    public async Task Run()
+    {
+        var errors = new Errors();
+        OS.AddLogger(errors);
+        try { await (main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
+        catch (Exception e) { _failed++; GD.PrintErr(e); }
+        OS.RemoveLogger(errors);
+        Check(errors.Count == 0, $"no errors in the log ({errors.Count}) {errors.First}");
+        GD.Print(_failed == 0 ? "SELFTEST PASS" : $"SELFTEST FAIL ({_failed})");
+        Sound.Hush();   // a sound that still plays would be reported as a leak
+        await main.ToSignal(main.GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+        main.GetTree().Quit(_failed == 0 ? 0 : 1);
+    }
+
+    private async Task Steps()
+    {
+        foreach (bool replays in (bool[])[false, true]) foreach (string old in System.IO.Directory.GetFiles(Archive.Folder(replays))) System.IO.File.Delete(old);   // user://selftest
+        main.GetWindow().Size = new Vector2I(1600, 900);   // headless windows start at 64x64
+        main.Control.EdgeScroll = false;
+        await Frames(5);
+        main.Running = false;   // ticks are driven by hand from here
+        Entity hq = Mine(e => e.Def.IsHq)[0];
+
+        await Click(Screen(main.World.At(hq.Pos)));
+        Check(main.Control.Selection.SequenceEqual([hq.Id]), "click selects the HQ");
+        Check(Heard("select_advent"), "the HQ answers a click");
+        await Press(Key.Q);
+        await Press(Key.Q);
+        Tick(1);
+        Check(hq.TrainQueue.Count == 1, "Q for the larvae, Q again trains a worker");
+
+        await Drag(new Vector2(200, 60), main.Control.Size - new Vector2(200, 230));
+        int[] workers = Mine(e => e.Def.IsWorker).Select(e => e.Id).ToArray();
+        Check(main.Control.Selection.Count == workers.Length, $"box selects the workers ({main.Control.Selection.Count}/{workers.Length})");
+
+        Vector3 spot = Ground(27, 102);
+        await Click(Screen(spot), MouseButton.Right);
+        Tick(1);
+        Check(workers.All(id => main.Sim.Get(id)!.Order.Type == OrderType.Move), "right click moves");
+        Check(Heard("voice_shade") && Heard("voice_shade_order"), "workers answer when selected and when sent");
+
+        main.Sim.Players[0].Minerals = 500;
+        await Press(Key.V);
+        await Press(Key.Q);
+        Check(main.Control.Mode == InputMode.BuildMenu, "V then Q refuses a Spire while there is no Lair");
+        await Press(Key.Escape);
+        await Press(Key.B);
+        await Press(Key.A);
+        Check(main.Control.Mode == InputMode.Place, "B then A starts placing");
+        await Click(Screen(Ground(38, 102)));
+        Tick(1);
+        Check(main.Control.Mode == InputMode.Place && Mine(e => e.Order.Type == OrderType.Build).Length == 0, "not beside the Gloom");
+        await Click(Screen(spot));
+        Tick(320);
+        Check(Mine(e => e.Def.Id == "adv_pool").Length == 1, "click places the building");
+        Check(main.Hud.Ready.Count > 0 && main.Hud.Ready.All(n => n.Weight is >= 0.2f and < 0.35f), "the new worker is announced by a small ping");
+        Check(Mine(e => e.Def.IsWorker).Length == workers.Length, "the worker turned into it, and the one in training took its place");
+
+        // Kirameki: a refinery on the spring next to the base, then two workers into it
+        Entity spring = main.Sim.Entities.First(e => e.Alive && e.Def.IsGeyser && (e.Pos - hq.Pos).LengthSquared < Fix.FromInt(100));
+        main.World.Focus(main.World.At(hq.Pos));
+        await Frames(2);
+        await Click(Screen(main.World.At(spring.Pos)), MouseButton.Right);
+        Tick(1);
+        Check(workers.All(id => main.Sim.Get(id) is not { Order.Type: OrderType.Gather }), "a bare spring cannot be harvested");
+        await Press(Key.B);
+        await Press(Key.E);
+        await Click(Screen(main.World.At(spring.Pos) + new Vector3(0.8f, 0, 0.6f)));
+        Tick(900);
+        await Frames(2);
+        Check(main.Hud.Ready.Any(n => (n.At - spring.Pos).LengthSquared < Fix.One) && Heard("built"), "a finished building is announced where it stands");
+        Entity[] wells = Mine(e => e.Def.IsRefinery && e.Complete);
+        Check(wells.Length == 1 && wells[0].CellX == spring.CellX, "E places a refinery exactly on the spring");
+        await Click(Screen(main.World.At(wells[0].Pos)), MouseButton.Right);
+        bool hidden = false;
+        for (int i = 0; i < 400; i++) { Tick(1); hidden |= Mine(e => e.Inside).Length == 1; }
+        Check(hidden && main.Sim.Players[0].Gas > 0, $"right click on the refinery brings in Kirameki ({main.Sim.Players[0].Gas})");
+
+        await Press(Key.A);
+        await Click(Screen(Ground(28, 96)));
+        Tick(1);
+        Check(Mine(e => e.Order.Type == OrderType.AttackMove).Length > 0, "A then click attack-moves");
+        await Press(Key.S);
+        Tick(1);
+        Check(Mine(e => e.Order.Type == OrderType.AttackMove).Length == 0, "S stops");
+        await Click(main.Hud.ButtonAt(0));
+        Check(main.Control.Mode == InputMode.Move && main.Control.Cards() is [{ Slot: 8 }], "the Move button waits for a target and leaves only Cancel");
+        await Click(Screen(Ground(26, 97)));
+        Tick(1);
+        Check(Mine(e => e.Order.Type == OrderType.Move).Length > 0, "and a click sends the workers off");
+        await Click(main.Hud.ButtonAt(1));
+        Tick(1);
+        Check(Mine(e => e.Order.Type == OrderType.Move).Length == 0, "the Stop button stops them");
+
+        Entity chattini = main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == "chattini_wraith"), 0, GameSim.CellCenter(28, 96));
+        float low = float.MaxValue, high = float.MinValue, ground = main.World.At(chattini.Pos).Y;
+        for (ulong start = Time.GetTicksMsec(); Time.GetTicksMsec() - start < 3000;)
+        {
+            await Frames(1);
+            float y = main.World.Center(chattini).Y - ground;
+            low = Mathf.Min(low, y);
+            high = Mathf.Max(high, y);
+        }
+        Check(low > 2 && high - low is > 0.3f and < 0.6f, $"Chattini hovers gently above the ground ({low:F2} to {high:F2})");
+        // From one high bank to the other, over a wide stretch of river: never lower than over the banks.
+        Entity ferry = main.Sim.SpawnNear(chattini.Def, 0, GameSim.CellCenter(33, 116));
+        main.World.Focus(new Vector3(44, 0, 116));
+        await Frames(3);
+        float lowest = float.MaxValue;
+        for (int x = 34; x <= 53; x++)
+        {
+            ferry.Pos = ferry.PrevPos = GameSim.CellCenter(x, 116);
+            for (int i = 0; i < 12; i++) await Frames(1);
+            lowest = Mathf.Min(lowest, main.World.Center(ferry).Y);
+        }
+        Check(lowest > 5.8f, $"a flyer does not sink over the river (lowest {lowest:F2}, banks at 6 and 3, river bed at {main.World.At(GameSim.CellCenter(44, 116)).Y:F2})");
+        ferry.Alive = false;
+        main.World.Focus(main.World.At(chattini.Pos));
+        await Frames(2);
+        await Click(Screen(main.World.Center(chattini)));
+        Check(main.Control.Selection.SequenceEqual([chattini.Id]), "a flyer is selected by clicking on it in the air");
+        Entity prey = main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == "pebble"), 1, GameSim.CellCenter(31, 96));
+        bool laser = false;
+        for (int i = 0; i < 40 && !laser; i++) { Tick(1); laser = main.World.HasLaser; }
+        Check(laser && prey.Hp < prey.Def.MaxHp, "it shoots its laser at a ground target");
+
+        // Orders on something blink around its feet
+        prey = main.Sim.SpawnNear(prey.Def, 1, GameSim.CellCenter(31, 98));
+        Tick(1);
+        await Frames(2);
+        await Click(Screen(main.World.Center(prey)), MouseButton.Right);
+        Tick(1);
+        Check(main.Control.Marked == prey.Id && chattini.Order.Type == OrderType.Attack && chattini.Order.Target == prey.Id, "right click on an enemy marks it and attacks it");
+        await Frames(2);
+        Check(main.Control.MarkOn(prey) is { R: > 0.9f, G: < 0.5f } && main.Control.MarkOn(chattini) == null, "with a red ring around the enemy only");
+        prey.Alive = false;
+        Entity friend = main.Sim.SpawnNear(prey.Def, 0, GameSim.CellCenter(31, 98));
+        Tick(1);
+        await Frames(2);
+        await Click(Screen(main.World.Center(friend)), MouseButton.Right);
+        Tick(1);
+        Check(main.Control.Marked == friend.Id && chattini.Order.Type == OrderType.Move && chattini.Order.Target == friend.Id, "right click on a friend marks it and follows it");
+        friend.Alive = false;
+        await Click(Screen(Ground(28, 97)), MouseButton.Right);
+        Tick(1);
+        Check(main.Control.Marked == 0 && chattini.Order.Target == 0, "right click on the ground is an ordinary move");
+
+        // Rally: workers go to work only when it is on a resource
+        main.World.Focus(main.World.At(hq.Pos));
+        await Frames(2);
+        main.Control.Selection.Clear();
+        main.Control.Selection.Add(hq.Id);
+        Entity patch = main.Sim.Entities.Where(e => e.Alive && e.IsResource && !e.Def.IsGeyser).MinBy(e => (e.Pos - hq.Pos).LengthSquared.Raw)!;
+        await Click(Screen(Ground(27, 100)), MouseButton.Right);
+        await Click(Screen(main.World.At(patch.Pos)), MouseButton.Right);
+        Tick(1);
+        Check(hq.HasRally && main.Sim.Get(hq.RallyTarget) is { IsResource: true } && main.Control.Marked == hq.RallyTarget, "right click with the base on Penlight sends new workers there, fighters keep their own rally");
+        await Frames(3);
+        await Click(Screen(main.World.At(hq.Pos)), MouseButton.Right);
+        Tick(1);
+        Check(!hq.HasRally && hq.RallyTarget == 0, "right click on the base itself takes the rally away");
+
+        // Groups, and an alarm to jump to
+        Entity[] two = Mine(e => e.Def.IsWorker)[..2];
+        main.Control.Selection.Clear();
+        main.Control.Selection.Add(two[0].Id);
+        await Press(Key.Key5, ctrl: true);
+        main.Control.Selection.Clear();
+        main.Control.Selection.Add(two[1].Id);
+        await Press(Key.Key5, shift: true);
+        main.Control.Selection.Clear();
+        await Press(Key.Key5);
+        Check(main.Control.Selection.Order().SequenceEqual(two.Select(e => e.Id).Order()), "Ctrl+5, then Shift+5 with another unit: 5 picks both");
+        Entity scout = main.Sim.SpawnNear(prey.Def, 0, GameSim.CellCenter(80, 60)), foe = main.Sim.SpawnNear(prey.Def, 1, GameSim.CellCenter(82, 60));
+        Tick(60);
+        await Frames(3);
+        Check(main.Hud.Alarms.Count > 0, "a unit under attack far away raises an alarm");
+        Check(Heard("ping") && Heard("alarm"), "the alarm can be heard");
+        await Press(Key.Space);
+        await Frames(2);
+        Check(main.World.OnScreen(GameSim.CellCenter(80, 60)), "Space jumps there");
+        await Press(Key.Backspace);
+        await Frames(2);
+        Check(main.World.OnScreen(hq.Pos) && !main.World.OnScreen(GameSim.CellCenter(80, 60)), "Backspace goes home");
+        scout.Alive = foe.Alive = false;
+
+        // Larvae, a better hatchery and a unit that evolves
+        Tick(700);
+        await Pick(hq);
+        int eggs = hq.TrainQueue.Count, larvae = hq.Larvae;
+        (main.Sim.Players[0].Minerals, main.Sim.Players[0].Gas) = (2000, 2000);
+        await Click(main.Hud.ButtonAt(0));
+        Check(main.Control.Mode == InputMode.Larvae && main.Control.Cards().Count == 9, "Select larvae shows all nine units");
+        await Press(Key.E);
+        await Press(Key.W);
+        await Press(Key.Escape);
+        Tick(1);
+        Check(hq.TrainQueue.Count == eggs + 2 && hq.Larvae == larvae - 2, $"E and W turn two larvae into eggs ({larvae} to {hq.Larvae})");
+        await Use("Abyssal Vault", "adv_lair");
+        Tick(1);
+        Check(hq.MorphTo != 0, "a card starts the upgrade to a Lair");
+        Tick(2100);
+        await Frames(2);
+        Check(hq.Alive && hq.Def.Id == "adv_lair" && main.Control.IsSelected(hq.Id), "the Lair is ready and still selected");
+        Entity den = main.Sim.PlaceStatic(main.Data.Entities.First(d => d.Id == "adv_den"), 0, 24, 96);
+        for (int i = 0; i < 2; i++) main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == "novelite_balloon"), 0, GameSim.CellCenter(18, 92));
+        Tick(4);
+        await Pick(den);
+        int gasBefore = main.Sim.Players[0].Gas;
+        await Use("Spike Growth");
+        Tick(1);
+        Check(den.Research != 0 && main.Sim.Players[0].Gas == gasBefore - 200, "a card starts research");
+        await Press(Key.Escape);
+        Tick(1);
+        Check(den.Research == 0 && main.Sim.Players[0].Gas == gasBefore, "Esc cancels it and returns the money");
+        await Use("Spike Growth");
+        Tick(1802);
+        Check(!main.Control.Cards().Any(c => c.Text == "Spike Growth"), "finished research leaves the command card");
+        Entity pebble = main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == "pebble"), 0, GameSim.CellCenter(22, 94));
+        Tick(1);
+        main.Control.Selection.Clear();
+        main.Control.Selection.Add(pebble.Id);
+        await Press(Key.Z);
+        Tick(1);
+        Check(pebble.MorphTo != 0, "Z lets a Pebble evolve");
+
+        await Press(Key.F10);
+        Check(main.Paused, "F10 pauses");
+        await Press(Key.Escape);
+        Check(!main.Paused, "Esc resumes");
+        for (int i = 0; i < 40_000 && main.Sim.Winner == -1; i += 200) { Tick(200); await Frames(1); }
+        Check(main.Sim.Winner == 1, "an idle player loses to the AI");
+        Sounds();
+        main.ShowMenu();
+        await Frames(3);
+        main.StartMatch(new Setup(1, 0, false));
+        await Frames(3);
+        Check(main.Sim.Tick < 24, "a second match starts from the menu");
+
+        // Justice: an add-on, and a bunker with somebody in it
+        main.Running = false;
+        Put("jus_barracks", 26, 104);
+        Entity factory = Put("jus_factory", 26, 98), bunker = Put("jus_bunker", 20, 94);
+        (main.Sim.Players[0].Minerals, main.Sim.Players[0].Gas) = (1000, 1000);
+        main.World.Focus(main.World.At(factory.Pos));
+        Tick(4);
+        await Pick(factory);
+        await Press(Key.W);
+        Tick(1);
+        Check(factory.TrainQueue.Count == 0, "no Rosarian without the add-on");
+        await Use("", "jus_machine");
+        Tick(1);
+        Check(main.Sim.AddonOn(factory) is { Complete: false }, "a card puts an add-on next to the factory");
+        Entity marine = main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == "otomo_marine"), 0, GameSim.CellCenter(24, 97));
+        Tick(1);
+        main.Control.Selection.Clear();
+        main.Control.Selection.Add(marine.Id);
+        await Click(Screen(main.World.At(bunker.Pos)), MouseButton.Right);
+        Tick(100);
+        Check(marine.Container == bunker.Id, "right click on the bunker sends a marine in");
+        await Pick(bunker);
+        await Press(Key.D);
+        Tick(1);
+        Check(marine.Container == 0, "D lets everyone out");
+
+        // Abilities, with real keys and clicks
+        Player p = main.Sim.Players[0];
+        Choose(marine);
+        await Press(Key.P);
+        await Click(Screen(Ground(25, 95)));
+        Tick(1);
+        Check(marine.Order.Type == OrderType.Patrol, "P then click: patrol");
+        await Press(Key.T);
+        Tick(1);
+        Check(marine.Stim == 0, "no Energy Drink before the research");
+        Learn("up_stim");
+        await Press(Key.T);
+        Tick(1);
+        Check(marine.Stim > 0 && marine.Hp < marine.Def.MaxHp, "T: Energy Drink");
+        Learn("up_siege");
+        Entity tank = Unit("rosarian", 20, 100), vessel = Unit("chattini_vessel", 22, 92), worker = Mine(e => e.Def.IsWorker)[0];
+        vessel.Energy = Fix.FromInt(200);
+        Tick(1);
+        Choose(tank);
+        await Press(Key.O);
+        Tick(70);
+        await Frames(2);
+        Check(tank.Def.Id == "rosarian_siege" && main.Control.Cards().Any(c => c.Text == "Walk Mode"), "O: Artillery Mode, and the card to leave it");
+        Choose(vessel);
+        main.World.Focus(main.World.At(tank.Pos));
+        await Frames(2);
+        await Press(Key.D);
+        Check(main.Control.Mode == InputMode.Cast, "D waits for a target");
+        await Click(Screen(main.World.Center(tank)));
+        Tick(200);
+        Check(tank.Matrix > Fix.Zero && main.Control.Mode == InputMode.Normal, "a click puts the Barrier on it");
+        tank.Hp = Fix.FromInt(100);
+        Choose(worker);
+        await Click(Screen(main.World.Center(tank)), MouseButton.Right);
+        Tick(400);
+        Check(tank.Hp > Fix.FromInt(110), "right click with a worker repairs a machine");
+        Entity comsat = Put("jus_comsat", 34, 104);
+        comsat.Energy = Fix.FromInt(100);
+        Tick(4);
+        Choose(comsat);
+        await Press(Key.E);
+        Rect2 map = main.Hud.MinimapArea;
+        await Click(map.Position + map.Size * 0.75f);
+        Tick(1);
+        Check(main.Sim.Zones.Count == 1 && main.Sim.Zones[0].Pos.X > Fix.FromInt(85), "E, then a click on the minimap: Searchlight");
+        Tick(300);
+        // The Final Verdict, from a silo to the ground
+        p.Minerals = p.Gas = 1000;
+        for (int i = 0; i < 2; i++) Put("jus_supply", 30 + i * 3, 110);
+        Entity silo = Put("jus_silo", 34, 100), ghost = Unit("otomo_ghost", 30, 92), victim = Unit("pebble", 36, 92, 1);
+        victim.Order = new Order { Type = OrderType.Hold };
+        Tick(4);
+        Choose(silo);
+        await Press(Key.Q);
+        Tick(1502);
+        Check(silo.Loaded, "Q builds a Final Verdict in the silo");
+        victim = Unit("pebble", 36, 92, 1);   // the first one was shot meanwhile
+        victim.Cooldown = ghost.Cooldown = 100_000;
+        ghost.Order = victim.Order = new Order { Type = OrderType.Hold };
+        Choose(ghost);
+        main.World.Focus(main.World.At(ghost.Pos));
+        await Frames(2);
+        await Press(Key.N);
+        await Click(Screen(Ground(37, 91)));
+        Tick(8);
+        int struck = victim.Id;   // the slot of a dead unit is used again, its id is not
+        Check(main.Sim.Zones.Any(z => z.Type == ZoneType.Nuke) && !silo.Loaded, "N, then a click: the Final Verdict is launched");
+        for (int i = 0; i < 40; i++) { Tick(9); await Frames(1); }
+        Check(main.Sim.Get(struck) == null, "and it lands");
+
+        // Pause, back to the menu, and into a new match
+        while (!main.Hud.OverlayShown) await Press(Key.Escape);
+        await Click(Middle("RESUME"));
+        Check(!main.Paused && !main.Hud.OverlayShown, "Esc or F10 pauses, RESUME goes on");
+        await Press(Key.Escape);
+        await Click(Middle("MAIN MENU"));
+        await Frames(3);
+        await Click(Middle("HOW TO PLAY"));
+        await Press(Key.Escape);
+        await Click(Middle("PLAY"));
+        await Click(Middle("DUET"));
+        await Click(Middle("JUSTICE"));
+        await Click(Middle("EASY"));
+        await Click(Middle("PLAY JUSTICE"));
+        await Frames(3);
+        Check(!main.Demo && main.Sim.Tick < 200 && main.Mirror && main.Sim.Players[0].Faction == 1 && Main.Level == AiLevel.Easy && main.Hud != null, "the menu starts Justice against an easy Justice");
+
+        // Quick save, save with a name, load
+        main.Running = main.Control.EdgeScroll = false;
+        Check(Archive.List(false).Count is > 0 and <= Archive.AutoSlots && Archive.List(false).All(e => e.Info.Kind == "auto" && e.Fits) && Archive.List(true).Count == 1, $"the match before left automatic saves and a replay ({Archive.List(false).Count}, {Archive.List(true).Count})");
+        foreach (Archive.Entry e in Archive.List(false)) Archive.Delete(e);
+        Entity[] crew = Mine(e => e.Def.IsWorker);
+        Tick(500);
+        await Frames(2);
+        main.Control.Selection.Clear();
+        main.Control.Selection.AddRange(crew.Select(e => e.Id));
+        await Press(Key.Key1, true);
+        await Press(Key.F5);
+        Check(Archive.List(false) is [{ Info: { Kind: "quick", Ticks: var quick } }] && quick == main.Sim.Tick, "F5 makes a quick save");
+        main.Send(new Command { Player = 0, Type = CommandType.Move, Units = [.. crew.Select(e => e.Id)], Pos = GameSim.CellCenter(64, 64) });
+        Tick(200);
+        main.World.Focus(new Vector3(60, 0, 70));
+        await Frames(2);
+        ulong saved = main.Sim.Hash();
+        (int tick, Vector3 camera) = (main.Sim.Tick, main.World.Where.At);
+        await Press(Key.Escape);
+        await Click(Middle("SAVE GAME"));
+        foreach (char c in "My 1") main.GetViewport().PushInput(new InputEventKey { Unicode = c, Keycode = (Key)char.ToUpperInvariant(c), Pressed = true });
+        await Click(Middle("SAVE"));
+        Check(!main.Paused && !main.Hud.OverlayShown && Archive.List(false).Count == 2, "saved from the pause menu, back in the battle");
+        Tick(300);
+        await Press(Key.Escape);
+        await Click(Middle("LOAD GAME"));
+        await Click(Shown().OfType<Label>().First(l => l.Text == "SAVE") is var row ? row.GetGlobalTransformWithCanvas() * (row.Size / 2) : default);
+        string name = Archive.List(false).First(e => e.Info.Kind == "save").Info.Name;
+        Check(name == "My 1", $"under the name that was typed ({name})");
+        await Click(Middle("LOAD"));
+        await Frames(3);
+        main.Running = false;
+        while (main.Sim.Tick < tick) Tick(1);
+        Check(main.Sim.Tick >= tick && main.Sim.Tick < tick + 9 && !main.Paused, $"{name}: loaded at tick {main.Sim.Tick} of {tick}");
+        MatchFile copy = Archive.Read(Archive.List(false).First(e => e.Info.Kind == "save").Path);
+        Check(copy.Info.Hash == saved && copy.Log.Count == 1 && copy.Info.Picture.Length > 100, $"the file holds what was there ({copy.Info.Picture.Length} bytes of picture)");
+        main.LoadGame(copy);
+        main.Running = main.Control.EdgeScroll = false;
+        await Frames(2);
+        Check(main.Sim.Hash() == saved && main.World.Where.At.DistanceTo(camera) < 0.1f, $"the same moment, seen from the same place ({main.Sim.Hash() == saved}, {main.World.Where.At} {camera})");
+        await Press(Key.Key1);
+        Check(main.Control.Selection.Count == crew.Length, "groups are back as well");
+        while (main.Sim.Tick % (3 * 60 * 24) != 0) Tick(1);
+        Check(Archive.List(false).Count(e => e.Info.Kind == "auto") > 0 && Archive.Problem == "", $"the game saves by itself {Archive.Problem}");
+        ulong late = main.Sim.Hash();
+        int until = main.Sim.Tick;
+        Tick(100);
+        await Press(Key.Escape);
+        await Click(Middle("MAIN MENU"));
+        await Frames(3);
+
+        // The replay of all that
+        await Click(Middle("REPLAYS"));
+        await Click(Middle("WATCH"));
+        await Frames(2);
+        Check(main.Replay is { } film && film.End == until + 100 && main.Demo && main.Sim.Tick < 100, "the last match can be watched");
+        await Click(Middle("8X"));
+        int began = main.Sim.Tick;
+        await Frames(20);
+        Check(main.Speed == 8 && main.Sim.Tick > began, "eight times as fast");
+        await Press(Key.Space);
+        began = main.Sim.Tick;
+        await Frames(5);
+        Check(main.Held && main.Sim.Tick == began, "space holds it");
+        var line = (TimeLine)Shown().First(c => c is TimeLine);
+        ulong clock = Time.GetTicksMsec();
+        await Click(line.Spot(2000));
+        while (main.Jumping >= 0) await Frames(1);
+        Check(Math.Abs(main.Sim.Tick - 2000) < 30, $"a click on the line jumps to {main.Sim.Tick} in {Time.GetTicksMsec() - clock} ms");
+        main.JumpTo(until);
+        while (main.Jumping >= 0) await Frames(1);
+        Check(main.Sim.Tick == until && main.Sim.Hash() == late, "and everything is as it was in the match");
+        main.JumpTo(700);
+        main.JumpTo(until + 90);   // the first one is given up
+        while (main.Jumping >= 0) await Frames(1);
+        main.Send(new Command { Player = 0, Type = CommandType.Stop, Units = [.. crew.Select(e => e.Id)] });
+        await Press(Key.Space);
+        for (int i = 0; i < 300 && !main.Hud.OverlayShown; i++) await Frames(1);
+        Check(main.Hud.OverlayShown && main.Sim.Tick == until + 100, "it stops at the end");
+        await Click(Middle("LOOK AROUND"));
+        Check(!main.Hud.OverlayShown, "the menu makes way");
+        await Press(Key.Escape);
+        await Click(Middle("WATCH AGAIN"));
+        while (main.Jumping >= 0) await Frames(1);
+        Check(main.Hud.OverlayShown == false && main.Sim.Tick < 200, "once more from the beginning");
+        await Press(Key.Escape);
+        await Click(Middle("MAIN MENU"));
+        await Frames(3);
+        int films = Archive.List(true).Count;
+        await Click(Middle("REPLAYS"));
+        await Click(Middle("DELETE"));
+        await Click(Middle("REALLY DELETE?"));
+        Check(films == 2 && Archive.List(true).Count == 1, $"replays are kept once and can be deleted ({films})");
+        await Press(Key.Escape);
+
+        // Two against two on the map for four
+        await Click(Middle("PLAY"));
+        await Click(Middle("TWO TEAMS"));
+        await Click(Middle("QUARTET"));
+        await Click(Middle("RANDOM"));
+        await Click(Middle("PLAY ADVENT"));
+        await Frames(3);
+        main.Running = false;
+        Check(main.Sim.Players.Length == 4 && main.Sim.Map.Size == 192 && main.Sim.Allied(0, 1) && main.Sim.Hostile(0, 2) && main.Sim.Hostile(1, 3), "two teams of two on a bigger map");
+        Check(main.SideOf(0) == 0 && Enumerable.Range(0, 4).Select(main.SideOf).Distinct().Count() == 4, "four colours, blue for the player");
+        Entity home = Mine(e => e.Def.IsHq)[0];
+        (int hx, int hy) = (home.CellX + (home.CellX < 96 ? 9 : -6), home.CellY + 2);
+        Entity pup = Unit("ruffian", hx, hy), mate = Unit("otomo_marine", hx, hy + 4, 1), rival = Unit("otomo_medic", hx, hy - 4, 2);
+        main.World.Focus(main.World.At(pup.Pos));
+        Tick(4);
+        await Frames(2);
+        Choose(pup);
+        await Click(Screen(main.World.Center(mate)), MouseButton.Right);
+        Tick(1);
+        Check(pup.Order.Type == OrderType.Move && pup.Order.Target == mate.Id, $"right click on an ally's unit goes with it ({pup.Order.Type})");
+        await Press(Key.A);
+        await Click(Screen(main.World.Center(mate)));
+        Tick(1);
+        Check(pup.Order.Type == OrderType.AttackMove, "an ally cannot be attacked");
+        await Click(Screen(main.World.Center(rival)), MouseButton.Right);
+        Tick(1);
+        Check(pup.Order.Type == OrderType.Attack && pup.Order.Target == rival.Id, "but the enemy can");
+        await Click(main.Hud.MinimapArea.Position + main.Hud.MinimapArea.Size * new Vector2(0.75f, 0.25f));
+        await Frames(2);
+        Vector3 there = main.World.GroundAt(main.Control.Size / 2);
+        Check(Mathf.Abs(there.X - 144) < 4 && Mathf.Abs(there.Z - 48) < 12, $"the minimap covers the whole map ({there.X:F0},{there.Z:F0})");
+        void Raze(int who) { foreach (Entity e in main.Sim.Entities.Where(e => e.Alive && e.IsBuilding && e.Owner == who).ToArray()) e.Alive = false; }
+        Raze(0);
+        Tick(2);
+        Check(main.Sim.Players[0].Defeated && main.Sim.Winner == -1 && !main.Hud.OverlayShown, "without buildings the player is out, but the ally fights on");
+        Raze(1);
+        main.Running = true;
+        await Frames(6);
+        Check(main.Sim.Winner >= 2 && main.Hud.OverlayShown, "both out: the other team wins");
+
+        // Eight, everybody alone
+        main.StartMatch(new Setup(0, Setup.Random, false, MapKind.GrandLive, 8));
+        await Frames(3);
+        main.Running = false;
+        Check(main.Sim.Players.Length == 8 && Enumerable.Range(1, 7).All(o => main.Sim.Hostile(0, o)) && main.Mirror, "eight players, all against all");
+        Tick(300);
+        Raze(3);
+        Tick(1);
+        Check(main.Sim.Players[3].Defeated && !main.Hud.OverlayShown, "somebody else is eliminated");
+        Raze(0);
+        main.Running = true;
+        await Frames(6);
+        Check(main.Hud.OverlayShown && main.Paused && main.Sim.Winner == -1, "the player is out, the match is not over");
+        await Click(Middle("WATCH THE REST"));
+        int then = main.Sim.Tick;
+        await Frames(20);
+        Check(main.Demo && !main.Hud.OverlayShown && main.Sim.Tick > then, "and can be watched to the end");
+        main.ShowMenu();
+        await Frames(5);
+        Check(main.Sim.Map.Size == 128 && Shown().Any(c => c is Button { Text: "PLAY" }), "back to the menu from the largest map");
+
+        Control[] Shown() => [.. main.GetTree().Root.FindChildren("*", "Control", true, false).OfType<Control>().Where(c => c.IsVisibleInTree())];
+
+        // The middle of the button with this text, or that has it on a label
+        Vector2 Middle(string text)
+        {
+            Control[] shown = Shown();
+            Control b = shown.OfType<Button>().FirstOrDefault(b => b.Text == text) ?? (Control)shown.OfType<Label>().First(l => l.Text.StartsWith(text + " "));
+            return b.GetGlobalTransformWithCanvas() * (b.Size / 2);
+        }
+    }
+
+    private async Task Pick(Entity e)
+    {
+        main.Control.Selection.Clear();
+        main.World.Focus(main.World.At(e.Pos));
+        await Frames(2);
+        await Click(Screen(main.World.At(e.Pos)));
+        Check(main.Control.Selection.SequenceEqual([e.Id]), $"click selects {e.Def.Id}");
+    }
+
+    /// <summary>Presses the key that a card on screen shows, found by its text or its picture.</summary>
+    private async Task Use(string text, string shows = "")
+    {
+        Card? card = main.Control.Cards().FirstOrDefault(c => shows != "" ? c.Shows == shows : c.Text.StartsWith(text));
+        if (card == null || !card.Enabled) { Check(false, $"card {text}{shows} is there ({card?.Tip})"); return; }
+        await Press(card.Key);
+    }
+
+    private static bool Heard(string sound) => Sound.Played.ContainsKey(sound);
+
+    /// <summary>Every unit and every ability has a sound file, and what the player cannot see is silent.</summary>
+    private void Sounds()
+    {
+        Vector3 here = main.World.At(GameSim.CellCenter(27, 102));
+        main.World.Focus(here);
+        int before = Sound.Played.Values.Sum();
+        Sound.Event(main, new SimEvent { Type = SimEventType.Attack, Def = main.Data.Entities.First(d => d.Id == "rosarian_siege") }, main.World.At(GameSim.CellCenter(110, 20)));
+        Check(Sound.Played.Values.Sum() == before, "a shot far from the camera is silent");
+        foreach (EntityDef d in main.Data.Entities.Where(d => d.Armed)) Sound.Event(main, new SimEvent { Type = SimEventType.Attack, Def = d }, here);
+        foreach (EntityDef d in main.Data.Entities.Where(d => d.Faction >= 0)) { Sound.Speak(d, false, 1, 0); Sound.Speak(d, true, 1, 0); Sound.Event(main, new SimEvent { Type = SimEventType.Death, Def = d }, here); }
+        foreach (AbilityDef a in main.Data.Abilities) Sound.Event(main, new SimEvent { Type = SimEventType.Cast, What = a.Index, Def = main.Data.Entities[0] }, here);
+        foreach (string s in Sound.Played.Keys) if (!ResourceLoader.Exists($"res://art/sfx/{s}.wav")) Check(false, $"sound file {s}");
+        Check(Sound.Played.Count > 40, $"many different sounds ({Sound.Played.Count})");
+        int volume = Sound.Volume;
+        Sound.Volume = 0;
+        Check(AudioServer.IsBusMute(AudioServer.GetBusIndex("SFX")), "sound can be turned off");
+        Sound.Volume = volume;
+    }
+
+    /// <summary>What only Promise has: crystals and power, shields, copies, two that become one, and units that make what they fight with.</summary>
+    private async Task Promise()
+    {
+        Archive.Enabled = false;   // the other half of the test uses the folder
+        main.GetWindow().Size = new Vector2I(1600, 900);
+        main.Control.EdgeScroll = false;
+        main.Match.Computers = [];
+        await Frames(5);
+        main.Running = false;
+        Player p = main.Sim.Players[0];
+        Entity hq = Mine(e => e.Def.IsHq)[0];
+        await Click(Screen(main.World.At(hq.Pos)));
+        Check(main.Control.Selection.SequenceEqual([hq.Id]) && Heard("select_promise"), "click selects the World Tree");
+        await Press(Key.Q);
+        Tick(1);
+        Check(hq.TrainQueue.Count == 1, "Q trains a Sapling");
+        await Press(Key.Escape);
+        Tick(1);
+
+        // A crystal first, then what needs its power
+        p.Minerals = p.Gas = 3000;
+        Entity worker = Mine(e => e.Def.IsWorker)[0];
+        Choose(worker);
+        await Press(Key.B);
+        await Press(Key.A);
+        await Click(Screen(Ground(29, 104)));
+        Tick(1);
+        Check(main.Control.Mode == InputMode.Place && worker.Order.Type != OrderType.Build, "no Hour Gate where there is no power");
+        await Press(Key.Escape);
+        await Press(Key.B);
+        await Press(Key.W);
+        await Click(Screen(Ground(29, 104)));
+        for (int i = 0; i < 300 && !Mine(e => e.Def.GivesPower).Any(); i++) Tick(1);
+        Entity crystal = Mine(e => e.Def.GivesPower)[0];
+        for (int i = 0; i < 200 && worker.Order.Type != OrderType.Gather; i++) Tick(1);
+        Check(!crystal.Complete && worker.Alive && worker.Order.Type == OrderType.Gather, "the crystal arrives by itself, the Sapling goes back to work");
+        Choose(crystal);
+        await Frames(2);
+        Tick(crystal.Def.BuildTicks);
+        Check(crystal.Complete && crystal.Shield == crystal.Def.MaxShield, "and it is there, with its shield");
+        Choose(worker);
+        await Press(Key.B);
+        await Press(Key.A);
+        await Click(Screen(Ground(33, 104)));
+        for (int i = 0; i < 300 && !Mine(e => e.Def.Id == "pro_gate").Any(); i++) Tick(1);
+        Entity gate = Mine(e => e.Def.Id == "pro_gate")[0], dark = Put("pro_gate", 60, 60);
+        Tick(gate.Def.BuildTicks + 4);
+        Check(gate.Complete && !gate.Unpowered, "next to it the gate has power");
+        await Pick(gate);
+        await Press(Key.Q);
+        Tick(1);
+        Check(gate.TrainQueue.Count == 1, "Q trains a Brat");
+        Tick(main.Data.Entities.First(d => d.Id == "brat").BuildTicks + 2);
+        Entity brat = Mine(e => e.Def.Id == "brat")[0];
+        Choose(dark);
+        main.World.Focus(main.World.At(dark.Pos));
+        await Press(Key.Q);
+        Tick(1);
+        Check(dark.Unpowered && dark.TrainQueue.Count == 0 && main.Control.Cards().First(c => c.Shows == "brat") is { Enabled: false } off && off.Tip.StartsWith("No power"), "a gate without power does nothing");
+
+        // Shields
+        Entity fountain = Put("pro_battery", 26, 107);
+        fountain.Energy = Fix.FromInt(100);
+        brat.Shield = Fix.FromInt(10);
+        Tick(4);
+        main.World.Focus(main.World.At(fountain.Pos));
+        await Frames(2);
+        Choose(brat);
+        await Click(Screen(main.World.At(fountain.Pos)), MouseButton.Right);
+        Tick(1);
+        Check(brat.Order.Type == OrderType.Recharge, "right click on the fountain sends the Brat there");
+        Tick(200);
+        Check(brat.Shield == brat.Def.MaxShield && fountain.Energy < Fix.FromInt(100), "and its shield is full again");
+        brat.Shield = Fix.One;
+        Choose(fountain);
+        await Press(Key.R);
+        Tick(100);
+        Check(brat.Shield > Fix.FromInt(50), "R calls everybody around the fountain");
+
+        // Two become one
+        Entity a = Unit("irystocrat", 24, 94), b = Unit("irystocrat", 27, 94);
+        Tick(4);
+        main.World.Focus(main.World.At(a.Pos));
+        Choose(a);
+        await Press(Key.R);
+        Tick(1);
+        Check(a.Order.Type == OrderType.None, "one alone cannot ascend");
+        Choose(a, b);
+        await Press(Key.R);
+        Tick(80);
+        Entity seraph = a.Alive ? a : b;
+        Check(a.Alive != b.Alive && seraph is { Forming: true, Def.Id: "irystocrat_seraph" }, "R: two IRyStocrats become one");
+        await Frames(3);
+        Check(main.Control.Selection.SequenceEqual([seraph.Id]) && main.Control.Cards().Count == 0, "nothing to order until it has taken shape");
+        Tick(seraph.Def.BuildTicks);
+        Check(!seraph.Forming && main.Control.Cards().Count > 3, "then it obeys");
+
+        // Spells on enemies
+        void Foe(Entity e) { e.Order = new Order { Type = OrderType.Hold }; e.Cooldown = 1_000_000; }
+        a = Unit("irystocrat", 24, 90);
+        a.Energy = Fix.FromInt(200);
+        Entity foe = Unit("novelknight", 30, 90, 1);
+        Foe(foe);
+        Tick(4);
+        Choose(a);
+        await Press(Key.T);
+        Check(main.Control.Mode == InputMode.Normal, "no storm before the research");
+        Learn("up_storm"); Learn("up_mirror"); Learn("up_stare"); Learn("up_rewind"); Learn("up_time_stop");
+        await Press(Key.T);
+        Check(main.Control.CastingOnGround, "T waits for a spot");
+        await Click(Screen(main.World.At(foe.Pos)));
+        Tick(50);
+        Check(foe.Hp < foe.Def.MaxHp && a.Energy < Fix.FromInt(130), "a click calls the storm");
+        Tick(60);
+        await Press(Key.L);
+        await Click(Screen(main.World.Center(brat)));
+        Tick(brat.Def.BuildTicks / 4);
+        await Frames(2);
+        Entity[] copies = Mine(e => e.Phantom);
+        Check(copies.Length == 2, "L, then a click on the Brat: two copies");
+        Choose(copies);
+        await Frames(2);
+        Choose(copies[0]);
+        await Frames(2);
+        Entity night = Unit("hooman_nightmare", 26, 90);
+        night.Energy = Fix.FromInt(200);
+        foreach (Entity e in Mine(e => e.IsUnit && e.Def.Armed && !e.Def.IsWorker)) e.Alive = false;   // they would be faster
+        foreach (Entity e in main.Sim.Entities.Where(e => e.Alive && e.Owner == 1 && e.IsUnit && !e.Def.IsWorker)) e.Alive = false;
+        foe = Unit("novelknight", 31, 91, 1);
+        Foe(foe);
+        Tick(4);
+        await Frames(2);
+        Choose(night);
+        await Press(Key.C);
+        await Click(Screen(main.World.Center(foe)));
+        Tick(40);
+        Check(foe.Owner == 0 && night.Shield < Fix.FromInt(3), $"C, then a click: the Novelknight changes sides ({foe.Alive} {foe.Owner} {foe.Def.Id} {night.Energy.Raw >> 16} {night.Shield.Raw >> 16} {main.Control.Mode} {night.Order.Type})");
+
+        // Those who make what they fight with
+        Entity baker = Unit("sanallite", 24, 97), big = Unit("sanallite_big", 27, 97);
+        Tick(4);
+        Choose(baker);
+        await Press(Key.Z);
+        await Press(Key.Z);
+        Tick(1);
+        await Press(Key.Escape);
+        Tick(1);
+        Check(baker.TrainQueue.Count == 1, "Z bakes a bun, Esc takes the second one back");
+        Choose(big);
+        await Press(Key.Z);
+        Tick(1000);
+        Check(main.Sim.Stock(baker) == 1 && main.Sim.Stock(big) == 1, "a bun and a pup are ready");
+        await Frames(2);
+        Entity[] prey = [Unit("rosarian", 31, 97, 1), Unit("rosarian", 31, 94, 1)];
+        foreach (Entity e in prey) Foe(e);
+        Tick(4);
+        main.World.Focus(main.World.At(baker.Pos));
+        await Frames(2);
+        foreach ((Entity from, Entity to) in new[] { (baker, prey[0]), (big, prey[1]) })
+        {
+            Choose(from);
+            await Press(Key.A);
+            await Click(Screen(main.World.Center(to)));
+            bool flew = false;
+            for (int i = 0; i < 200 && (!flew || to.Hp == to.Def.MaxHp); i++) { Tick(1); flew |= main.Sim.Entities.Any(e => e.Alive && e.Mother == from.Id && !e.Inside); if (i % 5 == 0) await Frames(1); }
+            Check(flew && to.Hp < to.Def.MaxHp, $"A, then a click: {from.Def.Name} sends it out ({to.Hp.Raw >> 16}/{to.Def.MaxHp.Raw >> 16})");
+        }
+
+        // Time
+        Entity keeper = Unit("kronie_timekeeper", 22, 100), far = Unit("kronie", 70, 62), frozen = Unit("rosarian", 27, 100, 1);
+        Foe(frozen);
+        keeper.Energy = Fix.FromInt(250);
+        Tick(4);
+        Choose(keeper);
+        await Press(Key.R);
+        Rect2 map = main.Hud.MinimapArea;
+        await Click(map.Position + map.Size * new Vector2(70f / 128, 62f / 128));
+        Tick(80);
+        Check((far.Pos - keeper.Pos).LengthSquared < Fix.FromInt(60), "R, then a click on the minimap brings a Kronie home");
+        keeper.Energy = Fix.FromInt(200);
+        await Press(Key.T);
+        await Click(Screen(main.World.At(frozen.Pos)));
+        Tick(12);
+        await Frames(2);
+        Check(frozen.Stasis > 0, "T stops the time around an enemy");
+
+        // Every picture and text is there
+        foreach (EntityDef d in main.Data.Entities.Where(d => d.Faction == 2))
+        {
+            Entity e = d.Kind == EntityKind.Building ? Put(d.Id, 66, 56) : Unit(d.Id, 66, 56);
+            Tick(1);
+            Choose(e);
+            await Frames(1);
+            foreach (Card c in main.Control.Cards()) if (!ResourceLoader.Exists($"res://art/{c.Icon}.png") || c.Badge != "" && !ResourceLoader.Exists($"res://art/ui/badge_{c.Badge}.png")) Check(false, $"{d.Name}: picture of {c.Text} ({c.Icon} {c.Badge})");
+            if (d.Kind == EntityKind.Building && main.Control.Purpose(d) == "") Check(false, $"{d.Name}: what is it for?");
+            e.Hp = Fix.Zero;
+            e.Alive = false;
+        }
+        Check(true, "pictures and texts of the whole faction");
+    }
+
+    private Entity[] Mine(Func<Entity, bool> f) => [.. main.Sim.Entities.Where(e => e.Alive && e.Owner == 0 && f(e))];
+    private Entity Put(string id, int x, int y) => main.Sim.PlaceStatic(main.Data.Entities.First(d => d.Id == id), 0, x, y);
+    private Entity Unit(string id, int x, int y, int owner = 0) => main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == id), owner, GameSim.CellCenter(x, y));
+    private void Learn(string id) { Player p = main.Sim.Players[0]; p.Levels[main.Data.Upgrades.First(u => u.Id == id).Index]++; main.Sim.Recalculate(p); }
+    private void Choose(params Entity[] who) { main.Control.Selection.Clear(); main.Control.Selection.AddRange(who.Select(e => e.Id)); }
+    private void Check(bool ok, string name) { if (!ok) _failed++; GD.Print((ok ? "ok    " : "FAIL  ") + name); }
+    private Vector3 Ground(float x, float z) => new(x, main.World.Terrain.HeightAt(x, z), z);
+    private void Tick(int n) { for (int i = 0; i < n && main.Sim.Winner == -1; i++) main.TickOnce(); }
+    private Vector2 Screen(Vector3 p) => main.World.ToScreen(p);
+    private async Task Frames(int n) { for (int i = 0; i < n; i++) await main.ToSignal(main.GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+    private async Task Press(Key key, bool ctrl = false, bool shift = false)
+    {
+        main.GetViewport().PushInput(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl, ShiftPressed = shift }, true);
+        main.GetViewport().PushInput(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = false });
+        await Frames(2);
+    }
+
+    private async Task Click(Vector2 at, MouseButton button = MouseButton.Left)
+    {
+        Button_(at, button, true);
+        Button_(at, button, false);
+        await Frames(2);
+    }
+
+    private async Task Drag(Vector2 a, Vector2 b)
+    {
+        Button_(a, MouseButton.Left, true);
+        main.GetViewport().PushInput(new InputEventMouseMotion { Position = b, GlobalPosition = b, Relative = b - a, ButtonMask = MouseButtonMask.Left }, true);
+        Button_(b, MouseButton.Left, false);
+        await Frames(2);
+    }
+
+    private void Button_(Vector2 at, MouseButton button, bool pressed) =>
+        main.GetViewport().PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = pressed }, true);
+}
+
+/// <summary>What the engine and the scripts complain about while the test runs. Without this it would only be a line in the log.</summary>
+public sealed partial class Errors : Logger
+{
+    public int Count { get; private set; }
+    public string First { get; private set; } = "";
+
+    public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
+    {
+        if (errorType == (int)ErrorType.Warning) return;
+        if (Count++ == 0) First = $"{(rationale != "" ? rationale : code)} in {function}, {file}:{line}";
+    }
+}

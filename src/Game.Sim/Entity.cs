@@ -1,0 +1,210 @@
+using System.Collections.Generic;
+
+namespace Game.Sim;
+
+public enum OrderType : byte { None, Move, AttackMove, Attack, Hold, Gather, Build, Load, Unload, Cast, Nuke, Repair, Patrol, Merge, Recharge }
+
+public struct Order
+{
+    public OrderType Type;
+    /// <summary>Shared by the whole group, so the group shares one flow field.</summary>
+    public FixVec2 Goal;
+    /// <summary>This unit's own place in the formation around Goal.</summary>
+    public FixVec2 Slot;
+    public Fix GroupRadius;
+    /// <summary>Patrols only: the other end of the walk, as Goal and Slot are for this one.</summary>
+    public FixVec2 Home, HomeSlot;
+    public int Target;
+    /// <summary>What to build, or the ability to use.</summary>
+    public int Def, CellX, CellY;
+}
+
+public sealed class Entity
+{
+    public int Id, Slot, Owner;
+    public bool Alive;
+    public EntityDef Def = null!;
+    public FixVec2 Pos, PrevPos;
+    public Fix Hp;
+    /// <summary>Promise only: takes damage before health does, and comes back by itself.</summary>
+    public Fix Shield;
+
+    public Order Order;
+    public readonly List<Order> OrderQueue = [];
+    public int Target, Cooldown, Windup;
+    public FixVec2 Step, StuckPos;
+    public int StuckCount;
+
+    public int Carry, MineTimer;
+    /// <summary>The load is Kirameki instead of Penlight.</summary>
+    public bool CarryGas;
+    /// <summary>Working inside a refinery: cannot be seen or hit.</summary>
+    public bool Inside;
+    /// <summary>The transport or bunker this unit sits in.</summary>
+    public int Container;
+
+    /// <summary>What it is turning into (0 = nothing) and for how many ticks it has been.</summary>
+    public int MorphTo, MorphProgress;
+
+    // Abilities. All times are ticks left; 0 means not affected.
+    public Fix Energy;
+    public int Stim, Lockdown, Ensnare, Plague, Irradiate, MatrixTime, AcidTime;
+    /// <summary>Stasis: frozen in time, and nothing can hurt it. Stun: cannot do anything.</summary>
+    public int Stasis, Stun;
+    public bool Disabled => Lockdown > 0 || Stasis > 0 || Stun > 0;
+    /// <summary>A copy made by a spell: hits like air, breaks twice as easily and is gone after a while.</summary>
+    public bool Phantom;
+    /// <summary>Under the field of a friend that hides everyone around it.</summary>
+    public bool Veiled;
+    /// <summary>Two have become one, but it is still taking shape (see Shift).</summary>
+    public bool Forming;
+    /// <summary>Who launched this one (interceptors and scarabs), and which part of its flight it is on.</summary>
+    public int Mother, Pass;
+    public FixVec2 Way;
+    /// <summary>Scarabs ready to be fired.</summary>
+    public int Ammo;
+    /// <summary>A building that needs a power field and has none: it does nothing at all.</summary>
+    public bool Unpowered;
+    /// <summary>Damage the barrier can still absorb.</summary>
+    public Fix Matrix;
+    /// <summary>Number of acid spores, up to 9.</summary>
+    public int Acid;
+    public bool Cloaked, Burrowed, Blind;
+    /// <summary>Digging in or packing up: cannot do anything for this many ticks.</summary>
+    public int Shift;
+    /// <summary>Players that see through this unit's eyes, one bit each.</summary>
+    public int Parasites;
+    /// <summary>Players that have a detector close enough to see it while it is hidden, one bit each.</summary>
+    public int Detected;
+    public int Mines, Life;
+    /// <summary>Not visible without a detector.</summary>
+    public bool Hidden => Hides && Ensnare == 0 && Plague == 0 && AcidTime == 0;
+    /// <summary>Would be hidden if nothing gave it away.</summary>
+    public bool Hides => Cloaked || Burrowed || Veiled || Def.AlwaysCloaked;
+    /// <summary>Part of a repair bill that does not add up to a whole unit yet.</summary>
+    public Fix BillMinerals, BillGas;
+
+    // Buildings and resources
+    public int CellX, CellY, Progress, Builder;
+    public bool Complete;
+    public readonly List<int> TrainQueue = [];
+    /// <summary>For buildings with larvae: progress of each entry in TrainQueue, since they all grow at the same time.</summary>
+    public readonly List<int> Eggs = [];
+    public int Larvae, LarvaTimer;
+    public bool TrainStarted;
+    public int TrainProgress;
+    /// <summary>The upgrade being researched, plus one (0 = none).</summary>
+    public int Research;
+    public int ResearchProgress;
+    /// <summary>A silo with its missile ready.</summary>
+    public bool Loaded;
+    /// <summary>Who hurt a friend close by: an idle unit goes after it (0 = nobody).</summary>
+    public int Foe;
+    /// <summary>Where new units walk to.</summary>
+    public bool HasRally;
+    public FixVec2 Rally;
+    /// <summary>The Penlight or refinery that new workers start harvesting (0 = none: they do not start by themselves).</summary>
+    public int RallyTarget;
+    /// <summary>What is left in a resource, or in the spring under a refinery.</summary>
+    public int Amount;
+    public int Miner;
+
+    public bool IsUnit => Def.Kind == EntityKind.Unit;
+    public bool IsBuilding => Def.Kind == EntityKind.Building;
+    public bool IsResource => Def.Kind == EntityKind.Resource;
+
+    public void Reset(int id, int slot, int owner, EntityDef def, FixVec2 pos)
+    {
+        Id = id; Slot = slot; Owner = owner; Def = def; Pos = PrevPos = StuckPos = pos; Hp = def.MaxHp; Shield = def.MaxShield; Alive = true;
+        Order = default; OrderQueue.Clear();
+        Target = Cooldown = Windup = StuckCount = Carry = MineTimer = 0;
+        CarryGas = Inside = false;
+        Container = MorphTo = MorphProgress = LarvaTimer = 0;
+        Larvae = def.Larvae ? Sim.MaxLarvae : 0;
+        Eggs.Clear();
+        Energy = def.Energy ? Fix.FromInt(50) : Fix.Zero;
+        Stim = Lockdown = Ensnare = Plague = Irradiate = MatrixTime = AcidTime = Acid = Shift = Parasites = Detected = Research = ResearchProgress = 0;
+        Matrix = BillMinerals = BillGas = Fix.Zero;
+        Stasis = Stun = Mother = Pass = Ammo = 0;
+        Way = default;
+        Cloaked = Burrowed = Blind = Loaded = Phantom = Veiled = Forming = Unpowered = false;
+        Mines = def.Mines; Life = def.LifeTicks;
+        Step = default;
+        Foe = CellX = CellY = Progress = Builder = TrainProgress = RallyTarget = Amount = Miner = 0;
+        Complete = true; TrainQueue.Clear(); TrainStarted = HasRally = false; Rally = default;
+    }
+}
+
+public sealed class Player
+{
+    public int Id, Faction, Minerals, Gas, SupplyUsed, SupplyCap;
+    /// <summary>Players of one team are allies. Start: which of the starting places of the map it got.</summary>
+    public int Team, Start;
+    /// <summary>One bit for every player on the same side, itself included.</summary>
+    public int Allies;
+    /// <summary>Extra income in percent, for the strongest computer player.</summary>
+    public int Handicap;
+    public bool CanAfford(EntityDef d) => Minerals >= d.Cost && Gas >= d.Gas;
+    public void Pay(EntityDef d) { Minerals -= d.Cost; Gas -= d.Gas; }
+    /// <summary>Per upgrade: finished levels, and whether some building is working on the next one.</summary>
+    public int[] Levels = [];
+    public bool[] Researching = [];
+    /// <summary>Per entity type: what it is like with this player's upgrades.</summary>
+    public Stats[] Stats = [];
+    public bool Has(int upgrade) => upgrade < 0 || Levels[upgrade] > 0;
+    /// <summary>All buildings are gone. The player is out for good and so are the units, unless the match is over.</summary>
+    public bool Defeated;
+    /// <summary>Per cell: 0 unexplored, 1 explored, 2 visible now. Allies share one.</summary>
+    public byte[] Vision = [];
+}
+
+public struct Stats
+{
+    public Fix Speed, Armor, Range, AirRange, MaxEnergy;
+    public int Sight, WeaponLevel, AirWeaponLevel, ArmorLevel, ShieldLevel, Cooldown, Cargo, Hangar;
+}
+
+/// <summary>Something that lies over an area for a while.</summary>
+public enum ZoneType : byte { Swarm, Scan, Nuke, Storm, Web, Recall }
+
+public struct Zone
+{
+    public ZoneType Type;
+    public int Owner, Left;
+    public FixVec2 Pos;
+    public Fix Radius;
+    /// <summary>For a missile: who calls it down. For a recall: whom they come to.</summary>
+    public int Caller;
+}
+
+public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge }
+
+/// <summary>The only way anything outside the sim changes it. Replays and lockstep will carry these.</summary>
+public sealed class Command
+{
+    public int Player;
+    public CommandType Type;
+    public int[] Units = [];
+    public FixVec2 Pos;
+    /// <summary>Def: what to build, train, research or cast.</summary>
+    public int Target, Def, CellX, CellY;
+    public bool Queued;
+    /// <summary>For cloaking and burrowing: come out again.</summary>
+    public bool Off;
+}
+
+/// <summary>Taken: an enemy has made this one his own; the owner of the event is the one who lost it. Eliminated: a player has no buildings left.
+/// Launch: an interceptor or a scarab leaves. Recalled: a unit was pulled from one place to another.</summary>
+public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled }
+
+public struct SimEvent
+{
+    public SimEventType Type;
+    public int Entity, Target, Owner;
+    public EntityDef Def;
+    /// <summary>For attacks: the target was flying.</summary>
+    public bool Air;
+    /// <summary>The ability that was used, or the upgrade that is done.</summary>
+    public int What;
+    public FixVec2 From, To;
+}

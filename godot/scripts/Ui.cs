@@ -1,0 +1,164 @@
+using System;
+using Godot;
+
+namespace HoloRts;
+
+/// <summary>A canvas layer measured in the big square pixels of the game picture, so menus sit on the same pixel grid as the world.</summary>
+public partial class PixelLayer : CanvasLayer
+{
+    public readonly Control Root = new() { Theme = Ui.Theme, TextureFilter = CanvasItem.TextureFilterEnum.Nearest, MouseFilter = Control.MouseFilterEnum.Ignore };
+
+    public override void _Ready() { AddChild(Root); Fit(); }
+    public override void _Process(double delta) => Fit();
+
+    private void Fit()
+    {
+        Vector2 window = GetWindow().Size, view = GetViewport().GetVisibleRect().Size;
+        float pixel = PixelView.ScaleFor((int)window.Y);
+        Scale = Vector2.One * (pixel * view.Y / window.Y);
+        Vector2 size = (window / pixel).Ceil();
+        if (Root.Size != size) Root.Size = size;
+    }
+}
+
+/// <summary>Building blocks of the pixel-art menus. The art comes from art-src/ui/make_ui.py and art-src/logos.</summary>
+public static class Ui
+{
+    public static readonly Color Gold = new("ffd84f"), Dim = new("b9b2dc"), Ink = new("150f2b");
+    /// <summary>One colour for every player. The first is always the one at this computer.</summary>
+    public static readonly Color[] Sides = [new("4fb3ff"), new("ff4b4b"), new("ff9a2e"), new("ffe23d"), new("ff7ad9"), new("b06bff"), new("5fe36a"), new("2fe0c8")];
+    public static readonly string[] SideNames = ["Blue", "Red", "Orange", "Yellow", "Pink", "Violet", "Green", "Teal"];
+    /// <summary>The same for the shaders, which count in linear light.</summary>
+    public static readonly Vector3[] SideRims = Array.ConvertAll(Sides, c => c.SrgbToLinear() is var l ? new Vector3(l.R, l.G, l.B) : default);
+    private static readonly Color[] FactionColors = [new("c3a8ff"), new("ff9a80"), new("7fe6e0")];
+    public static Color FactionColor(int faction) => FactionColors[faction];
+
+    private static Theme? _theme;
+    public static Theme Theme => _theme ??= MakeTheme();
+
+    private static Theme MakeTheme()
+    {
+        var font = GD.Load<FontFile>("res://art/ui/pixel_font.fnt");
+        font.FixedSizeScaleMode = TextServer.FixedSizeScaleMode.IntegerOnly;
+        var t = new Theme { DefaultFont = font, DefaultFontSize = LetterSize };
+        t.SetStylebox("normal", "Button", Frame("button", 4));
+        foreach (string s in (string[])["hover", "focus"]) t.SetStylebox(s, "Button", Frame("button_on", 4));
+        foreach (string s in (string[])["pressed", "hover_pressed"]) t.SetStylebox(s, "Button", Frame("button_down", 4));
+        t.SetColor("font_color", "Button", new Color("e6e1ff"));
+        foreach (string s in (string[])["font_hover_color", "font_focus_color"]) t.SetColor(s, "Button", Colors.White);
+        t.SetColor("font_pressed_color", "Button", Gold);
+        t.SetConstant("line_spacing", "Label", 1);
+        t.SetStylebox("normal", "LineEdit", Frame("button_down", 5));
+        t.SetStylebox("focus", "LineEdit", new StyleBoxEmpty());
+        t.SetColor("font_color", "LineEdit", Colors.White);
+        t.SetColor("caret_color", "LineEdit", Gold);
+        t.SetColor("selection_color", "LineEdit", new Color("6a5fc0"));
+        t.SetColor("font_disabled_color", "Button", new Color("7a739c"));
+        t.SetStylebox("disabled", "Button", Frame("button_down", 4));
+        StyleBoxFlat Bar(string color, int side) => new() { BgColor = new Color(color), ContentMarginLeft = side, ContentMarginRight = side };
+        t.SetStylebox("scroll", "VScrollBar", Bar("150f2b", 3));
+        t.SetStylebox("grabber", "VScrollBar", Bar("5a5090", 3));
+        foreach (string s in (string[])["grabber_highlight", "grabber_pressed"]) t.SetStylebox(s, "VScrollBar", Bar("ffd84f", 3));
+        t.SetColor("font_shadow_color", "Label", Ink);
+        return t;
+    }
+
+    /// <summary>Height of a line of the pixel font at its own size.</summary>
+    private const int LetterSize = 10;
+
+    private static StyleBoxTexture Frame(string name, int margin)
+    {
+        var s = new StyleBoxTexture { Texture = GD.Load<Texture2D>($"res://art/ui/{name}.png") };
+        s.SetTextureMarginAll(margin);
+        s.SetContentMarginAll(margin);
+        return s;
+    }
+
+    public static T Cover<T>(T c) where T : Control { c.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); return c; }
+
+    /// <summary>size: how many times the size of the font, a whole number.</summary>
+    public static Label Text(string text, int size = 1, Color? color = null, HorizontalAlignment align = HorizontalAlignment.Center)
+    {
+        var l = new Label { Text = text, HorizontalAlignment = align };
+        l.AddThemeFontSizeOverride("font_size", size * LetterSize);
+        l.AddThemeColorOverride("font_color", color ?? Colors.White);
+        l.AddThemeConstantOverride("shadow_offset_x", size);
+        l.AddThemeConstantOverride("shadow_offset_y", size);
+        return l;
+    }
+
+    public static PanelContainer Panel(string frame, int padding = 12) => Panel(new PanelContainer(), frame, padding);
+    public static T Panel<T>(T p, string frame, int padding) where T : PanelContainer
+    {
+        StyleBoxTexture style = Frame(frame, 8);
+        style.SetContentMarginAll(padding);
+        p.AddThemeStyleboxOverride("panel", style);
+        return p;
+    }
+
+    public static VBoxContainer Column(int gap) { var b = new VBoxContainer(); b.AddThemeConstantOverride("separation", gap); return b; }
+    public static HBoxContainer Line(int gap) { var b = new HBoxContainer(); b.AddThemeConstantOverride("separation", gap); return b; }
+
+    /// <summary>The one under the mouse or picked with the arrow keys is lit and carries a penlight.</summary>
+    public static Button Button(string text, Action run, int width = 160)
+    {
+        var b = new Button { Text = text, CustomMinimumSize = new Vector2(width, 24), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+        TextureRect light = Picture(GD.Load<Texture2D>("res://art/buildings/penlight_icon.png"), 16);
+        light.Position = new Vector2(7, 1);
+        light.Visible = false;
+        b.AddChild(light);
+        b.FocusEntered += () => { light.Visible = true; Sound.Play("hover", 0.6f, 30); };
+        b.FocusExited += () => light.Visible = false;
+        b.MouseEntered += () => b.GrabFocus();
+        b.Pressed += () => { Sound.Play("click"); run(); };
+        return b;
+    }
+
+    /// <summary>One of several choices; the chosen one stays pressed.</summary>
+    public static Button Option(string text, ButtonGroup group, bool chosen, int width, Action choose)
+    {
+        var b = new Button { Text = text, ToggleMode = true, ButtonGroup = group, ButtonPressed = chosen, CustomMinimumSize = new Vector2(width, 20) };
+        b.Pressed += () => { choose(); Sound.Play("click"); };
+        return b;
+    }
+
+    /// <summary>A line of buttons of which one stays lit.</summary>
+    public static Control Choice(string name, string[] options, int chosen, Action<int> choose, int width = 264, int label = 60)
+    {
+        HBoxContainer line = Line(3);
+        line.Alignment = BoxContainer.AlignmentMode.Center;
+        Label title = Text(name, 1, Gold, HorizontalAlignment.Right);
+        title.CustomMinimumSize = new Vector2(label, 0);
+        line.AddChild(title);
+        var group = new ButtonGroup();
+        for (int i = 0; i < options.Length; i++)
+        {
+            int k = i;
+            line.AddChild(Option(options[i], group, i == chosen, width / options.Length - 3, () => choose(k)));
+        }
+        return line;
+    }
+
+    /// <summary>How loud the game is. Kept for the next time.</summary>
+    public static Control Volume() => Choice("SOUND", [.. Array.ConvertAll(Sound.Steps, s => s == 0 ? "OFF" : $"{s}")], Array.FindIndex(Sound.Steps, s => s >= Sound.Volume), i => Sound.Volume = Sound.Steps[i], 160, 36);
+
+    public static TextureRect Picture(Texture2D? texture, int size) => new()
+    {
+        Texture = texture, Size = new Vector2(size, size), CustomMinimumSize = new Vector2(size, size), MouseFilter = Control.MouseFilterEnum.Ignore,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+    };
+
+    /// <summary>A key as it looks on a keyboard.</summary>
+    public static Control Key(string text)
+    {
+        var p = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        StyleBoxTexture style = Frame("key", 3);
+        style.ContentMarginLeft = style.ContentMarginRight = 5;
+        style.ContentMarginTop = 2; style.ContentMarginBottom = 3;
+        p.AddThemeStyleboxOverride("panel", style);
+        Label l = Text(text, 1, new Color("2a2350"));
+        l.AddThemeColorOverride("font_shadow_color", Colors.Transparent);
+        p.AddChild(l);
+        return p;
+    }
+}

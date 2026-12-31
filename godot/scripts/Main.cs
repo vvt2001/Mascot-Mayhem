@@ -1,0 +1,634 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Game.Sim;
+using Godot;
+using GameSim = Game.Sim.Sim;
+
+namespace HoloRts;
+
+/// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Teams: the first half of the players against the second.</summary>
+public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false)
+{
+    public const int Random = -1;
+}
+
+/// <summary>Owns the simulation, runs it at a fixed 24 ticks per second and connects it to view and input.</summary>
+public partial class Main : Node3D
+{
+    private const double TickTime = 1.0 / GameSim.TicksPerSecond;
+
+    /// <summary>The match on screen: a live one, a replay, or the battle behind the menu.</summary>
+    public Match Match = null!;
+    public GameSim Sim => Match.Sim;
+    public GameData Data = null!;
+    public WorldView World = null!;
+    public PlayerControl Control = null!;
+    public Hud Hud = null!;
+    public int Human;
+    /// <summary>Both sides played by AI, whole map visible.</summary>
+    public bool Demo;
+    public bool Running, Paused;
+    /// <summary>Progress between the last two ticks, 0 to 1.</summary>
+    public float Alpha;
+
+    private readonly List<Command> _commands = [];
+    /// <summary>The battle behind the main menu, null during a match.</summary>
+    private Backdrop? _backdrop;
+    private Setup _last = new(0, 1, true);
+    /// <summary>Of the computer players. Kept from match to match.</summary>
+    public static AiLevel Level = AiLevel.Normal;
+    /// <summary>Two armies play the same faction, so the picture has to tell them apart.</summary>
+    public bool Mirror { get; private set; }
+    /// <summary>The colour of every player as an index into Ui.Sides.</summary>
+    private int[] _sides = [];
+    public int SideOf(int player) => player < 0 ? 0 : _sides[player];
+    /// <summary>For the ground under units and buildings, in linear light.</summary>
+    public Color ColorOf(int player) => Ui.Sides[SideOf(player)].SrgbToLinear();
+    private double _time;
+    private Node _match = new();
+    private readonly Dictionary<string, string> _args = [];
+
+    public override void _Ready()
+    {
+        Data = GameData.Parse(FileAccess.GetFileAsString("res://data/game.json"));
+        foreach (string a in OS.GetCmdlineUserArgs())
+        {
+            string[] kv = a.TrimStart('-').Split('=', 2);
+            _args[kv[0]] = kv.Length > 1 ? kv[1] : "1";
+        }
+        var theme = new Theme();
+        void Style(string state, string bg, string border) => theme.SetStylebox(state, "Button", new StyleBoxFlat
+        {
+            BgColor = new Color(bg), BorderColor = new Color(border), BorderWidthTop = 2, BorderWidthBottom = 2, BorderWidthLeft = 2, BorderWidthRight = 2,
+            CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
+        });
+        Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
+        AddChild(new Sound(this));
+        ThemeDB.GetDefaultTheme().MergeWith(theme);   // a window theme would not get past the plain nodes in between
+        int faction = int.Parse(_args.GetValueOrDefault("faction", "0"));
+        if (_args.TryGetValue("level", out string? level)) Level = Enum.Parse<AiLevel>(level, true);
+        Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") || _args.ContainsKey("archive");
+        Archive.Root = _args.ContainsKey("selftest") ? "user://selftest" : _args.GetValueOrDefault("archive", "user://");   // --archive=folder: with files to show in a picture
+        if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
+        else if (_args.ContainsKey("stress")) _ = Stress();
+        else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
+        else ShowMenu();
+    }
+
+    /// <summary>page: see Menu.Open.</summary>
+    public void ShowMenu(string page = "")
+    {
+        Leave();
+        ClearMatch();
+        // Any two factions meet behind the menu
+        int all = Data.Factions.Length, left = _args.ContainsKey("shot") ? int.Parse(_args.GetValueOrDefault("faction", "0")) : (int)(GD.Randi() % all), right = (left + 1 + (_args.ContainsKey("shot") ? 0 : (int)(GD.Randi() % (all - 1)))) % all;
+        var show = new Setup(left, right, true);
+        Show(new Match(Data, Begin(show, false)), show, true);
+        _backdrop = new Backdrop(this);
+        var menu = new Menu(this);
+        _match.AddChild(menu);
+        if (page != "") menu.Open(page);
+    }
+
+    public void ShowMenu() => ShowMenu("");
+    public void PlayAgain() => StartMatch(_last);
+
+    private void ClearMatch()
+    {
+        Running = Paused = false;
+        _backdrop = null;
+        Hud = null!;
+        _match.ProcessMode = ProcessModeEnum.Disabled;   // it lives until the end of this frame and must not see the next match
+        _match.QueueFree();
+        AddChild(_match = new Node());
+    }
+
+    public void StartMatch(Setup s)
+    {
+        Leave();
+        ClearMatch();
+        Show(new Match(Data, Begin(s, true)), s, false);
+    }
+
+    /// <summary>Rolls the dice: who plays which faction, and the seed for everything else.</summary>
+    private MatchStart Begin(Setup s, bool computers)
+    {
+        int n = Math.Min(s.Players, MapData.PlayersOn(s.Map)), half = n / 2;
+        bool teams = s.Teams && n > 2, still = _args.ContainsKey("shot");
+        int Any(int p) => still ? p % Data.Factions.Length : (int)(GD.Randi() % Data.Factions.Length);
+        int[] factions = [.. Enumerable.Range(0, n).Select(p => p == 0 ? s.Mine : s.Theirs == Setup.Random || teams && p < half ? Any(p) : s.Theirs)];
+        int level = (int)(s.Demo ? AiLevel.Hard : Level);
+        return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams ? [.. Enumerable.Range(0, n).Select(p => p / half)] : null,
+            [.. Enumerable.Range(0, n).Select(p => computers && (s.Demo || p > 0) ? level : -1)]);
+    }
+
+    /// <summary>Blue is always the player's own colour; allies get the cool ones, enemies start with red.</summary>
+    public static int[] SidesOf(MatchStart s)
+    {
+        Queue<int> cool = new([7, 6, 5]), warm = new(s.Teams != null ? [1, 2, 3, 4] : [1, 3, 6, 5, 2, 7, 4]);
+        return [.. Enumerable.Range(0, s.Factions.Length).Select(p => p == 0 ? 0 : s.Teams != null && s.Teams[p] == s.Teams[0] ? cool.Dequeue() : warm.Dequeue())];
+    }
+
+    /// <summary>The nodes that show a match. The menu needs only the picture, not the HUD.</summary>
+    private void Show(Match match, Setup s, bool pictureOnly)
+    {
+        Match = match;
+        Match.Recording = !pictureOnly;
+        _from = Sim.Tick;
+        Demo = s.Demo;
+        Human = 0;
+        if (!pictureOnly) _last = s;
+        Mirror = match.Start.Factions.Distinct().Count() < match.Start.Factions.Length;
+        _sides = SidesOf(match.Start);
+        _commands.Clear();
+        _time = 0;
+        var ui = new CanvasLayer();
+        _match.AddChild(ui);
+        var pixels = new PixelView();
+        ui.AddChild(pixels);
+        ui.AddChild(Control = new PlayerControl(this) { EdgeScroll = !_args.ContainsKey("shot") && !_args.ContainsKey("stress") });
+        pixels.Port.AddChild(World = new WorldView(this));
+        if (pictureOnly) { Control.Visible = false; Control.ProcessMode = ProcessModeEnum.Disabled; }
+        else ui.AddChild(Hud = new Hud(this));
+        Running = true;
+    }
+
+    public void Send(Command c) { if (!Demo) _commands.Add(c); }
+
+    public override void _Process(double delta)
+    {
+        if (_jump is { IsCompleted: true }) Arrive();
+        if (!Running || Paused || Held || _jump != null) return;
+        // After a hitch, slow down instead of trying to catch up without limit.
+        int speed = Replay != null ? Speed : 1;
+        _time = Math.Min(_time + delta * speed, TickTime * 5 * speed);
+        while (_time >= TickTime && Running) { _time -= TickTime; TickOnce(); }
+        Alpha = (float)Math.Min(1, _time / TickTime);
+    }
+
+    public void TickOnce()
+    {
+        _backdrop?.Think(_commands);
+        Match.Tick(_commands);
+        _commands.Clear();
+        World.OnTick();
+        Hud?.OnTick();
+        if (Sim.Winner != -1 && Running)
+        {
+            Running = false;
+            if (Replay == null && Hud != null) KeepReplay();
+            Hud?.ShowResult(Sim.Winner);
+        }
+        else if (Replay != null && Sim.Tick >= Replay.End && Running) { Running = false; Hud?.ShowEnd(); }
+        else if (Hud != null && Replay == null && !Demo && Sim.Winner == -1 && Sim.Tick % AutoEvery == 0) SaveGame("auto");
+        if (Replay != null && !Running && Sim.Tick == Replay.End && Sim.Hash() != _film.Hash) GD.PushError("The replay does not end like the match it was made from");
+    }
+
+    // ---- Saved games ----
+
+    private const int AutoEvery = 3 * 60 * GameSim.TicksPerSecond;
+    /// <summary>Matches that end sooner are not worth a file.</summary>
+    private const int Shortest = 20 * GameSim.TicksPerSecond;
+
+    private MatchInfo Describe(string kind, string name) => new()
+    {
+        Kind = kind, Name = name, Start = Match.Start, Human = Human, Watched = _last.Demo, Ticks = Sim.Tick, Winner = Sim.Winner, Hash = Sim.Hash(),
+        Setup = System.Text.Json.JsonSerializer.Serialize(_last), Picture = Hud?.MapPicture() ?? [],
+    };
+
+    /// <summary>kind: "auto", "quick" or "save". Takes a few thousandths of a second; packing and writing go on in the background.</summary>
+    public void SaveGame(string kind, string name = "")
+    {
+        if (!Archive.Enabled || Replay != null || Sim.Winner != -1) return;
+        using var view = new System.IO.MemoryStream();
+        using (var w = new System.IO.BinaryWriter(view)) { World.Remember(w); Control.Remember(w); }
+        Archive.Write(new MatchFile(Describe(kind, name), Match.Log.Copy(), Match.Save(), view.ToArray()));
+    }
+
+    /// <summary>Goes on where the file ends.</summary>
+    public void LoadGame(MatchFile f)
+    {
+        Match match = Match.Resume(Data, f.Info.Start, f.State, f.Log, false);
+        Leave();
+        ClearMatch();
+        Show(match, SetupOf(f.Info), false);
+        using var r = new System.IO.BinaryReader(new System.IO.MemoryStream(f.View));
+        World.Recall(r);
+        Control.Recall(r);
+        if (!Demo && f.Info.Start.Levels.Max() is >= 0 and var level) Level = (AiLevel)level;
+        Hud.Say("Game loaded");
+    }
+
+    private static Setup SetupOf(MatchInfo i) => System.Text.Json.JsonSerializer.Deserialize<Setup>(i.Setup) ?? new Setup(i.Start.Factions[0], Setup.Random, i.Watched, i.Start.Map, i.Start.Factions.Length, i.Start.Teams != null);
+
+    /// <summary>The player turns away from a match: keep what is worth keeping.</summary>
+    private void Leave()
+    {
+        bool replay = Replay != null;
+        EndReplay();
+        if (Hud == null || _left == Match || replay) return;
+        _left = Match;
+        if (Sim.Winner != -1 || Sim.Tick - _from < Shortest) return;
+        if (!Demo) SaveGame("auto");
+        KeepReplay();
+    }
+    private Match? _left;
+    /// <summary>The tick at which the match was started or loaded.</summary>
+    private int _from;
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest && Match != null) { Leave(); Archive.Flush(); }
+    }
+
+    public override void _ExitTree() { EndReplay(); Archive.Flush(); }
+
+    // ---- Replays ----
+
+    /// <summary>Set while a replay is on.</summary>
+    public Playback? Replay { get; private set; }
+    /// <summary>1, 2, 4 or 8 times as fast. Only for replays.</summary>
+    public int Speed = 1;
+    /// <summary>The replay stands still, but without the pause menu.</summary>
+    public bool Held;
+    /// <summary>The tick that the replay is on its way to, or -1.</summary>
+    public int Jumping { get; private set; } = -1;
+    private MatchInfo _film = new();
+    private MatchFile? _lastReplay;
+    private System.Threading.Tasks.Task<Match>? _jump;
+    private System.Threading.CancellationTokenSource _replaying = new(), _jumping = new();
+
+    private void KeepReplay()
+    {
+        if (Sim.Tick < Shortest) return;
+        Archive.Write(_lastReplay = new MatchFile(Describe("replay", ""), Match.Log.Copy(), [], []));
+    }
+
+    public bool HasReplay => _lastReplay != null && _lastReplay.Info.Start == Match.Start;
+    /// <summary>The match that has just ended, from the beginning.</summary>
+    public void WatchLast() { if (HasReplay) WatchReplay(_lastReplay!); }
+
+    public void WatchReplay(MatchFile f)
+    {
+        Leave();
+        ClearMatch();
+        _film = f.Info;
+        Replay = new Playback(Data, f.Info.Start, f.Log, f.Info.Ticks);
+        Speed = 1;
+        Show(new Match(Data, f.Info.Start, f.Log), SetupOf(f.Info) with { Demo = true }, false);
+        // Goes through the whole match once on another thread, so that soon every jump is short.
+        _replaying = new System.Threading.CancellationTokenSource();
+        System.Threading.CancellationToken over = _replaying.Token;
+        Playback replay = Replay;
+        System.Threading.Tasks.Task.Run(() => replay.At(replay.End, _ => over.IsCancellationRequested));
+    }
+
+    private void EndReplay()
+    {
+        _replaying.Cancel();
+        _jumping.Cancel();
+        _jump = null;
+        Jumping = -1;
+        Replay = null;
+        Held = false;
+    }
+
+    public void HoldReplay() => Held = !Held;
+
+    /// <summary>To another moment of the replay. The picture waits until the simulation is there.</summary>
+    public void JumpTo(int tick)
+    {
+        if (Replay is not { } replay) return;
+        _jumping.Cancel();
+        _jumping = new System.Threading.CancellationTokenSource();
+        System.Threading.CancellationToken over = _jumping.Token;
+        Jumping = Math.Clamp(tick, 0, Math.Max(0, replay.End - 1));
+        int to = Jumping;
+        _jump = System.Threading.Tasks.Task.Run(() => replay.At(to, _ => over.IsCancellationRequested));
+    }
+
+    private void Arrive()
+    {
+        Match there = _jump!.Result;
+        _jump = null;
+        Jumping = -1;
+        (Vector3 at, int zoom) = World.Where;
+        int[] chosen = [.. Control.Selection];
+        ClearMatch();
+        Show(there, _last, false);
+        World.LookAt(at, zoom);
+        Control.Selection.AddRange(chosen.Where(id => Sim.Get(id) != null));
+    }
+
+    /// <summary>800 units fighting in real time; prints the frame rate. Run with: -- --stress. With --map=grandlive --ticks=14000 it measures
+    /// a match of computer players instead, from that moment on.</summary>
+    private async System.Threading.Tasks.Task Stress()
+    {
+        ulong load = Time.GetTicksMsec();
+        StartMatch(_args.TryGetValue("map", out string? on) ? new Setup(0, Setup.Random, true, Enum.Parse<MapKind>(on, true), 8, _args.ContainsKey("teams")) : new Setup(0, 1, true));
+        GD.Print($"Match ready after {Time.GetTicksMsec() - load} ms");
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        if (on != null)
+        {
+            for (int i = int.Parse(_args.GetValueOrDefault("ticks", "14000")); i > 0 && Sim.Winner == -1; i--) TickOnce();
+            World.Zoom(3);
+            if (Sim.Entities.Where(e => e.Alive && e.IsUnit && e.Windup > 0).OrderBy(e => e.Id).FirstOrDefault() is { } fighter) World.Focus(World.At(fighter.Pos));
+            await Measure();
+            return;
+        }
+        Match.Computers = [];
+        int[] ids = new int[800];
+        for (int i = 0; i < 800; i++)
+        {
+            int p = i % 2, k = i / 2;
+            string kind = p == 0 ? k % 8 == 0 ? "jailbird_storm" : k % 4 == 0 ? "jailbird" : k % 8 == 2 ? "pebble_spike" : k % 2 == 0 ? "pebble" : "ruffian" : k % 8 == 0 ? "chattini_valkyrie" : k % 4 == 0 ? "chattini_wraith" : k % 8 == 2 ? "grem_mech" : k % 2 == 0 ? "grem" : "otomo_marine";
+            ids[i] = Sim.SpawnNear(Data.Entities.First(d => d.Id == kind), p, GameSim.CellCenter((p == 0 ? 42 : 66) + k % 20, (p == 0 ? 74 : 34) + k / 20)).Id;
+        }
+        for (int p = 0; p < 2; p++)
+            _commands.Add(new Command { Player = p, Type = CommandType.AttackMove, Units = ids.Where((_, i) => i % 2 == p).ToArray(), Pos = GameSim.CellCenter(p == 0 ? 76 : 51, p == 0 ? 42 : 85) });
+        World.Zoom(3);
+        World.Focus(new Vector3(64, 0, 64));
+        await Measure();
+    }
+
+    private async System.Threading.Tasks.Task Measure()
+    {
+        for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AudioEffectRecord? tape = _args.ContainsKey("listen") ? Sound.Record() : null;
+        ulong start = Time.GetTicksUsec(), last = start, worst = 0;
+        int frames = 0, units = Sim.Entities.Count(e => e.Alive && e.IsUnit);
+        while (last - start < 5_000_000)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ulong now = Time.GetTicksUsec();
+            worst = Math.Max(worst, now - last);
+            last = now;
+            frames++;
+        }
+        GD.Print($"STRESS {units} units: avg {frames * 1e6 / (last - start):F0} fps, worst frame {worst / 1000.0:F1} ms, {Sim.Entities.Count(e => e.Alive && e.IsUnit)} left");
+        tape?.GetRecording()?.SaveToWav(_args["listen"]);
+        if (_args.TryGetValue("stress", out string? path) && path != "1") GetViewport().GetTexture().GetImage().SavePng(path);
+        GetTree().Quit();
+    }
+
+    /// <summary>One of each unit of the two factions in rows, to look at the art. --parade=buildings shows the buildings. With --laser, flyers of both sides fight instead.</summary>
+    private void Parade()
+    {
+        Match.Computers = [];
+        int ours = Sim.Players[0].Faction;
+        bool Plays(EntityDef d) => Sim.Players.Any(p => p.Faction == d.Faction);
+        World.Focus(new Vector3(64, 0, 64));
+        if (_args.ContainsKey("laser"))
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                Sim.SpawnNear(Data.Entities.First(d => d.Id == "chattini_wraith"), 1, GameSim.CellCenter(67, 60 + i * 2));
+                Sim.SpawnNear(Data.Entities.First(d => d.Id == (i % 2 == 0 ? "novelknight" : "jailbird")), 0, GameSim.CellCenter(60 + i % 2, 60 + i * 2));
+            }
+            return;
+        }
+        if (_args["parade"] == "buildings")
+        {
+            foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Building && !d.IsRefinery && d.AddonOf < 0 && Plays(d)))
+            {
+                (int X, int Y) at = Enumerable.Range(46 * 128, 34 * 128).Select(c => (X: c % 128, Y: c / 128)).FirstOrDefault(c => c.X is > 44 and < 84 && Free(c.X - 1, c.Y - 1, d.Width + 1, d.Height + 1));
+                if (at.X != 0) Sim.PlaceStatic(d, d.Faction == ours ? 0 : 1, at.X, at.Y);
+            }
+            for (int i = 0; i < 4; i++) TickOnce();
+            return;
+
+            bool Free(int x0, int y0, int w, int h)
+            {
+                for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) if (Sim.Occupancy[y * Sim.Map.Size + x] != 0) return false;
+                return Sim.Map.Buildable(x0 + 1, y0 + 1, w - 1, h - 1);
+            }
+        }
+        if (_args["parade"] == "abilities") { Effects(); return; }
+        if (_args["parade"] == "shots") { Shots(); return; }
+        if (_args["parade"] == "casts") { Casts(); return; }
+        if (_args["parade"] == "army")   // a mixed group of the player, selected
+        {
+            foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Unit && d.Faction == Sim.Players[0].Faction && !d.IsWorker && !d.IsMissile && !d.IsMine && !d.IsLaunched && !d.Summoned))
+                for (int n = 0; n < 2; n++)
+                {
+                    Entity e = Sim.SpawnNear(d, 0, GameSim.CellCenter(56 + Control.Selection.Count % 8 * 2, 56 + Control.Selection.Count / 8 * 2));
+                    e.Hp = e.Def.MaxHp * Fix.FromMilli(1000 - Control.Selection.Count * 40 % 900);
+                    e.Shield = e.Def.MaxShield * Fix.FromMilli(1000 - Control.Selection.Count * 130 % 1000);
+                    Control.Selection.Add(e.Id);
+                }
+            Sim.Players[0].Levels[0] = 1;
+            return;
+        }
+        int[] column = new int[2];
+        foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Unit && Plays(d)))
+            for (int n = 0; n < (d.Id == "ruffian" ? 4 : d.Radius.Raw > 1 << 16 ? 1 : 2); n++)
+            {
+                int side = d.Faction == ours ? 0 : 1, k = column[side]++;
+                Sim.SpawnNear(d, side, GameSim.CellCenter(50 + k % 8 * 4, (side == 0 ? 53 : 66) + k / 8 * 3));
+            }
+    }
+
+    /// <summary>Everyone with a weapon next to somebody to hit. Use with --film.</summary>
+    private void Shots()
+    {
+        int n = 0;
+        foreach (EntityDef d in Data.Entities.Where(d => d.Armed && !d.IsMine && !d.IsLaunched && Sim.Players.Any(p => p.Faction == d.Faction) && d.Id is not ("jus_turret" or "adv_spore")).OrderBy(d => d.Faction))
+        {
+            int owner = d.Faction == Sim.Players[0].Faction ? 0 : 1;
+            bool air = d.Weapon == null;
+            float reach = (d.Weapon ?? d.AirWeapon)!.Range.Raw / 65536f;
+            int x = 47 + n % 4 * 9, y = 52 + n / 4 * 5, off = reach < 1 ? 1 : (int)Math.Min(5, Math.Max(reach, d.Weapon?.MinRange.Raw / 65536f + 1 ?? 0));
+            n++;
+            Entity e = d.Kind == EntityKind.Building ? Sim.PlaceStatic(d, owner, x, y) : Sim.SpawnNear(d, owner, GameSim.CellCenter(x, y));
+            Entity t = Sim.SpawnNear(Data.Entities.First(o => o.Id == (air ? d.Faction != 1 ? "chattini_dropship" : "novelite_balloon" : d.Faction != 1 ? "rosarian" : "novelknight")), 1 - owner, GameSim.CellCenter(x + off, y));
+            if (d.NeedsPower) Sim.PlaceStatic(Data.Entities.First(o => o.GivesPower), owner, x - 1, y + 2);
+            if (d.Launches >= 0 && Data.Entities[d.Launches].IsShot) e.Ammo = 5;
+            else if (d.Launches >= 0) for (int i = 0; i < 4; i++) { Entity pup = Sim.SpawnNear(Data.Entities[d.Launches], owner, e.Pos); (pup.Mother, pup.Container, pup.Inside) = (e.Id, e.Id, true); }
+            t.Cooldown = 1_000_000;
+            t.Order = e.Order = new Order { Type = OrderType.Hold };
+            if (d.Weapon?.Line == true) e.Burrowed = true;
+        }
+    }
+
+    /// <summary>Every spell of Promise is cast by somebody at the same moment. Use with --film.</summary>
+    private void Casts()
+    {
+        Array.Fill(Sim.Players[0].Levels, 1);
+        int row = 0;
+        var casts = new List<Command>();
+        Entity Put(string id, int owner, int x, int y) { Entity e = Sim.SpawnNear(Data.Entities.First(d => d.Id == id), owner, GameSim.CellCenter(x, y)); e.Cooldown = 1_000_000; e.Order = new Order { Type = OrderType.Hold }; if (e.Def.Energy) e.Energy = Fix.FromInt(200); return e; }
+        foreach ((string spell, string caster, string target, int owner) in new[] { ("storm", "irystocrat", "novelknight", 1), ("mirror", "irystocrat", "kronie", 0), ("backfire", "hooman_nightmare", "jailbird_warden", 1), ("stare", "hooman_nightmare", "novelknight", 1),
+            ("bad_dream", "hooman_nightmare", "novelknight", 1), ("bad_roll", "brat_dicer", "otomo_marine", 1), ("rewind", "kronie_timekeeper", "brat", 0), ("time_stop", "kronie_timekeeper", "rosarian", 1) })
+        {
+            int x = 50 + row % 3 * 11, y = 54 + row++ / 3 * 6;
+            Entity c = Put(caster, 0, x, y), t = Put(target, owner, x + 5, y);
+            AbilityDef a = Data.Abilities.First(o => o.Id == spell);
+            casts.Add(new Command { Player = 0, Type = CommandType.Cast, Def = a.Index, Units = [c.Id], Target = a.Target == AbilityTarget.Unit ? t.Id : 0, Pos = t.Pos });
+        }
+        foreach ((string spell, string who, int x) in new[] { ("ascend", "irystocrat", 74), ("nightmare", "hooman", 80) })
+            casts.Add(new Command { Player = 0, Type = CommandType.Cast, Def = Data.Abilities.First(o => o.Id == spell).Index, Units = [Put(who, 0, x, 68).Id, Put(who, 0, x + 2, 68).Id] });
+        for (int i = 0; i < 5; i++) TickOnce();   // until they see each other
+        _commands.AddRange(casts);
+    }
+
+    /// <summary>Every ability at once, for pictures.</summary>
+    private void Effects()
+    {
+        Entity Put(string id, int owner, int x, int y) { Entity e = Sim.SpawnNear(Data.Entities.First(d => d.Id == id), owner, GameSim.CellCenter(x, y)); e.Cooldown = 1_000_000; e.Order = new Order { Type = OrderType.Hold }; e.Energy = Fix.FromInt(150); return e; }
+        if (Sim.Players[0].Faction == 2)
+        {
+            Put("kronie", 0, 50, 56).Stasis = 1000; Put("ruffian", 1, 54, 56).Stun = 160; Put("novelknight", 1, 57, 56).Stun = 160;
+            Put("kronie_timekeeper", 0, 64, 56); Put("kronie", 0, 62, 58); Put("brat", 0, 66, 58); Put("brat_pilot", 0, 64, 53);
+            Entity copy = Put("brat", 0, 71, 56); (copy.Phantom, copy.Life) = (true, 1000); copy = Put("kronie", 0, 73, 56); (copy.Phantom, copy.Life) = (true, 1000);
+            Entity two = Put("irystocrat_seraph", 0, 77, 56); (two.Forming, two.Shift) = (true, two.Def.BuildTicks / 2);
+            Sim.Zones.Add(new Zone { Type = ZoneType.Storm, Left = 60, Pos = GameSim.CellCenter(52, 64), Radius = Fix.FromMilli(1500) }); Put("novelknight", 1, 52, 64); Put("ruffian", 1, 53, 65);
+            Sim.Zones.Add(new Zone { Type = ZoneType.Web, Left = 300, Pos = GameSim.CellCenter(60, 64), Radius = Fix.FromInt(2) }); Put("otomo_marine", 1, 60, 64);
+            Entity seat = Put("kronie_timekeeper", 0, 78, 66);
+            Sim.Zones.Add(new Zone { Type = ZoneType.Recall, Left = 30, Pos = GameSim.CellCenter(68, 64), Radius = Fix.FromMilli(2500), Caller = seat.Id }); Put("brat", 0, 68, 64); Put("kronie", 0, 69, 65);
+            foreach ((string id, int x) in new[] { ("brat", 50), ("kronie", 53), ("irystocrat_seraph", 56), ("sanallite_big", 60) }) { Entity hit = Put(id, 0, x, 70); hit.Shield = hit.Def.MaxShield * Fix.FromMilli(500); hit.Hp = hit.Def.MaxHp * Fix.FromMilli(500); }
+            Sim.PlaceStatic(Data.Entities.First(d => d.Id == "pro_gate"), 0, 72, 69);
+            for (int i = 0; i < int.Parse(_args.GetValueOrDefault("wait", "4")); i++) TickOnce();
+            return;
+        }
+        Put("ruffian", 0, 50, 56).Burrowed = true; Put("pebble_spike", 0, 53, 56).Burrowed = true;
+        Put("chattini_wraith", 1, 57, 56).Cloaked = true; Put("otomo_ghost", 1, 61, 56).Cloaked = true;
+        Put("grem_mine", 1, 64, 56).Burrowed = true; Put("grem_mine", 1, 66, 56);
+        Entity m = Put("rosarian", 1, 70, 56); (m.Matrix, m.MatrixTime) = (Fix.FromInt(250), 1000);
+        Put("grem_mech", 0, 75, 56).Lockdown = 1000;
+        Put("novelknight", 1, 50, 61).Irradiate = 500; Put("chattini_cruiser", 1, 56, 61).Plague = 500;
+        Put("grem", 1, 61, 61).Ensnare = 500; (Entity a, Entity s) = (Put("chattini_valkyrie", 1, 66, 61), Put("otomo_marine", 1, 70, 61)); (a.Acid, a.AcidTime, s.Stim) = (6, 500, 250);
+        Entity b = Put("novelite_balloon", 1, 74, 61); b.Blind = true; b.Parasites = 1;
+        Put("rosarian_siege", 1, 52, 68); Put("living_page", 0, 57, 68); Put("living_page", 0, 58, 69); Put("otomo_corrupt", 0, 61, 68);
+        Sim.Zones.Add(new Zone { Type = ZoneType.Swarm, Left = 900, Pos = GameSim.CellCenter(69, 68), Radius = Fix.FromInt(3) });
+        Put("ruffian", 0, 68, 68); Put("novelknight", 0, 70, 67);
+        foreach ((string id, int x) in new[] { ("otomo_marine", 56), ("otomo_hellbat", 62) }) { Put("otomo_medic", 1, x - 1, 64); Entity hurt = Put(id, 1, x, 64); hurt.Hp = Fix.FromInt(1); }
+        Sim.Zones.Add(new Zone { Type = ZoneType.Nuke, Left = _args.TryGetValue("nuke", out string? n) ? int.Parse(n) : 12, Pos = GameSim.CellCenter(78, 66), Radius = Fix.FromInt(8), Owner = 1 });
+        int run = _args.ContainsKey("nuke") ? 24 : 1;
+        for (int i = 0; i < run; i++) TickOnce();
+    }
+
+    /// <summary>A picture that cannot be taken ends the program instead of leaving it open.</summary>
+    private async System.Threading.Tasks.Task Picture(int faction)
+    {
+        try { await Screenshot(faction); }
+        catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); }
+    }
+
+    private async System.Threading.Tasks.Task Screenshot(int faction)
+    {
+        if (_args.TryGetValue("menu", out string? page))
+        {
+            ShowMenu();
+            _match.GetChildren().OfType<Menu>().First().Open(page);
+            for (int i = 0; i < 90; i++) TickOnce();
+        }
+        else
+        {
+            // --map=grandlive --players=6 --teams: somewhere else than on the ladder map
+            MapKind map = Enum.Parse<MapKind>(_args.GetValueOrDefault("map", "duet"), true);
+            StartMatch(new Setup(faction, map != MapKind.Duet ? Setup.Random : _args.ContainsKey("mirror") ? faction : int.Parse(_args.GetValueOrDefault("versus", faction == 0 ? "1" : "0")), !_args.ContainsKey("play"), map, int.Parse(_args.GetValueOrDefault("players", "8")), _args.ContainsKey("teams")));
+            Running = false;
+            for (int i = int.Parse(_args.GetValueOrDefault("ticks", "2000")); i > 0 && Sim.Winner == -1; i--) TickOnce();
+            Alpha = 1;
+            // --fight=12: goes on until so many are shooting close to each other, and looks there
+            if (_args.TryGetValue("fight", out string? crowd))
+                for (Entity[] busy = []; busy.Length < int.Parse(crowd) && Sim.Winner == -1; TickOnce())
+                {
+                    Entity[] all = [.. Sim.Entities.Where(e => e.Alive && e.IsUnit && e.Cooldown > 0)];
+                    busy = all.Length == 0 ? [] : all.Select(a => all.Where(b => (a.Pos - b.Pos).LengthSquared < Fix.FromInt(64)).ToArray()).Where(g => g.Select(e => e.Owner).Distinct().Count() > 1).MaxBy(g => g.Length) ?? [];
+                    if (busy.Length > 0) World.Focus(busy.Aggregate(Vector3.Zero, (v, e) => v + World.At(e.Pos)) / busy.Length);
+                }
+            if (_args.ContainsKey("parade")) Parade();
+            if (_args.TryGetValue("focus", out string? f))
+            {
+                if (f == "army" && Sim.Entities.Where(e => e.Alive && e.IsUnit && e.Windup > 0).OrderBy(e => e.Id).FirstOrDefault() is { } u) World.Focus(World.At(u.Pos));
+                else if (f != "army") { float[] v = f.Split(',').Select(float.Parse).ToArray(); World.Focus(new Vector3(v[0], 0, v[1])); }
+            }
+            if (_args.TryGetValue("zoom", out string? z)) World.Zoom(int.Parse(z));
+            if (_args.TryGetValue("spawn", out string? made)) World.Focus(World.At(Sim.SpawnNear(Data.Entities.First(d => d.Id == made), 0, GameSim.CellCenter(26, 98)).Pos));
+            if (_args.TryGetValue("select", out string? id)) Control.Selection.AddRange(Sim.Entities.Where(e => e.Alive && e.Owner == int.Parse(_args.GetValueOrDefault("of", "0")) && (e.Def.Id == id || id == "hq" && e.Def.IsHq)).Take(12).Select(e => e.Id));
+            // --raid: enemies at the mineral line and at a far outpost, for the alarms
+            if (_args.ContainsKey("raid"))
+            {
+                foreach ((string kind, int owner, int x, int y) in new[] { ("ruffian", 1, 20, 100), ("ruffian", 1, 20, 101), ("pebble", 0, 90, 70), ("otomo_marine", 1, 92, 70) })
+                    Sim.SpawnNear(Data.Entities.First(d => d.Id == kind), owner, GameSim.CellCenter(x, y));
+                for (int i = 0; i < 60; i++) TickOnce();
+            }
+            // --raided=1: two enemies at the main building of player 1, on any map
+            if (_args.TryGetValue("raided", out string? victim))
+            {
+                Entity home = Sim.Entities.First(e => e.Alive && e.Owner == int.Parse(victim) && e.Def.IsHq);
+                int raider = Enumerable.Range(0, Sim.Players.Length).First(p => Sim.Hostile(p, home.Owner));
+                int[] pack = [.. Enumerable.Range(0, 2).Select(_ => Sim.SpawnNear(Data.Entities.First(d => d.Id == "ruffian"), raider, home.Pos).Id)];
+                TickOnce();   // so that they see it
+                _commands.Add(new Command { Player = raider, Type = CommandType.Attack, Units = pack, Target = home.Id });
+                for (int i = 0; i < 60; i++) TickOnce();
+            }
+            // --replay=600,8000: the replay of what was just played, at the first tick of a match that lasted until the second
+            if (_args.TryGetValue("replay", out string? film) && film.Split(',') is [var show, _])
+            {
+                Archive.Enabled = false;
+                WatchReplay(new MatchFile(Describe("replay", ""), Match.Log.Copy(), [], []));
+                while (Replay!.Ready < Replay.End / 2) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                JumpTo(int.Parse(show));
+                while (Jumping >= 0) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Held = true;
+            }
+            if (_args.ContainsKey("pause")) Hud.TogglePause();
+            if (_args.TryGetValue("page", out string? open)) Hud.OpenPage(open);
+            if (_args.ContainsKey("result")) Hud.ShowResult(int.Parse(_args["result"]));
+            if (_args.ContainsKey("build")) Control.Mode = InputMode.BuildMenu;
+            // --rich --keys=Q.Q.E: what a player would press, with a moment after each
+            if (_args.ContainsKey("rich")) Sim.Players[0].Minerals = Sim.Players[0].Gas = 5000;
+            foreach (string k in _args.GetValueOrDefault("keys", "").Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                Key key = Enum.Parse<Key>(k);
+                GetViewport().PushInput(new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true }, true);
+                for (int i = 0; i < 40; i++) TickOnce();
+            }
+            // --news: a small unit, a big one, a building and an upgrade are ready
+            if (_args.ContainsKey("news"))
+            {
+                foreach ((int x, int y, string color, float weight) in new[] { (29, 95, "7dff9a", 0.2f), (60, 60, "7dff9a", 1f), (30, 60, "6fd3ff", 0.5f), (29, 105, "d29bff", 0.8f) })
+                    Hud.Report(GameSim.CellCenter(x, y), new Color(color), weight);
+                for (int i = 0; i < int.Parse(_args["news"]); i++) TickOnce();
+            }
+            // --foe=otomo_marine: an enemy next to the base
+            if (_args.TryGetValue("foe", out string? foe)) { Sim.SpawnNear(Data.Entities.First(d => d.Id == foe), 1, GameSim.CellCenter(28, 103)); TickOnce(); }
+            // --click=26,98: a right click on that place of the map. --click=ruffian: on the last one of those
+            if (_args.TryGetValue("click", out string? place))
+            {
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Vector2 at = place.Split(',') is [var cx, var cy] ? World.ToScreen(World.At(new FixVec2(Fix.FromMilli((long)(float.Parse(cx) * 1000)), Fix.FromMilli((long)(float.Parse(cy) * 1000)))))
+                    : Sim.Entities.Last(e => e.Alive && e.Def.Id == place && World.Visible_(e)) is var there && there.IsUnit ? World.ToScreen(World.Center(there)) : Sim.Entities.Where(e => e.Alive && e.Def.Id == place).Select(e => World.ToScreen(World.At(e.Pos))).MinBy(v => v.DistanceTo(new Vector2(420, 200)));
+                Control._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = at });
+                TickOnce();
+            }
+            if (_args.TryGetValue("mouse", out string? spot) && spot.Split(',') is [var mx, var my]) Control.Pointer = new Vector2(float.Parse(mx), float.Parse(my));
+            if (_args.TryGetValue("hover", out string? slot)) Hud.PointAt(slot);
+        }
+        // --film=20: that many pictures, one frame apart, of what happens next. Start Godot with --fixed-fps 30.
+        if (_args.TryGetValue("film", out string? length))
+        {
+            Running = true;
+            for (int i = 0; i < int.Parse(length); i++)
+            {
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng(_args["shot"].Replace(".png", $"_{i:00}.png"));
+            }
+            GetTree().Quit();
+            return;
+        }
+        for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        // --laser: keep playing until a laser is on screen
+        if (_args.ContainsKey("laser"))
+        {
+            Running = true;
+            for (int i = 0; i < 2000 && !World.HasLaser; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        Error err = GetViewport().GetTexture().GetImage().SavePng(_args["shot"]);
+        GD.Print($"SHOT {err} fps={Engine.GetFramesPerSecond()}");
+        GetTree().Quit();
+    }
+}

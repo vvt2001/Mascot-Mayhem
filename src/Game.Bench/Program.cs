@@ -1,0 +1,240 @@
+// Usage: dotnet run -c Release --project src/Game.Bench -- [perf|duel|map [kind]|watch [seed] [faction] [faction]|ai [matches] [faction] [faction]|levels [matches]|melee kind [teams|alone] [matches] [seconds each]]
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Game.Sim;
+using S = Game.Sim.Sim;
+
+GameData data = GameData.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game.json")));
+string mode = args.Length > 0 ? args[0] : "perf";
+if (mode == "perf") Perf();
+else if (mode == "duel") Duel();
+else if (mode == "map") Map(args.Length > 1 ? Enum.Parse<MapKind>(args[1], true) : MapKind.Duet);
+else if (mode == "melee") Melee(Enum.Parse<MapKind>(args[1], true), args.Length > 2 && args[2] == "teams", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 50);
+else if (mode == "ways") Ways();
+else if (mode == "save") Save();
+else if (mode == "levels") Levels(args.Length > 1 ? int.Parse(args[1]) : 8);
+else if (mode == "watch") Watch(args.Length > 1 ? ulong.Parse(args[1]) : 1, Side(2, 0), Side(3, 1));
+else Ai(args.Length > 1 ? int.Parse(args[1]) : 40, Side(2, 0), Side(3, 1));
+
+int Side(int arg, int other) => args.Length > arg ? Array.FindIndex(data.Factions, f => f.Id == args[arg]) : other;
+
+EntityDef Def(string id) => data.Entities.Single(e => e.Id == id);
+
+void Perf()
+{
+    // 400 against 400 crossing the map and fighting in the middle.
+    var s = new S(data, MapData.CreateLadder(), [0, 1], 1, startingBases: false);
+    string[][] kinds = [["ruffian", "pebble"], ["otomo_marine", "otomo_marine"]];
+    var cmds = new List<Command>();
+    for (int p = 0; p < 2; p++)
+    {
+        var ids = new List<int>();
+        for (int i = 0; i < 400; i++)
+            ids.Add(s.SpawnNear(Def(kinds[p][i % 2]), p, S.CellCenter(p == 0 ? 42 + i % 20 : 66 + i % 20, p == 0 ? 74 + i / 20 : 34 + i / 20)).Id);
+        cmds.Add(new Command { Player = p, Type = CommandType.AttackMove, Units = [.. ids], Pos = S.CellCenter(p == 0 ? 76 : 51, p == 0 ? 42 : 85) });
+    }
+    var times = new List<double>();
+    for (int t = 0; t < 1200; t++)
+    {
+        long start = Stopwatch.GetTimestamp();
+        s.Step(t == 0 ? cmds : []);
+        times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+    int alive = s.Entities.Count(e => e.Alive);
+    double[] sorted = [.. times.Skip(20).Order()];
+    Console.WriteLine($"800 units: avg {sorted.Average():F2} ms, p99 {sorted[(int)(sorted.Length * .99)]:F2} ms, max {sorted[^1]:F2} ms per tick (budget 50 ms). Alive at end: {alive}");
+}
+
+void Duel()
+{
+    string[] a = ["ruffian", "pebble", "novelknight", "jailbird"], j = ["otomo_marine", "otomo_hellbat", "otomo_ghost", "grem", "rosarian", "chattini_wraith"];
+    Console.WriteLine("Equal cost fights. Score = value left: + Advent, - Justice (percent of the starting value)");
+    foreach (int budget in new[] { 600, 1800 })
+        foreach (string x in a)
+            foreach (string y in j)
+            {
+                var s = new S(data, MapData.CreateFlat(), [0, 1], 1, startingBases: false);
+                int[] Army(int p, EntityDef d)
+                {
+                    int n = budget / d.Cost * d.Count;
+                    return [.. Enumerable.Range(0, n).Select(i => s.SpawnNear(d, p, S.CellCenter(p == 0 ? 40 - i / 12 : 55 + i / 12, 32 + i % 12)).Id)];
+                }
+                int[] ua = Army(0, Def(x)), uj = Army(1, Def(y));
+                s.Step([
+                    new Command { Player = 0, Type = CommandType.AttackMove, Units = ua, Pos = S.CellCenter(55, 37) },
+                    new Command { Player = 1, Type = CommandType.AttackMove, Units = uj, Pos = S.CellCenter(40, 37) },
+                ]);
+                for (int t = 0; t < 2400; t++) s.Step([]);
+                double Left(int[] ids) => 100.0 * ids.Count(i => s.Get(i) != null) / ids.Length;
+                Console.WriteLine($"{budget,5}  {x,-12} vs {y,-16} {Left(ua) - Left(uj),6:F0}");
+            }
+}
+
+void Ai(int matches, int a, int b)
+{
+    var results = new (int Winner, int Ticks, bool Swapped)[matches];
+    Parallel.For(0, matches, i =>
+    {
+        bool swap = i % 2 == 1;
+        var s = new S(data, MapData.CreateLadder(), swap ? [b, a] : [a, b], (ulong)i + 1);
+        SimpleAi[] ai = [new(0), new(1)];
+        var c = new List<Command>();
+        while (s.Winner == -1 && s.Tick < 60 * 60 * S.TicksPerSecond)
+        {
+            c.Clear();
+            foreach (SimpleAi x in ai) x.Think(s, c);
+            s.Step(c);
+        }
+        if (s.Winner < 0)
+            foreach (Player p in s.Players)
+                Console.WriteLine($"UNFINISHED seed {i + 1} p{p.Id} {s.FactionOf(p.Id).Id} money {p.Minerals}/{p.Gas} supply {p.SupplyUsed}/{p.SupplyCap}: " + string.Join(", ",
+                    s.Entities.Where(e => e.Alive && e.Owner == p.Id).GroupBy(e => $"{e.Def.Id} {e.Order.Type}{(e.Complete ? "" : " incomplete")}").Select(g => $"{g.Count()}x {g.Key} @{g.First().Pos.X.Raw >> 16},{g.First().Pos.Y.Raw >> 16}")));
+        results[i] = (s.Winner, s.Tick, swap);
+    });
+    int first = results.Count(r => r.Winner >= 0 && r.Winner == (r.Swapped ? 1 : 0)), unfinished = results.Count(r => r.Winner < 0);
+    double[] minutes = [.. results.Select(r => r.Ticks / 60.0 / S.TicksPerSecond).Order()];
+    Console.WriteLine($"{matches} matches: {data.Factions[a].Name} {first}, {data.Factions[b].Name} {matches - first - unfinished}, unfinished/draw {unfinished}. Bottom-left wins {results.Count(r => r.Winner == 0)}. Length min/median/max: {minutes[0]:F1}/{minutes[matches / 2]:F1}/{minutes[^1]:F1} min");
+}
+
+// Every level against the next one, both with the same faction, half the time from the other corner.
+void Levels(int matches)
+{
+    foreach (AiLevel low in new[] { AiLevel.Easy, AiLevel.Normal, AiLevel.Hard })
+        for (int f = 0; f < data.Factions.Length; f++)
+        {
+            var won = new int[matches];
+            var minutes = new double[matches];
+            var strike = new double[matches];   // when the weaker one first hits a building
+            Parallel.For(0, matches, i =>
+            {
+                int strong = i % 2;
+                var s = new S(data, MapData.CreateLadder(), [f, f], (ulong)i + 1);
+                s.Players[strong].Handicap = SimpleAi.Handicap(low + 1);
+                SimpleAi[] ai = [new(0, strong == 0 ? low + 1 : low), new(1, strong == 1 ? low + 1 : low)];
+                var c = new List<Command>();
+                while (s.Winner == -1 && s.Tick < 45 * 60 * S.TicksPerSecond)
+                {
+                    c.Clear();
+                    foreach (SimpleAi x in ai) x.Think(s, c);
+                    s.Step(c);
+                    if (strike[i] == 0 && s.Events.Any(e => e.Type == SimEventType.Attack && e.Owner == 1 - strong && s.Get(e.Target) is { IsBuilding: true })) strike[i] = s.Tick / 60.0 / S.TicksPerSecond;
+                }
+                won[i] = s.Winner == strong ? 1 : s.Winner < 0 ? 2 : 0;
+                minutes[i] = s.Tick / 60.0 / S.TicksPerSecond;
+            });
+            Console.WriteLine($"{data.Factions[f].Name,-8} {low + 1} beats {low}: {won.Count(w => w == 1)}/{matches}, unfinished {won.Count(w => w == 2)}, median {minutes.Order().ElementAt(matches / 2):F1} min; {low} first hits a building at {string.Join(" ", strike.Order().Select(m => m == 0 ? "never" : $"{m:F1}"))}");
+        }
+}
+
+// One match between two AIs, told every minute: what they own and when each building was finished.
+void Watch(ulong seed, int a, int b)
+{
+    var s = new S(data, MapData.CreateLadder(), [a, b], seed);
+    Dictionary<string, int>[] spells = [[], []];
+    void Count(int p, string what) => spells[p][what] = spells[p].GetValueOrDefault(what) + 1;
+    SimpleAi[] ai = [new(0), new(1)];
+    var c = new List<Command>();
+    while (s.Winner == -1 && s.Tick < 40 * 60 * S.TicksPerSecond)
+    {
+        c.Clear();
+        foreach (SimpleAi x in ai) x.Think(s, c);
+        s.Step(c);
+        foreach (SimEvent e in s.Events)
+            if (e.Type == SimEventType.Launch) Count(e.Owner, e.Def.Id);
+            else if (e.Type == SimEventType.Cast) Count(e.Owner, data.Abilities[e.What].Id);
+        foreach (SimEvent e in s.Events.Where(e => e.Type == SimEventType.BuildingDone)) Console.WriteLine($"  {s.Tick / (60 * S.TicksPerSecond)}:{s.Tick / S.TicksPerSecond % 60:00} p{e.Owner} {e.Def.Id}");
+        if (s.Tick % (60 * S.TicksPerSecond) != 0) continue;
+        foreach (Player p in s.Players)
+            Console.WriteLine($"{s.Tick / (60 * S.TicksPerSecond),2} min p{p.Id} {p.Minerals}/{p.Gas} supply {p.SupplyUsed / 2}/{p.SupplyCap / 2}: " + string.Join(", ", s.Entities.Where(e => e.Alive && e.IsUnit && e.Owner == p.Id).GroupBy(e => e.Def.Id).Select(g => $"{g.Count()} {g.Key}")));
+    }
+    for (int p = 0; p < 2; p++) Console.WriteLine($"Spells of p{p}: " + string.Join(", ", spells[p].OrderBy(x => x.Key).Select(x => $"{x.Value} {x.Key}")));
+    Console.WriteLine($"Winner {s.Winner} after {s.Tick / 60.0 / S.TicksPerSecond:F1} min");
+}
+
+// How long one flow field takes on every map.
+void Ways()
+{
+    foreach (MapKind kind in new[] { MapKind.Duet, MapKind.Quartet, MapKind.GrandLive })
+    {
+        var s = new S(data, MapData.Create(kind), [.. new int[MapData.PlayersOn(kind)]], 1);
+        int n = s.Map.Size, built = 0;
+        long sum = 0;
+        for (int round = 0; round < 2; round++)
+        {
+            var clock = Stopwatch.StartNew();
+            built = 0; sum = 0;
+            for (int c = n * 20; c < n * n && built < 200; c += n * n / 233) if (s.Occupancy[c] == 0) { sum += s.WalkCost(c, c) + (s.Reachable(s.Map.Bases[0].Y * n + s.Map.Bases[0].X - 1, c) ? 1 : 0); built++; }
+            if (round == 0) Console.WriteLine($"{kind}: {clock.Elapsed.TotalMilliseconds / built:F2} ms for a field ({built} built, {sum} reachable)");
+        }
+    }
+}
+
+// Computer players on the big maps: who wins from where, how long it takes and how fast the simulation runs.
+void Melee(MapKind kind, bool teams, int matches, int seconds)
+{
+    int n = MapData.PlayersOn(kind);
+    var told = new string[matches];
+    Parallel.For(0, matches, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+    {
+        var s = new S(data, MapData.Create(kind), [.. Enumerable.Range(0, n).Select(p => (p + i) % data.Factions.Length)], (ulong)i + 1, teams: teams ? [.. Enumerable.Range(0, n).Select(p => p * 2 / n)] : null);
+        SimpleAi[] ai = [.. Enumerable.Range(0, n).Select(p => new SimpleAi(p))];
+        var c = new List<Command>();
+        var clock = new Stopwatch();
+        double worst = 0, total = 0, thinking = 0;
+        int most = 0;
+        var ticks = new List<double>();
+        var fallen = new List<string>();
+        while (s.Winner == -1 && s.Tick < 60 * 60 * S.TicksPerSecond && total < seconds * 1000)
+        {
+            c.Clear();
+            clock.Restart();
+            foreach (SimpleAi x in ai) x.Think(s, c);
+            double think = clock.Elapsed.TotalMilliseconds;
+            s.Step(c);
+            double ms = clock.Elapsed.TotalMilliseconds;
+            total += ms; thinking += think; worst = Math.Max(worst, ms); ticks.Add(ms);
+            if (s.Tick % 24 != 0) continue;
+            most = Math.Max(most, s.Entities.Count(e => e.Alive && e.IsUnit));
+            foreach (Player p in s.Players) if (p.Defeated && !fallen.Exists(f => f.StartsWith($"p{p.Id}"))) fallen.Add($"p{p.Id}{data.Factions[p.Faction].Id[0]}@{p.Start}:{s.Tick / 1440}'");
+        }
+        ticks.Sort();
+        told[i] = $"seed {i + 1}: winner {(s.Winner < 0 ? "none" : $"p{s.Winner} {data.Factions[s.Players[s.Winner].Faction].Id} from {s.Players[s.Winner].Start}")} after {s.Tick / 1440.0:F1} min; avg {total / s.Tick:F2} ms per tick ({thinking / s.Tick:F2} thinking), p99 {ticks[ticks.Count * 99 / 100]:F0}, max {worst:F0}, up to {most} units; out: {string.Join(" ", fallen)}";
+    });
+    foreach (string t in told) Console.WriteLine(t);
+}
+
+// One character per cell, for a quick look at the layout.
+void Map(MapKind kind)
+{
+    MapData m = MapData.Create(kind);
+    var sites = new HashSet<int>();
+    foreach ((int x, int y) in m.Bases) for (int i = 0; i < 16; i++) sites.Add((y + i / 4) * m.Size + x + i % 4);
+    var springs = m.Geysers.SelectMany(p => Enumerable.Range(0, 6).Select(k => (p.Y + k / 3) * m.Size + p.X + k % 3)).ToHashSet();
+    var minerals = m.Minerals.SelectMany(p => new[] { p.Y * m.Size + p.X, p.Y * m.Size + p.X + 1 }).ToHashSet();
+    for (int y = 0; y < m.Size; y++)
+        Console.WriteLine(string.Concat(Enumerable.Range(y * m.Size, m.Size).Select(c =>
+            sites.Contains(c) ? 'H' : springs.Contains(c) ? 'g' : minerals.Contains(c) ? 'm' : m.Height[c] == 0 ? '~' : m.Forest[c] ? 'T' : m.Wall[c] ? '#' : m.Ramp[c] ? '/' : (char)('0' + m.Height[c] / 16))));
+}
+
+/// <summary>What a save costs in the middle of a game.</summary>
+void Save()
+{
+    foreach ((MapKind map, int n) in new[] { (MapKind.Duet, 2), (MapKind.GrandLive, 8) })
+    {
+        var start = new MatchStart(map, 5, [.. Enumerable.Range(0, n).Select(p => p % data.Factions.Length)], null, [.. Enumerable.Repeat(2, n)]);
+        var m = new Match(data, start);
+        var clock = Stopwatch.StartNew();
+        while (m.Sim.Tick < 14000 && m.Sim.Winner == -1) m.Tick([]);
+        double tick = clock.Elapsed.TotalMilliseconds / m.Sim.Tick;
+        byte[] raw = m.Save(), packed = MatchFile.Pack(raw);
+        for (int i = 0; i < 5; i++) m.Save();
+        clock.Restart(); m.Save(); double save = clock.Elapsed.TotalMilliseconds;
+        clock.Restart(); MatchFile.Pack(raw); double pack = clock.Elapsed.TotalMilliseconds;
+        clock.Restart(); Match.Resume(data, start, MatchFile.Unpack(packed), m.Log, false); double load = clock.Elapsed.TotalMilliseconds;
+        Console.WriteLine($"{map} {n}: tick {m.Sim.Tick}, {tick:F2} ms a tick; save {save:F1} ms, {raw.Length / 1024} KB; pack {pack:F0} ms, {packed.Length / 1024} KB; load {load:F0} ms");
+    }
+}

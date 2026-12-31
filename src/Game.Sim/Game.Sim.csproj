@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Game.Sim</RootNamespace>
+  </PropertyGroup>
+  <!-- Saves and replays only fit the rules they were made with, so the build carries a number for its own source. See MatchFile.Rules. -->
+  <Target Name="NumberTheRules" BeforeTargets="GetAssemblyAttributes;GenerateAssemblyInfo;CoreGenerateAssemblyInfo">
+    <ItemGroup><RulesSource Include="*.cs" /></ItemGroup>
+    <GetFileHash Files="@(RulesSource)"><Output TaskParameter="Items" ItemName="RulesHashed" /></GetFileHash>
+    <Hash ItemsToHash="@(RulesHashed->'%(FileHash)')"><Output TaskParameter="HashResult" PropertyName="RulesNumber" /></Hash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>Rules</_Parameter1><_Parameter2>$(RulesNumber)</_Parameter2></AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+</Project>

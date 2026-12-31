@@ -1,0 +1,235 @@
+using System.Linq;
+using Game.Sim;
+using Godot;
+
+namespace HoloRts;
+
+/// <summary>Title, choice of map and faction, and help, in front of a battle that never ends.</summary>
+public partial class Menu(Main main) : PixelLayer
+{
+    private Control _title = null!, _maps = null!, _factions = null!, _help = null!, _saves = null!, _replays = null!, _shade = null!, _logo = null!;
+    /// <summary>The three portraits on each faction card, which take turns through the whole roster.</summary>
+    private readonly TextureRect[][] _heroes = [new TextureRect[3], new TextureRect[3], new TextureRect[3]];
+    private Texture2D[][] _rosters = [];
+    private int _shown = -1;
+    private double _time;
+    private float _shift = 0.2f;
+    /// <summary>Faction of the computer players. This and the rest of the choices are kept while the game runs.</summary>
+    private static int _opponent = Setup.Random;
+    private static MapKind _map = MapKind.Duet;
+    /// <summary>How many may play, if the map has room for so many.</summary>
+    private static int _players = 8;
+    private static bool _teams;
+    /// <summary>The map is chosen to look on, not to play.</summary>
+    private bool _watching;
+
+    public Menu() : this(null!) { }
+
+    public override void _Ready()
+    {
+        base._Ready();
+        Layer = 2;
+        _rosters = [.. Enumerable.Range(0, main.Data.Factions.Length).Select(f => main.Data.Entities.Where(u => u.Kind == EntityKind.Unit && u.Faction == f && !u.IsWorker && !u.IsLaunched && u.Id is not ("verdict" or "grem_mine" or "living_page"))
+            .Select(u => GD.Load<Texture2D>($"res://art/units/{u.Id}_icon.png")).ToArray())];
+
+        Root.AddChild(_shade = Ui.Cover(new ColorRect { Color = new Color("120d2690"), MouseFilter = Control.MouseFilterEnum.Ignore }));
+        Root.AddChild(_title = Title());
+        Root.AddChild(_maps = Maps());
+        Root.AddChild(_factions = Factions());
+        Root.AddChild(_help = Help());
+        Root.AddChild(_saves = new ArchivePage(main, false, () => Open("")) { Visible = false });
+        Root.AddChild(_replays = new ArchivePage(main, true, () => Open("")) { Visible = false });
+        Label note = Ui.Text("Fan-made game, not affiliated with COVER Corp.", 1, Ui.Dim, HorizontalAlignment.Left);
+        note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 6);
+        _title.AddChild(note);
+        Open("");
+    }
+
+    /// <summary>"maps", "watch", "factions", "help", "saves", "replays", or anything else for the title.</summary>
+    public void Open(string page)
+    {
+        _watching = page == "watch" || page == "factions" && _watching;
+        Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, _ => _title };
+        foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays]) c.Visible = c == open;
+        _shade.Visible = !_title.Visible;
+        if (open is ArchivePage) return;   // it knows best what to light
+        Button[] buttons = [.. open.FindChildren("*", "Button", true, false).OfType<Button>().Where(b => !b.ToggleMode)];
+        buttons[open == _maps ? (int)_map : 0].GrabFocus();
+    }
+
+    public override void _Process(double delta)
+    {
+        base._Process(delta);
+        _time += delta;
+        _shift = Mathf.Lerp(_shift, _title.Visible ? 0.2f : 0, 1 - Mathf.Exp(-(float)delta * 5));
+        main.World.Focus(Backdrop.View(_time, _shift));
+        _logo.Position = new Vector2(_logo.Position.X, Mathf.Round(Mathf.Sin((float)_time * 1.8f) * 2) + 3);
+        int turn = (int)(_time / 1.8);
+        if (turn == _shown) return;
+        _shown = turn;
+        for (int f = 0; f < _heroes.Length; f++) for (int i = 0; i < 3; i++) _heroes[f][i].Texture = _rosters[f][(turn + i) % _rosters[f].Length];
+    }
+
+    public override void _UnhandledInput(InputEvent ev)
+    {
+        if (_title.Visible || !ev.IsActionPressed("ui_cancel")) return;
+        Open(_factions.Visible ? "maps" : "");
+        GetViewport().SetInputAsHandled();
+    }
+
+    private Control Title()
+    {
+        var page = Ui.Cover(new Control { MouseFilter = Control.MouseFilterEnum.Ignore });
+        var gradient = new Gradient { Colors = [new Color("150f2bf0"), new Color("150f2bc0"), new Color("150f2b00")], Offsets = [0, 0.55f, 1] };
+        var dark = new TextureRect { Texture = new GradientTexture2D { Gradient = gradient, Width = 64, Height = 4 }, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, MouseFilter = Control.MouseFilterEnum.Ignore };
+        page.AddChild(dark);
+        dark.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.LeftWide);
+        dark.OffsetRight = 420;
+
+        var side = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        page.AddChild(side);
+        side.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.LeftWide);
+        side.OffsetLeft = 18; side.OffsetRight = 18 + 266;
+        VBoxContainer box = Ui.Column(5);
+        side.AddChild(box);
+        var texture = GD.Load<Texture2D>("res://art/ui/logo.png");
+        var hold = new Control { CustomMinimumSize = texture.GetSize() + new Vector2(0, 8), MouseFilter = Control.MouseFilterEnum.Ignore };
+        hold.AddChild(_logo = new TextureRect { Texture = texture });
+        box.AddChild(hold);
+        box.AddChild(Ui.Button("PLAY", () => Open("maps"), 220));
+        box.AddChild(Ui.Button("WATCH AI VS AI", () => Open("watch"), 220));
+        box.AddChild(Pair(("LOAD", () => Open("saves")), ("REPLAYS", () => Open("replays"))));
+        box.AddChild(Pair(("HOW TO PLAY", () => Open("help")), ("QUIT", () => main.GetTree().Quit())));
+        box.AddChild(Ui.Volume());
+        return page;
+    }
+
+    private static Control Pair(params (string Text, System.Action Run)[] two)
+    {
+        HBoxContainer line = Ui.Line(4);
+        line.Alignment = BoxContainer.AlignmentMode.Center;
+        foreach ((string text, System.Action run) in two) line.AddChild(Ui.Button(text, run, 108));
+        return line;
+    }
+
+    /// <summary>A card with a picture for every map. A click on one goes on to the factions, or starts the show.</summary>
+    private Control Maps()
+    {
+        var page = Ui.Cover(new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore });
+        VBoxContainer box = Ui.Column(10);
+        page.AddChild(box);
+        box.AddChild(Ui.Text("CHOOSE A MAP", 2, Ui.Gold));
+        HBoxContainer row = Ui.Line(6);
+        row.Alignment = BoxContainer.AlignmentMode.Center;
+        box.AddChild(row);
+        row.AddChild(MapCard(MapKind.Duet, "DUET", "Ladder map with\nthree lanes and\nfive bases each"));
+        row.AddChild(MapCard(MapKind.Quartet, "QUARTET", "A corner for each\nand one hill\nin the middle"));
+        row.AddChild(MapCard(MapKind.GrandLive, "GRAND LIVE", "The big melee:\nneighbours on\nboth sides"));
+        row.AddChild(MapCard(MapKind.Encore, "ENCORE", "Grand Live where\nPenlight never\nruns out"));
+        VBoxContainer choices = Ui.Column(3);
+        box.AddChild(choices);
+        choices.AddChild(Ui.Text("On maps for more than two", 1, Ui.Dim));
+        choices.AddChild(Ui.Choice("PLAYERS", ["2", "4", "6", "FULL"], _players / 2 - 1, i => _players = i * 2 + 2));
+        choices.AddChild(Ui.Choice("RULES", ["FREE FOR ALL", "TWO TEAMS"], _teams ? 1 : 0, i => _teams = i == 1));
+        box.AddChild(Ui.Button("BACK", () => Open(""), 110));
+        return page;
+    }
+
+    private Button MapCard(MapKind kind, string name, string about)
+    {
+        Button card = Ui.Button("", () =>
+        {
+            _map = kind;
+            if (!_watching) { Open("factions"); return; }
+            // Two different ones where there are only two, anybody anywhere else
+            int all = main.Data.Factions.Length, one = (int)(GD.Randi() % all);
+            main.StartMatch(Choice(one, kind == MapKind.Duet ? (one + 1 + (int)(GD.Randi() % (all - 1))) % all : Setup.Random));
+        }, 118);
+        card.CustomMinimumSize = new Vector2(118, 170);
+        card.GetChild<TextureRect>(0).Position = new Vector2(1, 104);   // the penlight goes next to the name
+        VBoxContainer inside = Ui.Cover(Ui.Column(3));
+        inside.MouseFilter = Control.MouseFilterEnum.Ignore;
+        inside.OffsetTop = 11;
+        card.AddChild(inside);
+        TextureRect picture = Ui.Picture(Minimap.Portrait(MapData.Of(kind)), 96);
+        picture.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        inside.AddChild(picture);
+        inside.AddChild(Ui.Text($"{name}  {MapData.PlayersOn(kind)}P", 1, Ui.Gold));
+        inside.AddChild(Ui.Text(about, 1, new Color("e6e1ff")));
+        return card;
+    }
+
+    private Setup Choice(int mine, int theirs) => new(mine, theirs, _watching, _map, _players, _teams);
+
+    private Control Factions()
+    {
+        var page = Ui.Cover(new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore });
+        VBoxContainer box = Ui.Column(6);
+        page.AddChild(box);
+        box.AddChild(Ui.Text("CHOOSE YOUR FACTION", 2, Ui.Gold));
+        VBoxContainer choices = Ui.Column(3);
+        box.AddChild(choices);
+        choices.AddChild(Ui.Choice("RIVALS", ["ADVENT", "JUSTICE", "PROMISE", "RANDOM"], _opponent < 0 ? 3 : _opponent, i => _opponent = i == 3 ? Setup.Random : i, 300));
+        choices.AddChild(Ui.Choice("LEVEL", [.. System.Enum.GetNames<AiLevel>().Select(n => n.ToUpperInvariant())], (int)Main.Level, i => Main.Level = (AiLevel)i, 300));
+        HBoxContainer row = Ui.Line(8);
+        box.AddChild(row);
+        row.AddChild(Card(0, "ADVENT", "The swarm that never stops", "Whole waves hatch at once\nWounds close on their own\nBurrow, ink clouds and curses"));
+        row.AddChild(Card(1, "JUSTICE", "Law, order and big guns", "Shoots from far away\nRepairs machines and buildings\nBarriers, artillery, Final Verdict"));
+        row.AddChild(Card(2, "PROMISE", "Few, proud and full of hope", "Shields that come back by themselves\nBuildings that arrive on their own\nStorms, stolen minds, stopped time"));
+        box.AddChild(Ui.Button("BACK", () => Open("maps"), 110));
+        return page;
+    }
+
+    private Control Card(int faction, string name, string motto, string traits)
+    {
+        PanelContainer panel = Ui.Panel($"panel_{main.Data.Factions[faction].Id}", 9);
+        VBoxContainer box = Ui.Column(4);
+        panel.AddChild(box);
+        // The logo of the generation, with the troops in front of its foot
+        var top = new Control { CustomMinimumSize = new Vector2(216, 158), MouseFilter = Control.MouseFilterEnum.Ignore };
+        box.AddChild(top);
+        var logo = GD.Load<Texture2D>($"res://art/ui/logo_{main.Data.Factions[faction].Id}.png");
+        top.AddChild(new TextureRect { Texture = logo, Position = new Vector2((216 - logo.GetWidth()) / 2, (116 - logo.GetHeight()) / 2), MouseFilter = Control.MouseFilterEnum.Ignore });
+        for (int i = 0; i < 3; i++) { top.AddChild(_heroes[faction][i] = Ui.Picture(null, 72)); _heroes[faction][i].Position = new Vector2(i * 72, 91); }
+        box.AddChild(Ui.Text(motto, 1, Ui.Gold));
+        Label list = Ui.Text(traits, 1, new Color("e6e1ff"));
+        list.AddThemeConstantOverride("line_spacing", 3);
+        box.AddChild(list);
+        box.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
+        box.AddChild(Ui.Button($"PLAY {name}", () => main.StartMatch(Choice(faction, _opponent))));
+        return panel;
+    }
+
+    private Control Help()
+    {
+        var page = Ui.Cover(new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore });
+        VBoxContainer box = Ui.Column(8);
+        page.AddChild(box);
+        box.AddChild(Ui.Text("HOW TO PLAY", 2, Ui.Gold));
+        PanelContainer panel = Ui.Panel("panel");
+        box.AddChild(panel);
+        VBoxContainer inside = Ui.Column(8);
+        panel.AddChild(inside);
+        inside.AddChild(Ui.Text("Mine Penlight, draw Kirameki, raise an army\nand destroy every enemy building.", 1, new Color("e6e1ff")));
+        HBoxContainer row = Ui.Line(18);
+        inside.AddChild(row);
+        row.AddChild(Keys(("Left click", "Select, drag a box"), ("Right click", "Move, attack, harvest"), ("A + click", "Attack on the way"), ("S", "Stop"), ("H", "Hold position"), ("B / V", "Build basic / advanced"), ("Shift", "Queue orders")));
+        row.AddChild(Keys(("Ctrl + 1-9", "Set a group"), ("Shift + 1-9", "Add to a group"), ("1-9", "Pick a group"), ("Space", "Go to the last alarm"), ("Backspace", "Go to main base"), ("Arrows", "Move the camera"), ("Wheel", "Zoom"), ("F5", "Quick save"), ("Esc", "Cancel, pause")));
+        inside.AddChild(Ui.Text("Point at a card to see what it does, what it costs and its key.", 1, Ui.Dim));
+        box.AddChild(Ui.Button("BACK", () => Open(""), 110));
+        return page;
+    }
+
+    private static Control Keys(params (string Key, string Does)[] keys)
+    {
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 6);
+        grid.AddThemeConstantOverride("v_separation", 4);
+        foreach ((string key, string does) in keys)
+        {
+            grid.AddChild(Ui.Key(key));
+            grid.AddChild(Ui.Text(does, 1, Colors.White, HorizontalAlignment.Left));
+        }
+        return grid;
+    }
+}
