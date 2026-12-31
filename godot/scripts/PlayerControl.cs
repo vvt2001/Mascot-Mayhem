@@ -799,15 +799,15 @@ public partial class PlayerControl(Main main) : Control
         if (CastingOnGround && _casting[0].Radius > Fix.Zero && new Rect2(Vector2.Zero, Size).HasPoint(GetLocalMousePosition()))
         {
             float r = _casting[0].Radius.Raw / 65536f * 2.2f;
-            Vector3 at = main.World.GroundAt(GetLocalMousePosition()) + Vector3.Up * 0.08f;
-            markers.Add(at, new Vector3(r, 0, 0), new Vector3(0, 0, -r), new Color(0.75f, 0.55f, 1, 0.22f));
-            markers.Add(at, new Vector3(r, 0, 0), new Vector3(0, 0, -r), new Color(0.85f, 0.7f, 1), 1);
+            Vector3 at = main.World.GroundAt(GetLocalMousePosition());
+            main.World.Spread(at, r, new Color(0.75f, 0.55f, 1, 0.22f));
+            main.World.Spread(at, r, new Color(0.85f, 0.7f, 1), 1);
         }
         // What is ready gets a wave on the ground too
         foreach (Hud.News n in main.Hud?.Ready ?? [])
         {
             float t = (Sim.Tick + main.Alpha - n.Tick) / (0.9f * GameSim.TicksPerSecond), wide = 1 + t * (1.5f + n.Weight * 6);
-            if (t is >= 0 and <= 1) markers.Add(main.World.At(n.At) + Vector3.Up * 0.08f, new Vector3(wide, 0, 0), new Vector3(0, 0, -wide), n.Color with { A = (1 - t) * 0.9f }, 1);
+            if (t is >= 0 and <= 1) main.World.Spread(main.World.At(n.At), wide, n.Color with { A = (1 - t) * 0.9f }, 1);
         }
         // Alarms are marked on the ground as well as on the minimap.
         foreach (Hud.Alarm a in main.Hud?.Alarms ?? [])
@@ -815,7 +815,7 @@ public partial class PlayerControl(Main main) : Control
             float t = (Sim.Tick + main.Alpha - a.Pinged) / Hud.PingTicks;
             if (t is < 0 or > 1) continue;
             float wave = t * 4 % 1, wide = 1.5f + wave * 5;
-            markers.Add(main.World.At(a.At) + Vector3.Up * 0.08f, new Vector3(wide, 0, 0), new Vector3(0, 0, -wide), a.Color with { A = (1 - wave) * 0.9f }, 1);
+            main.World.Spread(main.World.At(a.At), wide, a.Color with { A = (1 - wave) * 0.9f }, 1);
         }
         _markTime -= dt;
         if (_ping <= 0) return;

@@ -73,6 +73,7 @@ godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000
 godot_console --path . -- --shot=picture.png --tutorial=6 --select=otomo_worker --build              # picture of a task of the tutorial
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=shots --film=28 --zoom=1 --focus=62,58   # frame by frame while everybody shoots
 godot_console --path . -- --shot=picture.png --faction=1 --play --ticks=10 --parade=moving --focus=63,53 --wait=30       # flying and burning buildings and a tunnel
+godot_console --path . -- --shot=picture.png --ticks=10 --parade=slopes --zoom=0                        # scan, storm and other rings on the ground, on ramps
 godot_console --path . --rendering-driver opengl3 --rendering-method gl_compatibility -- --shot=picture.png --ticks=9000   # the same picture as on an old graphics card
 godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --versus=1   # half a minute: counts units that slide, waver, look the wrong way
 ```

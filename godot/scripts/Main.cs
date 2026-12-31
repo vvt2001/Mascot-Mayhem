@@ -441,6 +441,15 @@ public partial class Main : Node3D
         if (_args["parade"] == "shots") { Shots(); return; }
         if (_args["parade"] == "casts") { Casts(); return; }
         if (_args["parade"] == "moving") { Moving(); return; }
+        if (_args["parade"] == "slopes")   // what lies on the ground, on ramps
+        {
+            var ramps = new List<FixVec2>();
+            foreach (FixVec2 at in Enumerable.Range(0, Sim.Map.Ramp.Length).Where(c => Sim.Map.Ramp[c]).Select(c => GameSim.CellCenter(c % Sim.Map.Size, c / Sim.Map.Size)).OrderBy(p => (p - GameSim.CellCenter(64, 64)).LengthSquared))
+                if (ramps.All(r => (r - at).LengthSquared > Fix.FromInt(150))) ramps.Add(at);
+            foreach ((ZoneType kind, int radius, int i) in new[] { (ZoneType.Scan, 10, 0), (ZoneType.Swarm, 3, 1), (ZoneType.Web, 2, 2), (ZoneType.Recall, 3, 3), (ZoneType.Storm, 2, 4), (ZoneType.Nuke, 8, 5) })
+                if (i < ramps.Count) Sim.Zones.Add(new Zone { Type = kind, Left = 900, Pos = ramps[i], Radius = Fix.FromInt(radius) });
+            return;
+        }
         if (_args["parade"] == "army")   // a mixed group of the player, selected
         {
             foreach (EntityDef d in Data.Entities.Where(d => d.Kind == EntityKind.Unit && d.Faction == Sim.Players[0].Faction && !d.IsWorker && !d.IsMissile && !d.IsMine && !d.IsLaunched && !d.Summoned))

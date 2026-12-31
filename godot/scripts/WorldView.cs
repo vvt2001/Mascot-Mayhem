@@ -29,7 +29,7 @@ public partial class WorldView(Main main) : Node3D
 
     private readonly Dictionary<int, Batch> _unitBatches = [], _hiddenBatches = [];
     private readonly Dictionary<int, UnitArt> _art = [];
-    private Batch _markers = null!, _bars = null!, _shots = null!, _beams = null!;
+    private Batch _markers = null!, _spread = null!, _bars = null!, _shots = null!, _beams = null!;
     private readonly Dictionary<int, StaticView> _statics = [];   // by entity id
     private readonly Dictionary<int, Batch> _staticBatches = [];
     private readonly Dictionary<int, StaticArt> _staticArt = [];
@@ -146,6 +146,11 @@ public partial class WorldView(Main main) : Node3D
         } });
 
         _markers = new Batch(this, Shaded("marker"), 16384, 1);
+        ShaderMaterial cloth = Shaded("spread");
+        Terrain.ShowHeights(cloth);
+        cloth.SetShaderParameter("water", Terrain.WaterLevel);
+        cloth.SetShaderParameter("folds", (float)Folds);
+        _spread = new Batch(this, cloth, 256, 1, Folds);
         var sheets = Json.ParseString(FileAccess.GetFileAsString("res://art/units/units.json")).AsGodotDictionary<string, Godot.Collections.Dictionary>();
         foreach (EntityDef d in main.Data.Entities)
         {
@@ -872,7 +877,7 @@ public partial class WorldView(Main main) : Node3D
         _inView = new Rect2(middle - half, half * 2).GrowIndividual(5, 8, 5, 14);
         UpdateFog(dt);
         UpdateCreep(dt);
-        _markers.Begin(); _bars.Begin(); _shots.Begin(); _beams.Begin(); _pictures.Begin(); _claw.Begin();
+        _markers.Begin(); _spread.Begin(); _bars.Begin(); _shots.Begin(); _beams.Begin(); _pictures.Begin(); _claw.Begin();
         foreach (Batch b in _unitBatches.Values) b.Begin();
         foreach (Batch b in _hiddenBatches.Values) b.Begin();
         foreach (Batch b in _staticBatches.Values) b.Begin();
@@ -902,12 +907,17 @@ public partial class WorldView(Main main) : Node3D
         main.Control.DrawMarkers(_markers, dt);
         DrawEffects(dt);
 
-        _markers.End(); _bars.End(); _shots.End(); _beams.End(); _pictures.End(); _claw.End();
+        _markers.End(); _spread.End(); _bars.End(); _shots.End(); _beams.End(); _pictures.End(); _claw.End();
         foreach (Batch b in _unitBatches.Values) b.End();
         foreach (Batch b in _hiddenBatches.Values) b.End();
         foreach (Batch b in _staticBatches.Values) b.End();
         _larva.End(); _egg.End(); _mound.End(); _porter.End();
     }
+
+    private const int Folds = 64;
+
+    /// <summary>A wide disc or ring that follows the ground over ramps and edges. The small markers are simply flat.</summary>
+    public void Spread(Vector3 at, float wide, Color c, float ring = 0, float lift = 0.07f) => _spread.Add(at, new Vector3(wide, 0, 0), new Vector3(0, 0, -wide), c, ring, lift);
 
     /// <summary>One flash of the ring around what an order was aimed at. Rings of resources are pulled towards the camera, or the patches in front would hide them.</summary>
     private void Blink(Vector3 at, float wide, float deep, Color c)
@@ -1126,7 +1136,7 @@ public partial class WorldView(Main main) : Node3D
             bool seen = main.Demo || z.Owner == main.Human || Sim.Players[main.Human].Vision[Sim.CellOf(z.Pos)] == 2;
             if (z.Type == ZoneType.Swarm && seen)
             {
-                _markers.Add(at + Vector3.Up * 0.06f, new Vector3(r * 2.1f, 0, 0), new Vector3(0, 0, -r * 2.1f), new Color(0.12f, 0.06f, 0.2f, 0.45f * age));
+                Spread(at, r * 2.1f, new Color(0.12f, 0.06f, 0.2f, 0.45f * age));
                 for (int k = 0; k < 26; k++)
                 {
                     float a = k * 2.4f + _clock * (k % 2 == 0 ? 0.25f : -0.2f), d = r * 0.92f * Mathf.Sqrt((k + 0.5f) / 26), size = 1.7f + 0.35f * Mathf.Sin(_clock * 1.7f + k * 1.3f);
@@ -1138,7 +1148,7 @@ public partial class WorldView(Main main) : Node3D
             else if (z.Type == ZoneType.Storm && seen && InView(new Vector2(at.X, at.Z)))
             {
                 // A small dark cloud from which hope pours down in blue and pink
-                _markers.Add(at + Vector3.Up * 0.06f, new Vector3(r * 2.3f, 0, 0), new Vector3(0, 0, -r * 2.3f), new Color(0.16f, 0.12f, 0.4f, 0.5f * age));
+                Spread(at, r * 2.3f, new Color(0.16f, 0.12f, 0.4f, 0.5f * age));
                 int beat = (int)(_clock * 16);
                 for (int k = 0; k < 5; k++)
                 {
@@ -1158,8 +1168,8 @@ public partial class WorldView(Main main) : Node3D
             else if (z.Type == ZoneType.Web && seen && InView(new Vector2(at.X, at.Z)))
             {
                 float pulse = 0.5f + 0.5f * Mathf.Sin(_clock * 4);
-                _markers.Add(at + Vector3.Up * 0.06f, new Vector3(r * 2.1f, 0, 0), new Vector3(0, 0, -r * 2.1f), new Color(0.9f, 0.12f, 0.2f, (0.28f + 0.08f * pulse) * age));
-                _markers.Add(at + Vector3.Up * 0.07f, new Vector3(r * 2.1f, 0, 0), new Vector3(0, 0, -r * 2.1f), new Color(1.4f, 0.4f, 0.4f, 0.8f * age), 1);
+                Spread(at, r * 2.1f, new Color(0.9f, 0.12f, 0.2f, (0.28f + 0.08f * pulse) * age));
+                Spread(at, r * 2.1f, new Color(1.4f, 0.4f, 0.4f, 0.8f * age), 1);
                 for (int k = 0; k < 7; k++)
                 {
                     float a = k * 0.9f + _clock * 0.5f, d = k == 0 ? 0 : r * 0.82f, hop = Mathf.Abs(Mathf.Sin(_clock * 3.2f + k * 1.3f));
@@ -1174,16 +1184,16 @@ public partial class WorldView(Main main) : Node3D
                 void Rewinds(Vector3 spot)
                 {
                     if (!InView(new Vector2(spot.X, spot.Z)) || !main.Demo && Sim.Players[main.Human].Vision[(int)spot.Z * N + (int)spot.X] != 2) return;
-                    _markers.Add(spot + Vector3.Up * 0.06f, new Vector3(r * 2.2f, 0, 0), new Vector3(0, 0, -r * 2.2f), new Color(0.3f, 0.6f, 1.3f, 0.45f));
-                    for (int k = 0; k < 3; k++) { float s = 1 - (_clock * 1.6f + k / 3f) % 1; _markers.Add(spot + Vector3.Up * 0.07f, new Vector3(r * 2.4f * s, 0, 0), new Vector3(0, 0, -r * 2.4f * s), new Color(0.7f, 1.1f, 1.8f, 0.8f), 1); }
+                    Spread(spot, r * 2.2f, new Color(0.3f, 0.6f, 1.3f, 0.45f));
+                    for (int k = 0; k < 3; k++) { float s = 1 - (_clock * 1.6f + k / 3f) % 1; Spread(spot, r * 2.4f * s, new Color(0.7f, 1.1f, 1.8f, 0.8f), 1); }
                     Show("clock", spot + Vector3.Up * 1.6f + ToCamera * 10, 2.2f, (int)(_clock * 12), Colors.White);
                 }
             }
             else if (z.Type == ZoneType.Scan && (main.Demo || z.Owner == main.Human))
             {
                 float pulse = 0.10f + 0.03f * Mathf.Sin(_clock * 5);
-                _markers.Add(at + Vector3.Up * 0.07f, new Vector3(r * 2, 0, 0), new Vector3(0, 0, -r * 2), new Color(1, 0.95f, 0.55f, pulse * age));
-                _markers.Add(at + Vector3.Up * 0.08f, new Vector3(r * 2, 0, 0), new Vector3(0, 0, -r * 2), new Color(1, 0.95f, 0.6f, 0.5f * age), 1);
+                Spread(at, r * 2, new Color(1, 0.95f, 0.55f, pulse * age));
+                Spread(at, r * 2, new Color(1, 0.95f, 0.6f, 0.5f * age), 1);
             }
             else if (z.Type == ZoneType.Nuke)
             {
@@ -1191,7 +1201,7 @@ public partial class WorldView(Main main) : Node3D
                 if (seen) _markers.Add(at + Vector3.Up * 0.09f, new Vector3(size, 0, 0), new Vector3(0, 0, -size), new Color(1.6f, 0.2f, 0.15f, 0.9f), 1);
                 if (seen) _markers.Add(at + Vector3.Up * 0.09f, new Vector3(0.4f, 0, 0), new Vector3(0, 0, -0.4f), new Color(1.8f, 0.3f, 0.2f, 0.9f));
                 float left = (z.Left - main.Alpha) / GameSim.TicksPerSecond;
-                if (z.Owner == main.Human || main.Demo) _markers.Add(at + Vector3.Up * 0.07f, new Vector3(r * 2, 0, 0), new Vector3(0, 0, -r * 2), new Color(1, 0.3f, 0.25f, 0.6f), 1);
+                if (z.Owner == main.Human || main.Demo) Spread(at, r * 2, new Color(1, 0.3f, 0.25f, 0.6f), 1);
                 if (left > 1.4f || !seen) continue;
                 UnitArt art = _art[_verdict];
                 float big = 2.6f, w = art.W / ArtPixels * big, h = art.H / ArtPixels * Tall * big;
@@ -1600,8 +1610,10 @@ public partial class WorldView(Main main) : Node3D
             if (p.Age >= p.Life) { _puffs.RemoveAt(i); continue; }
             _puffs[i] = p;
             if (p.Age < 0) continue;
-            float t = p.Age / p.Life, size = p.Size * (0.4f + 0.6f * t);
-            _shots.Add(p.At + Vector3.Up * 0.3f, new Vector3(size, 0, 0), new Vector3(0, 0, -size), p.Color with { A = p.Color.A * (1 - t) });
+            float t = p.Age / p.Life, size = p.Size * (0.4f + 0.6f * t), above = p.At.Y + 0.3f - Mathf.Max(Terrain.HeightAt(p.At.X, p.At.Z), Terrain.WaterLevel);
+            Color c = p.Color with { A = p.Color.A * (1 - t) };
+            if (p.Size >= 3 && above is > 0 and < 1.5f) Spread(p.At, size, c, 0, above);
+            else _shots.Add(p.At + Vector3.Up * 0.3f, new Vector3(size, 0, 0), new Vector3(0, 0, -size), c);
         }
         for (int i = _lasers.Count - 1; i >= 0; i--)
         {

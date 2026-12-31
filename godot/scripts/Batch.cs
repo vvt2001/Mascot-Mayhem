@@ -11,7 +11,8 @@ public sealed class Batch
     private readonly int _capacity;
     private int _count;
 
-    public Batch(Node3D parent, Material material, int capacity, int priority = 0)
+    /// <summary>With folds, every picture is a cloth with that many of them per side, for a shader that bends it.</summary>
+    public Batch(Node3D parent, Material material, int capacity, int priority = 0, int folds = 1)
     {
         _capacity = capacity;
         int start = System.Math.Min(capacity, 32);
@@ -20,7 +21,7 @@ public sealed class Batch
         _mesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true,
-            Mesh = new QuadMesh { Material = material }, InstanceCount = start, VisibleInstanceCount = 0,
+            Mesh = new QuadMesh { Material = material, SubdivideWidth = folds - 1, SubdivideDepth = folds - 1 }, InstanceCount = start, VisibleInstanceCount = 0,
         };
         parent.AddChild(new MultiMeshInstance3D
         {

@@ -37,6 +37,8 @@ public partial class Terrain : Node3D
     public void SetCreep(byte[] cells) => _creep.Update(Image.CreateFromData(N, N, false, Image.Format.R8, cells));
 
     /// <summary>Clears plants off a building's footprint, or lets them grow back.</summary>
+    private ImageTexture _heights = null!;
+
     public void SetBuilt(Rect2I cells, bool built)
     {
         _built.FillRect(cells, built ? Colors.White : Colors.Black);
@@ -67,10 +69,10 @@ public partial class Terrain : Node3D
         ShaderMaterial ground = Material("terrain");
         ground.SetShaderParameter("cover", cover);
         ground.SetShaderParameter("level_height", LevelHeight);
-        ground.SetShaderParameter("margin", (float)Outside);
         var heights = new byte[_height.Length * 4];
         Buffer.BlockCopy(_height, 0, heights, 0, heights.Length);
-        ground.SetShaderParameter("heights", ImageTexture.CreateFromImage(Image.CreateFromData(Side, Side, false, Image.Format.Rf, heights)));
+        _heights = ImageTexture.CreateFromImage(Image.CreateFromData(Side, Side, false, Image.Format.Rf, heights));
+        ShowHeights(ground);
         foreach (string t in new[] { "grass", "grass_high", "dirt", "cliff", "gloom" }) ground.SetShaderParameter(t, Mipmapped($"res://art/env/{t}.png"));
         ground.SetShaderParameter("creep", _creep);
         AddChild(new MeshInstance3D { Mesh = BuildMesh(), MaterialOverride = ground });
@@ -82,6 +84,14 @@ public partial class Terrain : Node3D
         PlantProps();
 
         static byte Byte(float v) => (byte)(Mathf.Clamp(v, 0, 1) * 255);
+    }
+
+    /// <summary>Gives a shader the picture of the ground's height.</summary>
+    public void ShowHeights(ShaderMaterial m)
+    {
+        m.SetShaderParameter("heights", _heights);
+        m.SetShaderParameter("margin", (float)Outside);
+        m.SetShaderParameter("fine", (float)Fine);
     }
 
     private ShaderMaterial Material(string shader)
