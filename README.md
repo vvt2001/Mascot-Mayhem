@@ -6,7 +6,7 @@ A real-time strategy game in which the mascots of **hololive English** go to war
 
 It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe.
 
-> **Status: Early Access 0.9.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues).
+> **Status: Early Access 0.9.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
 
 ## Three factions
 

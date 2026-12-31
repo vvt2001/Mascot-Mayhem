@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/Game.Sim/Game.Sim.csproj" />
+    <Compile Include="../src/Game.Bench/Monkey.cs" />
   </ItemGroup>
 </Project>

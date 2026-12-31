@@ -150,7 +150,11 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
             if (replays) main.WatchReplay(Archive.Read(e.Path));
             else main.LoadGame(Archive.Read(e.Path));
         }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { _trouble.Text = x.Message; }
+        catch (Exception x)
+        {
+            _trouble.Text = x is IOException or UnauthorizedAccessException ? x.Message : "This file cannot be opened.\nThe reason is in the log.";
+            Journal.Trouble("while opening a file", x);
+        }
     }
 
     private void Delete()

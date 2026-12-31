@@ -221,6 +221,16 @@ public partial class Hud(Main main) : Control
     /// <summary>A replay of a match that was left early has nothing more to show.</summary>
     public void ShowEnd() => ShowOverlay(true, true, "THE END", Ui.Gold);
 
+    /// <summary>The rules failed. The last automatic save is from before that.</summary>
+    public void ShowBroken()
+    {
+        ShowOverlay(true, true, "SOMETHING WENT WRONG", new Color("ff7a6b"));
+        _overlayText.Text = "An error in the game stopped this match. An automatic save from before may still work.\nThe reason is in the log: SETTINGS, LOG FOLDER";
+        _score.Visible = _look.Visible = _replay.Visible = false;
+        _choices.Columns = 1;
+        _load.Visible = _settings.Visible = true;
+    }
+
     /// <summary>The player's side is out, but others are still at it.</summary>
     private void Lost()
     {

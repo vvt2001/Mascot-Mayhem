@@ -26,6 +26,7 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: a match with its record of orders, the files of saved games and replays, and how the whole state of a match is packed. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: storing the files, the page that lists them, the time line of a replay.
 - `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu.
 - `godot/scripts/Settings.cs`: what the player can set, the page for it and the file it is kept in. `Score.cs`: the table at the end of a match; the numbers are counted in `Player.Done` (`Tally` in `src/Game.Sim/Entity.cs`). `Tutorial.cs`: the tasks of the tutorial, each with its text, what the arrow points at and when it is done.
+- `godot/scripts/Journal.cs`: the log of each run, see Log below. `Storm.cs`: random matches with random clicks and keys, to find errors of the picture and the console. `src/Game.Bench/Storm.cs` does the same for the rules alone, and `Monkey.cs` is the senseless player of both.
 - `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
 - `godot/scripts/WorldView.cs`: everything on the map: units, buildings, shots, fog. `Audit.cs`: looks for flaws in the animation of units, see the commands below.
 - `godot/scripts/Terrain.cs`: builds the 3D landscape from a map and scatters the plants. It is only for the eye and does not touch the rules.
@@ -42,6 +43,13 @@ dotnet run -c Release --project src/Game.Bench -- save                     # tim
 dotnet run -c Release --project src/Game.Bench -- levels                   # every level of the computer against the one below, same faction
 dotnet run -c Release --project src/Game.Bench -- map quartet              # prints the layout of a map (duet, quartet, grandlive, encore)
 dotnet run -c Release --project src/Game.Bench -- melee grandlive teams 2 200   # many computer players: teams or alone, matches, most seconds of computing for each
+```
+
+This looks for whatever brings a match down. The first line: matches of every kind for 55 seconds on 4 threads, some with a player who gives senseless orders to all kinds of units. The second: only computer players, everybody alone, 60 minutes each. An error is printed with its seed, and so is a tick that never ends. Run both after every change of the rules or of the computer player, with a new first seed (the third number):
+
+```
+dotnet run -c Release --project src/Game.Bench -- storm 55 4 1 45
+dotnet run -c Release --project src/Game.Bench -- storm 55 4 1 60 plain
 ```
 
 This draws units, buildings and resources from the 3D models again (a few minutes). Open Godot afterwards so that it imports them. Add `--sheet=preview.png` for one picture with everything:
@@ -66,6 +74,7 @@ godot_console --headless --path . -- --selftest                    # plays by it
 godot_console --headless --path . -- --selftest --faction=2        # the same for what only Promise has
 godot_console --headless --path . -- --selftest --tutorial         # the settings, the whole tutorial and the table at the end
 godot_console --path . -- --selftest --window                      # full screen and window sizes; needs a real window
+godot_console --headless --path . -- --storm=100 --seed=1          # random matches with random clicks and keys for 100 seconds, to find errors
 godot_console --path . -- --stress                                 # frame rate with 800 units
 godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
@@ -115,7 +124,23 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
 - In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
 - The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
-- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened.
+- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (saves of 0.9.0 and 0.9.1 open in 0.9.2 that way).
+
+## Log
+
+Every run of the game writes a text file `logs\game <date> <time>.log` next to the saved games; LOG FOLDER in SETTINGS goes there. The newest 10 are kept.
+
+- **At the start**: version, Windows, processor, graphics card and driver, window.
+- **Matches**: map, factions, levels, teams and seed, every save, the end, and a line for every minute: pictures a second, time for the rules, memory, units and buildings of each player.
+- **Errors** of the scripts and of the engine, with the way they took. The same one is written only a few times.
+- **Crashes**: what .NET has to say when nothing can be saved any more, such as a stack overflow. In exported games on Windows only.
+- **Standstill**: when the game has not moved for 10 seconds, and what it was busy with.
+
+A run that ends the way it should has the line "Closed normally". If it is missing, the main menu says so at the next start and leads to the file. When an error happens in the rules, the match stops and is not saved any more, so the automatic saves from before stay good.
+
+To see what the log keeps, start an exported game with `-- --crash=overflow` (or `error`, `thread`, `tick`, `still`).
+
+A crash can often be repeated from the last automatic save, because it goes on with the same computer players and the same dice: `-- --load=C:/folder/auto3.save`.
 
 ## Maps
 

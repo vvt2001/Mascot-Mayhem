@@ -15,6 +15,7 @@ else if (mode == "duel") Duel();
 else if (mode == "map") Map(args.Length > 1 ? Enum.Parse<MapKind>(args[1], true) : MapKind.Duet);
 else if (mode == "melee") Melee(Enum.Parse<MapKind>(args[1], true), args.Length > 2 && args[2] == "teams", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 50);
 else if (mode == "ways") Ways();
+else if (mode == "storm") Storm.Run(data, args);
 else if (mode == "save") Save();
 else if (mode == "levels") Levels(args.Length > 1 ? int.Parse(args[1]) : 8);
 else if (mode == "watch") Watch(args.Length > 1 ? ulong.Parse(args[1]) : 1, Side(2, 0), Side(3, 1));

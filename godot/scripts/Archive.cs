@@ -20,7 +20,10 @@ public static class Archive
     /// <summary>Why the last file could not be written, for the player. Empty when all is well.</summary>
     public static string Problem = "";
 
-    public sealed record Entry(string Path, MatchInfo Info) { public bool Fits => Info.Rules == Rules; }
+    public sealed record Entry(string Path, MatchInfo Info) { public bool Fits => Info.Rules == Rules || Array.IndexOf(Same, Info.Rules) >= 0; }
+    /// <summary>Versions whose matches go on exactly the same way with the rules of this one: 0.9.0 and 0.9.1, which only crashed where 0.9.2 does not.
+    /// Empty this list as soon as anything else in the rules changes.</summary>
+    private static readonly string[] Same = ["8ACE94DBFE855540"];
 
     private static string? _rules;
     public static string Rules => _rules ??= MatchFile.Rules(Godot.FileAccess.GetFileAsString("res://data/game.json"));
@@ -69,7 +72,7 @@ public static class Archive
                 Problem = "";
                 if (replay) Tidy(folder, path, file.Info);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Problem = $"Could not save: {e.Message}"; }
+            catch (Exception e) { Problem = $"Could not save: {e.Message}"; Journal.Trouble("while saving", e); }
         }, TaskScheduler.Default);
     }
 

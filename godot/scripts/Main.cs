@@ -65,9 +65,9 @@ public partial class Main : Node3D
             CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
         });
         Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
-        Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit");
+        Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") && !_args.ContainsKey("storm");
         if (_args.ContainsKey("selftest")) Archive.Root = _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
-        else Archive.Root = _args.GetValueOrDefault("archive", "user://");   // --archive=folder: with files to show in a picture
+        else Archive.Root = _args.GetValueOrDefault("archive", _args.ContainsKey("storm") ? "user://selftest-storm" : "user://");   // --archive=folder: with files to show in a picture
         if (!Settings.OwnsWindow || _args.ContainsKey("selftest")) Settings.Path = _args.ContainsKey("selftest") ? Archive.Root + "/settings.cfg" : "user://measuring.cfg";   // there is none, so everything is as in a new game
         Settings.Load();
         AddChild(new Sound(this));
@@ -75,11 +75,15 @@ public partial class Main : Node3D
         int faction = int.Parse(_args.GetValueOrDefault("faction", "0"));
         if (_args.TryGetValue("level", out string? level)) Level = Enum.Parse<AiLevel>(level, true);
         Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") || _args.ContainsKey("archive");
+        if (Archive.Enabled) Journal.Open();
+        if (_args.TryGetValue("crash", out string? how)) Crash(how);
         if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window"))) { ShowMenu(); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false)); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
+        else if (_args.TryGetValue("load", out string? file)) LoadGame(Archive.Read(file));   // --load=file: a save that somebody has sent
         else if (_args.ContainsKey("audit")) _ = Watch(faction);
+        else if (_args.TryGetValue("storm", out string? seconds)) _ = new Storm(this).Run(int.Parse(seconds), int.Parse(_args.GetValueOrDefault("seed", "1")));
         else ShowMenu();
     }
 
@@ -108,7 +112,8 @@ public partial class Main : Node3D
 
     private void ClearMatch()
     {
-        Running = Paused = false;
+        Journal.Doing = "a new picture";
+        Running = Paused = Broken = false;
         _backdrop = null;
         Hud = null!;
         _match.ProcessMode = ProcessModeEnum.Disabled;   // it lives until the end of this frame and must not see the next match
@@ -120,7 +125,9 @@ public partial class Main : Node3D
     {
         Leave();
         ClearMatch();
-        Show(new Match(Data, Begin(s, true)), s, false);
+        var match = new Match(Data, Begin(s, true));
+        Journal.Begin(s.Tutorial ? "Tutorial" : "Match", Data, match.Start, 0, s.Demo);
+        Show(match, s, false);
     }
 
     /// <summary>Rolls the dice: who plays which faction, and the seed for everything else.</summary>
@@ -170,6 +177,8 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        Journal.Alive();
+        Journal.Doing = "the picture";
         if (_jump is { IsCompleted: true }) Arrive();
         if (!Running || Paused || Held || _jump != null) return;
         // After a hitch, slow down instead of trying to catch up without limit.
@@ -184,21 +193,55 @@ public partial class Main : Node3D
 
     public void TickOnce()
     {
-        _backdrop?.Think(_commands);
-        Hud?.Lesson?.Rival(_commands);
-        Match.Tick(_commands);
+        Journal.Doing = _backdrop != null ? "the battle behind the menu" : "the rules";
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            _backdrop?.Think(_commands);
+            Hud?.Lesson?.Rival(_commands);
+            Match.Tick(_commands);
+        }
+        catch (Exception e) { Break(e); return; }
+        if (_backdrop == null) Journal.Tick(Sim, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        Journal.Doing = "the picture";
         _commands.Clear();
         World.OnTick();
         Hud?.OnTick();
         if (Sim.Winner != -1 && Running)
         {
             Running = false;
+            if (_backdrop == null) Journal.Write($"The match is over at {Archive.Clock(Sim.Tick)}, winner {Sim.Winner}");
             if (Replay == null && Hud != null) KeepReplay();
             Hud?.ShowResult(Sim.Winner);
         }
         else if (Replay != null && Sim.Tick >= Replay.End && Running) { Running = false; Hud?.ShowEnd(); }
         else if (Hud != null && Replay == null && !Demo && Sim.Winner == -1 && Sim.Tick % AutoEvery == 0) SaveGame("auto");
         if (Replay != null && !Running && Sim.Tick == Replay.End && Sim.Hash() != _film.Hash) GD.PushError("The replay does not end like the match it was made from");
+    }
+
+    /// <summary>An error in the rules stopped in the middle of a tick. What is left of this match must neither go on nor be saved.</summary>
+    public bool Broken { get; private set; }
+
+    private void Break(Exception e)
+    {
+        Journal.Trouble($"in the rules, tick {Sim.Tick}", e);
+        GD.PrintErr(e);
+        _commands.Clear();
+        Broken = true;
+        Running = false;
+        Hud?.ShowBroken();
+    }
+
+    /// <summary>--crash=overflow, error, thread, tick or still: to see what the journal keeps of each kind of trouble.</summary>
+    private void Crash(string how)
+    {
+        if (how == "overflow") Callable.From(() => Deeper(1)).CallDeferred();
+        else if (how == "error") Callable.From(() => throw new InvalidOperationException("Asked for with --crash=error")).CallDeferred();
+        else if (how == "thread") new System.Threading.Thread(() => throw new InvalidOperationException("Asked for with --crash=thread")).Start();
+        else if (how == "still") Callable.From(() => System.Threading.Thread.Sleep(15000)).CallDeferred();
+        else if (how == "tick") Callable.From(() => { StartMatch(new Setup(0, 1, false)); Match.Computers[1] = null; Sim.Players[1] = null!; }).CallDeferred();
+
+        static int Deeper(int n) => n == 0 ? 0 : Deeper(n + 1) + 1;
     }
 
     // ---- Saved games ----
@@ -216,7 +259,8 @@ public partial class Main : Node3D
     /// <summary>kind: "auto", "quick" or "save". Takes a few thousandths of a second; packing and writing go on in the background.</summary>
     public void SaveGame(string kind, string name = "")
     {
-        if (!Archive.Enabled || Replay != null || Sim.Winner != -1) return;
+        if (!Archive.Enabled || Replay != null || Sim.Winner != -1 || Broken) return;
+        Journal.Write($"  {Archive.Clock(Sim.Tick)}  saving ({kind})");
         using var view = new System.IO.MemoryStream();
         using (var w = new System.IO.BinaryWriter(view)) { World.Remember(w); Control.Remember(w); }
         Archive.Write(new MatchFile(Describe(kind, name), Match.Log.Copy(), Match.Save(), view.ToArray()));
@@ -228,6 +272,7 @@ public partial class Main : Node3D
         Match match = Match.Resume(Data, f.Info.Start, f.State, f.Log, false);
         Leave();
         ClearMatch();
+        Journal.Begin("Loaded", Data, f.Info.Start, match.Sim.Tick, f.Info.Watched);
         Show(match, SetupOf(f.Info), false);
         using var r = new System.IO.BinaryReader(new System.IO.MemoryStream(f.View));
         World.Recall(r);
@@ -245,7 +290,8 @@ public partial class Main : Node3D
         EndReplay();
         if (Hud == null || _left == Match || replay) return;
         _left = Match;
-        if (Sim.Winner != -1 || Sim.Tick - _from < Shortest) return;
+        if (Sim.Winner == -1) Journal.Write($"The match was left at {Archive.Clock(Sim.Tick)}");
+        if (Sim.Winner != -1 || Sim.Tick - _from < Shortest || Broken) return;
         if (!Demo) SaveGame("auto");
         KeepReplay();
     }
@@ -266,7 +312,7 @@ public partial class Main : Node3D
         if (what == NotificationWMCloseRequest && Match != null) { Leave(); Archive.Flush(); }
     }
 
-    public override void _ExitTree() { EndReplay(); Archive.Flush(); }
+    public override void _ExitTree() { EndReplay(); Archive.Flush(); Journal.Close(); }
 
     // ---- Replays ----
 
@@ -300,6 +346,7 @@ public partial class Main : Node3D
         _film = f.Info;
         Replay = new Playback(Data, f.Info.Start, f.Log, f.Info.Ticks);
         Speed = 1;
+        Journal.Begin("Replay", Data, f.Info.Start, 0, true);
         Show(new Match(Data, f.Info.Start, f.Log), SetupOf(f.Info) with { Demo = true }, false);
         // Goes through the whole match once on another thread, so that soon every jump is short.
         _replaying = new System.Threading.CancellationTokenSource();
@@ -334,9 +381,11 @@ public partial class Main : Node3D
 
     private void Arrive()
     {
-        Match there = _jump!.Result;
+        System.Threading.Tasks.Task<Match> way = _jump!;
         _jump = null;
         Jumping = -1;
+        if (way.Exception is { } e) { Break(e); return; }
+        Match there = way.Result;
         (Vector3 at, int zoom) = World.Where;
         int[] chosen = [.. Control.Selection];
         ClearMatch();

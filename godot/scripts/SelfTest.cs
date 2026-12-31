@@ -525,6 +525,70 @@ public sealed class SelfTest(Main main)
         main.ShowMenu();
         await Frames(5);
         Check(main.Sim.Map.Size == 128 && Shown().Any(c => c is Button { Text: "PLAY" }), "back to the menu from the largest map");
+        await Diary();
+    }
+
+    /// <summary>What the log says, and what the player sees after something went wrong.</summary>
+    private async Task Diary()
+    {
+        static string Text(string file) { using var r = new System.IO.StreamReader(new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite)); return r.ReadToEnd(); }
+        string log = Text(Journal.File);
+        Check(log.Contains("Match: Duet, advent, justice") && log.Contains("Loaded: ") && log.Contains("Replay: ") && log.Contains("saving (auto)") && log.Contains("saving (quick)") && log.Contains("units/buildings"), "the log knows what was played");
+        Check(!log.Contains("ERROR"), "and nothing of any error");
+        string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        Journal.Write($"Test of folders: {home}\\one, {home.Replace('\\', '/')}/two");
+        Check(Text(Journal.File) is var folders && folders.Contains("Test of folders: (home)\\one, (home)/two") && !folders.Contains(home, System.StringComparison.OrdinalIgnoreCase), "nor of the name of the person who plays");
+
+        main.StartMatch(new Setup(0, 1, false));
+        main.Running = false;
+        await Frames(3);
+        Tick(30 * 24);
+        int saves = Archive.List(false).Count, replays = Archive.List(true).Count;
+        Player second = main.Sim.Players[1];
+        main.Sim.Players[1] = null!;   // no tick can get past this
+        main.Running = true;
+        main.TickOnce();
+        main.Sim.Players[1] = second;
+        await Frames(3);
+        Check(!main.Running && main.Hud.OverlayShown && Shown().OfType<Label>().Any(l => l.Text == "SOMETHING WENT WRONG") && Shown().Any(c => c is Button { Text: "LOAD GAME" }), "an error in the rules stops the match and says so");
+        Tidy("the window after an error");
+        Check(Text(Journal.File) is var now && now.Contains("ERROR in the rules, tick 720: System.NullReferenceException") && now.Contains("at Game.Sim.Sim."), "the log knows where it was");
+        main.ShowMenu();
+        await Frames(3);
+        Check(Archive.List(false).Count == saves && Archive.List(true).Count == replays, "a broken match is not saved");
+
+        string file = System.IO.Path.Combine(Journal.Folder, "test.log");
+        System.IO.File.WriteAllText(file, "20:00:00  Match: Encore\n");
+        Check(Journal.Broken(file) && !Journal.Broken(Journal.File), "a log without its last line comes from a crash, but not that of a game that still runs");
+        System.IO.File.WriteAllText(file, "20:00:00  Match: Encore\n20:00:01  Closed normally\nWARNING: something\n");
+        Check(!Journal.Broken(file), "and one with it does not");
+        System.IO.File.Delete(file);
+        Journal.Crashed = Journal.File;
+        main.ShowMenu();
+        await Frames(3);
+        Check(Shown().OfType<Label>().Any(l => l.Text.StartsWith("The game did not close")) && Middle("LOG FOLDER") is var at && at.X > main.Control.Size.X / 2 && at.Y < main.Control.Size.Y / 3, "after a crash the menu says so, in the upper right corner");
+        Tidy("the menu after a crash");
+        main.GetWindow().Size = new Vector2I(1280, 720);
+        await Frames(3);
+        Tidy("the same in a small window");
+        await Click(Middle("OK"));
+        Check(Journal.Crashed == "" && !Shown().Any(c => c is Button { Text: "LOG FOLDER" }), "until the player has seen it");
+        await Click(Middle("SETTINGS"));
+        Check(Shown().Any(c => c is Button { Text: "LOG FOLDER" }), "the settings lead to the log as well");
+        Tidy("the settings in a small window");
+        main.GetWindow().Size = new Vector2I(1600, 900);
+        main.ShowMenu();
+        await Frames(3);
+
+        // Buttons and lines of text are all inside the window, and none lies on another.
+        void Tidy(string what)
+        {
+            (string Name, Rect2 At)[] all = [.. Shown().Where(c => c is Button || c is Label { Text: not "" }).Where(c => c.GetParent() is not Button)
+                .Select(c => (c is Button b ? b.Text : ((Label)c).Text, c.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, c.Size)))];
+            var window = new Rect2(Vector2.Zero, main.Control.Size);
+            string outside = string.Join(", ", all.Where(a => !window.Encloses(a.At)).Select(a => $"{a.Name} {a.At}")), over = string.Join(", ", all.SelectMany((a, i) => all.Skip(i + 1).Where(b => a.At.Grow(-1).Intersects(b.At.Grow(-1))).Select(b => $"{a.Name} {a.At} on {b.Name} {b.At}")));
+            Check(all.Length > 2 && outside == "" && over == "", $"{what}: everything has its place{(outside != "" ? "; outside: " + outside : "")}{(over != "" ? "; " + over : "")}");
+        }
     }
 
     private Control[] Shown() => [.. main.GetTree().Root.FindChildren("*", "Control", true, false).OfType<Control>().Where(c => c.IsVisibleInTree())];

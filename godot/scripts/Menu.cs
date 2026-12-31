@@ -45,7 +45,26 @@ public partial class Menu(Main main) : PixelLayer
         note.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("150f2bb0"), ContentMarginLeft = 5, ContentMarginRight = 4, ContentMarginTop = 1, ContentMarginBottom = 2 });
         _title.AddChild(note);   // first, as the font belongs to its size
         note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 4);
+        if (Journal.Crashed != "") _title.AddChild(Notice());
         Open("");
+    }
+
+    /// <summary>In the upper right corner, until the player has seen it.</summary>
+    private static Control Notice()
+    {
+        PanelContainer panel = Ui.Panel("panel");
+        VBoxContainer box = Ui.Column(4);
+        panel.AddChild(box);
+        box.AddChild(Ui.Text("The game did not close\nproperly the last time", 1, Ui.Gold));
+        box.AddChild(Ui.Text("LOAD has the automatic saves", 1, Ui.Dim));
+        HBoxContainer line = Ui.Line(4);
+        line.Alignment = BoxContainer.AlignmentMode.Center;
+        box.AddChild(line);
+        line.AddChild(Ui.Button("LOG FOLDER", Journal.Show, 90));
+        line.AddChild(Ui.Button("OK", () => { Journal.Crashed = ""; panel.Visible = false; }, 40));
+        panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 6);
+        panel.GrowHorizontal = Control.GrowDirection.Begin;
+        return panel;
     }
 
     /// <summary>"maps", "watch", "factions", "help", "saves", "replays", "settings", or anything else for the title.</summary>

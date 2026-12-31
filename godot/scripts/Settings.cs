@@ -124,7 +124,11 @@ public partial class SettingsPage(Action back) : CenterContainer
         rows.AddChild(Ui.Choice("VIEW SPEED", [.. Array.ConvertAll(Settings.Speeds, s => $"{s}%")], Array.FindIndex(Settings.Speeds, s => s >= Settings.ScrollSpeed), i => Settings.ScrollSpeed = Settings.Speeds[i], Width, Name));
         rows.AddChild(Ui.Choice("EDGE SCROLL", ["ON", "OFF"], Settings.EdgeScroll ? 0 : 1, i => Settings.EdgeScroll = i == 0, Width, Name));
         rows.AddChild(Note("ON: push the mouse against the edge of the screen to move the view.\nThe arrow keys always work"));
-        box.AddChild(Ui.Button("BACK", back, 110));
+        HBoxContainer below = Ui.Line(4);
+        below.Alignment = BoxContainer.AlignmentMode.Center;
+        below.AddChild(Ui.Button("BACK", back, 110));
+        below.AddChild(Ui.Button("LOG FOLDER", Journal.Show, 110));
+        box.AddChild(below);
     }
 
     private static Label Note(string text) { Label l = Ui.Text(text, 1, Ui.Dim); l.AddThemeConstantOverride("line_spacing", 3); return l; }
