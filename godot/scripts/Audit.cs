@@ -72,10 +72,11 @@ public sealed class Audit(GameSim sim)
             float far = 0;   // a worker who turns around at its base ends where it began, but was somewhere else meanwhile
             for (int k = 0; k < Window; k++) far = Mathf.Max(far, (here - _path[e.Slot, k]).Length());
             for (int k = 0; k < Window; k++) { if (_poses[e.Slot, k] == (byte)Pose.Walk) walks++; if (_poses[e.Slot, k] == (byte)Pose.Still) still++; }
+            bool faces = e.Windup > 0 || sim.Get(e.Target) is { } enemy && enemy != e && Off(new Vector2((enemy.Pos - e.Pos).X.Raw, (enemy.Pos - e.Pos).Y.Raw), direction) < 60;   // jostled in a fight
             bool mines = e.Order.Type is OrderType.Gather or OrderType.Build or OrderType.Repair;
             if (walks == Window && !e.Def.Flying && far < 0.15f) Found("walks on the spot", e);
             if (still == Window && !e.Def.Flying && way.Length() > 0.35f) Found("slides", e);
-            if (t.Frames - t.TurnedAt > Window && way.Length() > 0.25f && t.Pose != Pose.Act && Off(way, direction) > 60) Found(mines ? "goes backwards (at work)" : "goes backwards", e);
+            if (t.Frames - t.TurnedAt > Window && way.Length() > 0.25f && t.Pose != Pose.Act && !faces && Off(way, direction) > 60) Found(mines ? "goes backwards (at work)" : "goes backwards", e);
         }
         _path[e.Slot, now] = here;
         _poses[e.Slot, now] = (byte)pose;

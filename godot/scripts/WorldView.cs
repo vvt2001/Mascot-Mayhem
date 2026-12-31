@@ -40,10 +40,16 @@ public partial class WorldView(Main main) : Node3D
     private readonly float[] _attack = new float[GameSim.MaxEntities], _hit = new float[GameSim.MaxEntities], _altitude = new float[GameSim.MaxEntities];
     /// <summary>1 when a shield has just taken a hit, fading to 0.</summary>
     private readonly float[] _shell = new float[GameSim.MaxEntities];
-    /// <summary>Velocity in cells a second without the little pushes and side steps of a crowd, and how far the legs are in their walk.</summary>
-    private readonly Vector2[] _pace = new Vector2[GameSim.MaxEntities];
-    private readonly float[] _stride = new float[GameSim.MaxEntities], _keep = new float[GameSim.MaxEntities], _rest = new float[GameSim.MaxEntities];
-    private readonly bool[] _walks = new bool[GameSim.MaxEntities];
+    /// <summary>Velocity in cells a second: smoothed a little for the speed of the legs, and smoothed more to see whether a unit gets anywhere.</summary>
+    private readonly Vector2[] _pace = new Vector2[GameSim.MaxEntities], _drift = new Vector2[GameSim.MaxEntities];
+    /// <summary>How far the legs are in their walk, how long they still go on, and for how long they have been moving or standing.</summary>
+    private readonly float[] _stride = new float[GameSim.MaxEntities], _rest = new float[GameSim.MaxEntities], _lasted = new float[GameSim.MaxEntities];
+    /// <summary>Seconds: before the next small turn, without anything to do, and since it wants to turn around.</summary>
+    private readonly float[] _keep = new float[GameSim.MaxEntities], _calm = new float[GameSim.MaxEntities], _swing = new float[GameSim.MaxEntities];
+    /// <summary>Do the legs move, did it want to go somewhere in the last frame, does it catch up with where it was pushed?</summary>
+    private readonly bool[] _walks = new bool[GameSim.MaxEntities], _went = new bool[GameSim.MaxEntities], _shuffles = new bool[GameSim.MaxEntities];
+    /// <summary>Where a unit was drawn last, and how far that is from where it is. See Settle.</summary>
+    private readonly Vector2[] _shown = new Vector2[GameSim.MaxEntities], _off = new Vector2[GameSim.MaxEntities];
     /// <summary>How far a building was off the ground in the last frame.</summary>
     private readonly float[] _raised = new float[GameSim.MaxEntities];
     /// <summary>The Chattinis who carry buildings.</summary>
@@ -959,7 +965,8 @@ public partial class WorldView(Main main) : Node3D
         _direction[i] = e.Pos.X.Raw >> 16 < N / 2 ? 1 : 3;   // towards the middle, face to the camera
         _altitude[i] = e.Def.Flying ? AirFloor(At(e.Pos)) : At(e.Pos).Y;
         _raised[i] = e.IsBuilding ? Carried(e).Up : 0;
-        (_pace[i], _walks[i], _stride[i], _keep[i], _rest[i]) = (default, false, i * 0.7f, 0, 0);
+        (_pace[i], _drift[i], _walks[i], _stride[i], _keep[i], _rest[i]) = (default, default, false, i * 0.7f, 0, 0);
+        (_went[i], _shuffles[i], _shown[i], _off[i], _lasted[i], _calm[i], _swing[i]) = (false, false, Flat(e.Pos), default, 1, 1, 0);
     }
 
     /// <summary>Turns to one of 8 directions. The margin keeps units from flickering between two of them.</summary>
@@ -969,28 +976,104 @@ public partial class WorldView(Main main) : Node3D
         if (Mathf.Abs(Mathf.Wrap(angle - _direction[slot] * 45, -180, 180)) > margin) _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(angle / 45), 8);
     }
 
-    /// <summary>Does it really go somewhere? Whoever is only pushed a little keeps standing. Legs move as fast as it walks.</summary>
-    private bool Walks(Entity e, FixVec2 step, float dt)
+    private static Vector2 Flat(FixVec2 p) => new(p.X.Raw / 65536f, p.Y.Raw / 65536f);
+    private static float Usual(Entity e) => Mathf.Max(0.3f, e.Def.SpeedPerTick.Raw / 65536f * GameSim.TicksPerSecond);
+
+    /// <summary>In a crowd everybody is pushed a little all the time. Whoever has nowhere to go is drawn standing still until it is this far from
+    /// where it should be, and then takes a step.</summary>
+    private const float Nudge = 0.22f;
+
+    /// <summary>Finds the place where a unit is drawn. Returns whether it wants to go somewhere by itself.</summary>
+    private bool Settle(Entity e, float dt)
     {
         int i = e.Slot;
-        float usual = Mathf.Max(0.3f, e.Def.SpeedPerTick.Raw / 65536f * GameSim.TicksPerSecond);
-        _pace[i] = _pace[i].Lerp(new Vector2(step.X.Raw, step.Y.Raw) * (GameSim.TicksPerSecond / 65536f), 1 - Mathf.Exp(-dt * 12));
-        float share = _pace[i].Length() / usual;
-        // Turning around on the spot is no reason to stand still in between
-        _rest[i] = share > (_walks[i] ? 0.09f : 0.17f) ? 0.1f : _rest[i] - dt;
-        _walks[i] = _walks[i] ? _rest[i] > 0 : share > 0.17f;
+        Vector2 real = Flat(e.PrevPos).Lerp(Flat(e.Pos), main.Alpha), gap = real - _shown[i];
+        if (e.Def.Flying || e.Def.IsShot || e.Def.IsLaunched || gap.Length() > 1.5f) (_shown[i], gap) = (real, default);   // drifting is natural in the air
+        // A worker at a building is pushed off by the others and steps up again: not worth walking for
+        bool wants = (e.Step.X.Raw | e.Step.Y.Raw) != 0 && (!Busy(e) || _walks[i] || gap.Length() > Nudge);
+        if (wants)
+        {
+            _shuffles[i] = false;
+            _off[i] *= Mathf.Exp(-dt * 8);
+            _shown[i] = real + _off[i];
+            return true;
+        }
+        bool ready = _walks[i] || _lasted[i] > 0.15f || gap.Length() > Nudge * 2;   // and not one step right after the other
+        _shuffles[i] = gap.Length() > (_shuffles[i] ? 0.03f : ready ? Nudge : 1) || _shuffles[i] && _drift[i].Length() > 0.2f * Usual(e);
+        if (_shuffles[i]) _shown[i] += gap.LimitLength(dt * Mathf.Max(Usual(e) * 0.5f, gap.Length() * 5));
+        _shown[i] = real + (_shown[i] - real).LimitLength(0.6f);
+        _off[i] = _shown[i] - real;
+        return false;
+    }
+
+    private static bool Busy(Entity e) => e.MineTimer > 0 || e.Order.Type is OrderType.Build or OrderType.Repair && e.Order.Target != 0;
+
+    /// <summary>Do its legs move? As fast as it gets on; not when it is stuck for a while, and not when others only push it.</summary>
+    private bool Walks(Entity e, bool wants, float dt)
+    {
+        int i = e.Slot;
+        bool before = _walks[i];
+        Vector2 speed = (Flat(e.Pos) - Flat(e.PrevPos)) * GameSim.TicksPerSecond;
+        _pace[i] = _pace[i].Lerp(speed, 1 - Mathf.Exp(-dt * 12));
+        _drift[i] = _drift[i].Lerp(speed, 1 - Mathf.Exp(-dt * 5));   // two who press against each other tremble but do not get anywhere
+        float share = _pace[i].Length() / Usual(e), gain = _drift[i].Length() / Usual(e);
+        if (wants)
+        {
+            _rest[i] = gain > 0.2f || !_went[i] ? 0.3f : _rest[i] - dt;
+            _walks[i] = _walks[i] ? _rest[i] > 0 : gain > 0.25f || !_went[i];
+        }
+        else
+        {
+            // Turning around on the spot is no reason to stand still in between
+            if (_went[i]) _rest[i] = _walks[i] ? Pause(e) : 0;
+            _rest[i] -= dt;
+            _walks[i] = _shuffles[i] || _walks[i] && (_rest[i] > 0 || _lasted[i] < 0.2f);   // no half steps
+        }
+        _went[i] = wants;
+        _lasted[i] = _walks[i] == before ? _lasted[i] + dt : 0;
         if (_walks[i]) _stride[i] = (_stride[i] + dt * 9 * Mathf.Clamp(share, 0.5f, 1.4f)) % 1000;
         return _walks[i];
     }
 
-    /// <summary>Turns to where it walks: at once around a corner, after a moment for a small change of course.</summary>
-    private void Follow(int slot, float dt)
+    /// <summary>Goes after enemies or patients of its own choice, and may think better of it in the next moment.</summary>
+    private static bool Fights(Entity e) => !e.Def.IsWorker && (e.Target != 0 || e.Def.Heal > Fix.Zero || e.Order.Type is OrderType.AttackMove or OrderType.Attack or OrderType.Patrol);
+
+    /// <summary>How long the legs go on after the last step. Somebody who finds a mine taken looks for another one every 8 ticks: when that is
+    /// about to happen it just keeps going, otherwise it stands and waits.</summary>
+    private float Pause(Entity e)
     {
-        _keep[slot] -= dt;
-        float off = Mathf.Abs(Mathf.Wrap(Mathf.RadToDeg(_pace[slot].Angle()) - _direction[slot] * 45, -180, 180));
-        if (off < 80 && (off < 32 || _keep[slot] > 0)) return;
-        _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(Mathf.RadToDeg(_pace[slot].Angle()) / 45), 8);
-        _keep[slot] = 0.25f;
+        if (Fights(e)) return 0.25f;   // the next one to go for is not far
+        if (e.Order.Type != OrderType.Gather || e.Carry > 0 || e.MineTimer > 0 || Sim.Get(e.Order.Target) is not { Def.IsRefinery: false } mine || GameSim.EdgeDistance(e, mine) > Fix.FromMilli(300)) return 0.1f;
+        int left = (8 - (Sim.Tick + e.Slot) % 8) % 8;
+        return left > 3 ? 0 : (left + 2.5f) / GameSim.TicksPerSecond;
+    }
+
+    /// <summary>Turns to where it wants to go: at once around a corner, after a moment for a small change of course.</summary>
+    private void Follow(int slot, Vector2 way, bool hesitates, float dt)
+    {
+        float angle = Mathf.RadToDeg(way.Angle()), off = Mathf.Abs(Mathf.Wrap(angle - _direction[slot] * 45, -180, 180));
+        _swing[slot] = off < 80 ? 0 : _swing[slot] + dt;
+        if (off < 80 ? off < 32 || _keep[slot] > 0 : hesitates && _swing[slot] < (_keep[slot] > -0.1f ? 0.15f : 0.04f)) return;
+        _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(angle / 45), 8);
+        (_keep[slot], _swing[slot]) = (0.25f, 0);
+    }
+
+    /// <summary>Pushed away by others: looks where it is going, but not left and right with every push.</summary>
+    private void Yield(int slot, Vector2 way)
+    {
+        float angle = Mathf.RadToDeg(way.Angle());
+        if (_keep[slot] > 0 || _calm[slot] < 0.25f || Mathf.Abs(Mathf.Wrap(angle - _direction[slot] * 45, -180, 180)) < 50) return;
+        _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(angle / 45), 8);
+        _keep[slot] = 0.35f;
+    }
+
+    /// <summary>The ground below the feet of a unit, as it is drawn.</summary>
+    private Vector3 Ground(Entity e, float alpha)
+    {
+        Vector3 p = At(e.PrevPos).Lerp(At(e.Pos), alpha);
+        if (!e.IsUnit || _slotId[e.Slot] != e.Id || _off[e.Slot] == default) return p;
+        float x = p.X + _off[e.Slot].X, z = p.Z + _off[e.Slot].Y;
+        return new Vector3(x, p.Y + Terrain.HeightAt(x, z) - Terrain.HeightAt(p.X, p.Z), z);
     }
 
     private static readonly Vector3 ToCamera = new(0, Mathf.Sin(Mathf.DegToRad(Pitch)), Mathf.Cos(Mathf.DegToRad(Pitch)));
@@ -998,7 +1081,7 @@ public partial class WorldView(Main main) : Node3D
     /// <summary>Where the unit's feet are drawn. Flyers glide over cliffs and bob gently.</summary>
     private Vector3 Stand(Entity e, float alpha)
     {
-        Vector3 p = At(e.PrevPos).Lerp(At(e.Pos), alpha);
+        Vector3 p = Ground(e, alpha);
         float up = e.IsBuilding ? Carried(e).Up : e.Def.Flying ? 1 : 0;
         if (up > 0) p.Y = Mathf.Lerp(p.Y, _altitude[e.Slot] + FlyHeight + (e.Stasis > 0 ? 0 : 0.24f * Mathf.Sin(_clock * 2.4f + e.Slot * 1.7f)), up);
         return p;
@@ -1204,15 +1287,22 @@ public partial class WorldView(Main main) : Node3D
     {
         int i = e.Slot;
         UnitArt art = _art[e.Def.Index];
-        FixVec2 step = e.Pos - e.PrevPos;
         float radius = e.Def.Radius.Raw / 65536f;
-        bool fly = e.Def.Flying, moving = Walks(e, step, dt);
-        if (e.Windup > 0) { if (Sim.Get(e.Target) is { } foe && foe != e) Turn(i, foe.Pos - e.Pos, 23); }
-        else if (moving && _attack[i] <= 0) Follow(i, dt);
-        _attack[i] = Mathf.Max(0, _attack[i] - dt * 5);
+        bool fly = e.Def.Flying, wants = Settle(e, dt), moving = Walks(e, wants, dt);
+        Entity? foe = Sim.Get(e.Target);
+        _keep[i] -= dt;
+        _calm[i] = wants || foe != null ? 0 : _calm[i] + dt;
+        if (e.Windup > 0) { if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 23); }
+        else if (_attack[i] > 0.3f) { }   // the end of a blow
+        else if (wants) Follow(i, Flat(e.Step), Fights(e), dt);
+        else if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 35);   // waits for its next blow, whoever may push it
+        else if (fly && _drift[i].Length() > 0.06f * Usual(e)) Yield(i, _drift[i]);
+        else if (_shuffles[i] && !Busy(e) && _off[i].Length() > 0.05f) Yield(i, -_off[i]);
+        // Whoever has to go on does not finish the gesture
+        _attack[i] = Mathf.Max(0, (wants ? Mathf.Min(_attack[i], 1) : _attack[i]) - dt * (wants ? 12 : 5));
         _hit[i] = Mathf.Max(0, _hit[i] - dt * 6);
         _shell[i] = Mathf.Max(0, _shell[i] - dt * 4);
-        Vector3 ground = At(e.PrevPos).Lerp(At(e.Pos), main.Alpha);
+        Vector3 ground = Ground(e, main.Alpha);
         _altitude[i] = fly ? Mathf.Lerp(_altitude[i], AirFloor(ground), 1 - Mathf.Exp(-dt * 7)) : ground.Y;
         if (fly) ground.Y = Mathf.Max(ground.Y, Terrain.WaterLevel);   // its shadow falls on the water, not on the river bed
         Vector3 p = Stand(e, main.Alpha);
