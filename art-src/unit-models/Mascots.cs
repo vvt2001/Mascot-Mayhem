@@ -14,13 +14,16 @@ public readonly record struct Pose(int Step, bool Breath, bool Windup, bool Fire
 /// <summary>The models, drawn after the reference sheets in "ref images/mascots".</summary>
 public static partial class Mascots
 {
-    public sealed record Unit(string Id, int Variants, Action<Shape, Pose, int> Build);
+    /// <summary>Size: below 1 for the ones that walk in crowds. Their pictures are much wider than their feet, so at full size they hide each other.</summary>
+    public sealed record Unit(string Id, int Variants, Action<Shape, Pose, int> Build, float Size = 1);
+
+    private const float InCrowds = 0.8f;
 
     public static readonly Unit[] All =
     [
-        new("novelite", 1, Novelite),
-        new("ruffian", 2, Ruffian),
-        new("pebble", 1, Pebble),
+        new("novelite", 1, Novelite, InCrowds),
+        new("ruffian", 2, Ruffian, InCrowds),
+        new("pebble", 1, Pebble, InCrowds),
         new("novelknight", 1, Novelknight),
         new("jailbird", 1, Jailbird),
         new("page", 1, Page),
@@ -30,11 +33,11 @@ public static partial class Mascots
         new("jailbird_warden", 1, JailbirdWarden),
         new("jailbird_storm", 1, JailbirdStorm),
         new("bookwyrm", 1, Bookwyrm),
-        new("otomo_worker", 1, (s, p, _) => Otomo(s, p, Job.Worker)),
-        new("otomo_marine", 1, (s, p, _) => Otomo(s, p, Job.Marine)),
-        new("otomo_hellbat", 1, (s, p, _) => Otomo(s, p, Job.Hellbat)),
-        new("otomo_medic", 1, (s, p, _) => Otomo(s, p, Job.Medic)),
-        new("otomo_ghost", 1, (s, p, _) => Otomo(s, p, Job.Ghost)),
+        new("otomo_worker", 1, (s, p, _) => Otomo(s, p, Job.Worker), InCrowds),
+        new("otomo_marine", 1, (s, p, _) => Otomo(s, p, Job.Marine), InCrowds),
+        new("otomo_hellbat", 1, (s, p, _) => Otomo(s, p, Job.Hellbat), InCrowds),
+        new("otomo_medic", 1, (s, p, _) => Otomo(s, p, Job.Medic), InCrowds),
+        new("otomo_ghost", 1, (s, p, _) => Otomo(s, p, Job.Ghost), InCrowds),
         new("grem", 1, Grem),
         new("rosarian", 1, (s, p, _) => Rosarian(s, p, false)),
         new("chattini_wraith", 1, ChattiniWraith),
@@ -45,7 +48,7 @@ public static partial class Mascots
         new("chattini_valkyrie", 1, ChattiniValkyrie),
         new("chattini_cruiser", 1, ChattiniCruiser),
         new("living_page", 1, LivingPage),
-        new("otomo_corrupt", 1, (s, p, _) => Otomo(s, p, Job.Corrupt)),
+        new("otomo_corrupt", 1, (s, p, _) => Otomo(s, p, Job.Corrupt), InCrowds),
         new("grem_mine", 1, GremMine),
         new("rosarian_siege", 1, RosarianSiege),
         new("verdict", 1, Verdict),

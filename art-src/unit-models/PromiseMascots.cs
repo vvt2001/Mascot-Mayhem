@@ -10,11 +10,11 @@ public static partial class Mascots
 {
     private static Unit[] Promise =>
     [
-        new("sapling", 1, Sapling),
-        new("brat", 1, Brat),
+        new("sapling", 1, Sapling, InCrowds),
+        new("brat", 1, Brat, InCrowds),
         new("kronie", 1, Kronie),
         new("irystocrat", 1, IRyStocrat),
-        new("hooman", 1, Hooman),
+        new("hooman", 1, Hooman, InCrowds),
         new("irystocrat_seraph", 1, Seraph),
         new("hooman_nightmare", 1, Nightmare),
         new("sapling_lift", 1, SaplingLift),

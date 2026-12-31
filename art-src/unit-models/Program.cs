@@ -40,7 +40,7 @@ foreach (Mascots.Unit unit in Mascots.All)
             unit.Build(shape, frames[f], v);
             for (int d = 0; d < Directions; d++)
             {
-                Picture p = cells[v * frames.Length + f, d] = Render.Draw(shape, View.Unit(d), Space);
+                Picture p = cells[v * frames.Length + f, d] = Render.Draw(shape, View.Unit(d), Space, Render.PixelsPerCell * unit.Size);
                 for (int y = 0; y < Space; y++)
                     for (int x = 0; x < Space; x++)
                     {
@@ -51,7 +51,7 @@ foreach (Mascots.Unit unit in Mascots.All)
                     }
                 if (v == 0 && f == frames.Length - 1)
                 {
-                    Vector2 m = Render.Project(shape.Muzzle, View.Unit(d));
+                    Vector2 m = Render.Project(shape.Muzzle, View.Unit(d)) * unit.Size;
                     muzzles.Add($"[{MathF.Round(m.X)},{MathF.Round(m.Y)}]");
                 }
             }
