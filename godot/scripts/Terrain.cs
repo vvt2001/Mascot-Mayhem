@@ -274,6 +274,9 @@ public partial class Terrain : Node3D
         }
     }
 
+    /// <summary>Where the foot of each tree is, and how wide and tall its picture is.</summary>
+    public readonly List<(Vector3 Foot, float Wide, float Tall)> Trees = [];
+
     private void PlantProps()
     {
         var atlas = GD.Load<Texture2D>("res://art/env/props.png");
@@ -341,6 +344,7 @@ public partial class Terrain : Node3D
             Godot.Collections.Array<int[]> options = regions[kind];
             int[] r = options[pick < 0 ? _random.Next(options.Count) : pick];
             float w = r[2] / 16f, h = r[3] / 16f * _tall, y = kind == "lily" ? WaterLevel + 0.05f : HeightAt(x, z) - 0.05f;
+            if (kind == "tree") Trees.Add((new Vector3(x, y, z), w, h));
             plants.AddRange([w, 0, 0, x, 0, h, 0, y + h / 2, 0, 0, 1, z, sway, 0.93f + 0.12f * _random.NextSingle(), kind == "tree" ? 0 : 1, 1, r[0], r[1], r[2], r[3]]);
         }
     }

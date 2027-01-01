@@ -118,8 +118,22 @@ public sealed class Trial
     public Func<Stage, bool> Lost = s => s.Units(Stage.Me) == 0;
     /// <summary>What the player reads when it is lost.</summary>
     public string Failure = "Your units are gone.";
+    /// <summary>The kinds of units it is about, in the order in which the player should select them. They get an arrow. Empty: everybody.</summary>
+    public string[] About = [];
+    /// <summary>The player's own building that the selected units should go to first.</summary>
+    public string Into = "";
+    /// <summary>An ability that the first kind has to use on the goal before the others go. The view begins there, and the arrow shows the button and then the place on the small map.</summary>
+    public string Uses = "";
     /// <summary>Only those who are lent take part.</summary>
     public bool Alone = true;
+    /// <summary>What changes if the task before this one has just been won and everything on the map stays. Without it, the map is set up again.</summary>
+    public Action<Stage>? Join;
+    /// <summary>With Join: it begins at once, without time to read.</summary>
+    public bool Rush;
+    /// <summary>Every tick while the player reads, before the trial begins and after it is won: nothing may be decided then.</summary>
+    public Action<Stage>? Calm;
+    /// <summary>Where the goal is, if it can move.</summary>
+    public Func<Stage, FixVec2?>? Place;
 
     private static void March(Stage s, List<Command> orders, int at, IEnumerable<Entity> who, double x, double y, int every = 120)
     {
@@ -132,7 +146,7 @@ public sealed class Trial
     /// <summary>A pack of fast, weak ones against guns on a hill that has two ways up.</summary>
     public static Trial Surround() => new()
     {
-        Look = (42, 68), Goal = (62, 62),
+        Look = (42, 68), Goal = (62, 62), About = ["ruffian"],
         Set = s => { s.Give("ruffian", Stage.Me, 42, 68, 10); s.Give("otomo_marine", Stage.Foe, 62, 62, 10); },
         Alone = false,
         Lost = s => !s.All(Stage.Me).Any(e => e.Def.Id == "ruffian"),
@@ -141,7 +155,7 @@ public sealed class Trial
     /// <summary>Riflemen come up the ramp to the main base, one behind the other.</summary>
     public static Trial Ambush() => new()
     {
-        Look = (28, 92), Goal = (28, 78),
+        Look = (28, 92), Goal = (28, 78), About = ["pebble_spike"],
         Set = s => { s.Give("pebble_spike", Stage.Me, 28, 95, 3); s.Give("otomo_marine", Stage.Foe, 38, 66, 14); },
         Drive = (s, o) => March(s, o, 25 * GameSim.TicksPerSecond, s.Left(Stage.Foe), 24, 102),
     };
@@ -149,7 +163,7 @@ public sealed class Trial
     /// <summary>Workers behind a guarded front door. Flyers do not need the door.</summary>
     public static Trial Raid() => new()
     {
-        Look = (82, 74), Goal = (113, 64),
+        Look = (82, 74), Goal = (113, 64), About = ["jailbird"],
         Set = s =>
         {
             s.Give("jailbird", Stage.Me, 80, 76, 6);
@@ -161,10 +175,40 @@ public sealed class Trial
         Won = s => s.Left(Stage.Foe, "otomo_worker").Count() <= 2,
     };
 
+    /// <summary>Artillery that no ground unit gets close to, and casters that fly.</summary>
+    public static Trial Spells() => new()
+    {
+        Look = (76, 59), Goal = (83, 60), About = ["page"],
+        Set = s =>
+        {
+            s.Give("page", Stage.Me, 73, 59, 3, 200);
+            foreach ((double x, double y) in ((double, double)[])[(81, 56), (82, 60), (81, 64)]) s.Give("rosarian_siege", Stage.Foe, x, y);
+            s.Give("otomo_marine", Stage.Foe, 86, 60, 4);
+        },
+        // Whoever has aimed at the wrong one does not have to wait for minutes
+        Drive = (s, o) => { if (s.Time % 6 == 0) foreach (Entity e in s.Left(Stage.Me, "page")) e.Energy = Fix.Min(Fix.FromInt(200), e.Energy + Fix.FromInt(1)); },
+        Won = s => !s.Left(Stage.Foe, "rosarian_siege").Any(),
+        Lost = s => !s.Left(Stage.Me, "page").Any(), Failure = "Your Pages are gone.",
+    };
+
+    /// <summary>A Hall of Justice that has to be damaged, but not destroyed.</summary>
+    public static Trial Corrupt() => new()
+    {
+        Look = (90, 62), Goal = (110, 63), About = ["ruffian", "page"],
+        Set = s =>
+        {
+            s.Give("ruffian", Stage.Me, 91, 63, 8); s.Give("page", Stage.Me, 88, 66, 2, 200);
+            s.Raise("jus_hq", Stage.Foe, 108, 61);
+            s.Give("otomo_marine", Stage.Foe, 104, 63, 3);
+        },
+        Won = s => s.Left(Stage.Me, "adv_infested").Any(),
+        Lost = s => !s.Left(Stage.Me, "page").Any() || !s.Lent.Select(s.Sim.Get).OfType<Entity>().Any(e => e.IsBuilding), Failure = "The Hall of Justice is destroyed, or your Pages are gone.",
+    };
+
     /// <summary>Two manned bunkers in the open. Ranged attacks cannot hurt anybody under the ink.</summary>
     public static Trial Ink() => new()
     {
-        Look = (66, 49), Goal = (82, 60),
+        Look = (66, 49), Goal = (82, 60), About = ["bookwyrm", "ruffian"],
         Set = s =>
         {
             s.Give("ruffian", Stage.Me, 66, 47, 16); s.Give("bookwyrm", Stage.Me, 62, 47, 2, 200);
@@ -179,7 +223,7 @@ public sealed class Trial
     /// <summary>Three packs, one after the other, up the ramp to the main base.</summary>
     public static Trial Gate() => new()
     {
-        Look = (28, 94), Goal = (28, 78),
+        Look = (28, 94), Goal = (28, 78), About = ["otomo_marine"], Into = "jus_bunker",
         Set = s => { s.Raise("jus_bunker", Stage.Me, 26, 92); s.Give("otomo_marine", Stage.Me, 20, 94, 6); s.Give("otomo_medic", Stage.Me, 20, 97, 2, 200); },
         Drive = (s, o) =>
         {
@@ -194,7 +238,7 @@ public sealed class Trial
     /// <summary>Towers that reach as far as a walking Rosarian, but not as far as one in Artillery Mode.</summary>
     public static Trial Siege() => new()
     {
-        Look = (29, 44), Goal = (48, 44),
+        Look = (29, 44), Goal = (48, 44), About = ["rosarian"],
         Set = s =>
         {
             s.Give("rosarian", Stage.Me, 28, 44, 2); s.Give("otomo_marine", Stage.Me, 31, 44, 2);
@@ -207,7 +251,7 @@ public sealed class Trial
     /// <summary>A big pack, and some time to prepare for it.</summary>
     public static Trial Mines() => new()
     {
-        Look = (28, 86), Goal = (28, 78),
+        Look = (28, 86), Goal = (28, 78), About = ["grem"],
         Set = s => { s.Give("grem", Stage.Me, 28, 92, 3); s.Give("ruffian", Stage.Foe, 40, 64, 18); },
         Drive = (s, o) => March(s, o, 30 * GameSim.TicksPerSecond, s.Left(Stage.Foe), 24, 102),
     };
@@ -215,7 +259,7 @@ public sealed class Trial
     /// <summary>Two that cannot be seen, and a light that shows them.</summary>
     public static Trial Hidden() => new()
     {
-        Look = (29, 44), Goal = (46, 42),
+        Look = (29, 44), Goal = (46, 42), About = ["jus_comsat", "otomo_marine"], Uses = "scan",
         Set = s =>
         {
             s.Give("otomo_marine", Stage.Me, 29, 44, 8); s.Give("otomo_medic", Stage.Me, 26, 44, 2, 200);
@@ -224,12 +268,61 @@ public sealed class Trial
         Lost = s => !s.Left(Stage.Me, "otomo_marine").Any(),
     };
 
+    /// <summary>A fight that is lost without the drink.</summary>
+    public static Trial Drink() => new()
+    {
+        Look = (44, 67), Goal = (62, 62), About = ["otomo_marine", "otomo_hellbat"],
+        Set = s => { s.Give("otomo_marine", Stage.Me, 42, 68, 9); s.Give("otomo_hellbat", Stage.Me, 46, 67, 3); s.Give("otomo_medic", Stage.Me, 39, 68, 2, 200); s.Give("pebble", Stage.Foe, 62, 62, 12); },
+        Lost = s => !s.Left(Stage.Me).Any(e => e.Def.Armed),
+    };
+
+    /// <summary>Workers with guards that can shoot at the sky, but nobody who sees what is hidden.</summary>
+    public static Trial Pilots() => new()
+    {
+        Look = (82, 63), Goal = (113, 64), About = ["chattini_wraith"],
+        Set = s =>
+        {
+            s.Give("chattini_wraith", Stage.Me, 80, 63, 4, 200);
+            s.Raise("adv_hq", Stage.Foe, 108, 61);
+            s.Harvest(s.Give("novelite", Stage.Foe, 113, 63, 8));
+            s.Give("pebble", Stage.Foe, 104, 66, 12);
+        },
+        Won = s => s.Left(Stage.Foe, "novelite").Count() <= 2,
+    };
+
+    /// <summary>Machines that shoot almost as far as the handcuffs reach.</summary>
+    public static Trial Cuffs() => new()
+    {
+        Look = (74, 58), Goal = (83, 60), About = ["otomo_ghost"],
+        Set = s =>
+        {
+            s.Give("otomo_ghost", Stage.Me, 70, 58, 3, 200);
+            foreach ((double x, double y) in ((double, double)[])[(83, 55), (84, 60), (83, 65)]) s.Give("rosarian", Stage.Foe, x, y)[0].Order = new Order { Type = OrderType.Hold };
+        },
+        Drive = (s, o) => { if (s.Time % 6 == 0) foreach (Entity e in s.Left(Stage.Me, "otomo_ghost")) e.Energy = Fix.Min(Fix.FromInt(200), e.Energy + Fix.FromInt(1)); },
+        Won = s => Free(s) == 0,
+    };
+    /// <summary>Those without handcuffs.</summary>
+    public static int Free(Stage s) => s.Left(Stage.Foe).Count(e => e.Lockdown == 0);
+
+    /// <summary>A crowd that is too big to fight, and one Otomo Phantom with a missile.</summary>
+    public static Trial Verdict() => new()
+    {
+        Look = (76, 57), Goal = (84, 60), About = ["otomo_ghost"], Uses = "nuke",
+        // Already hidden, and with the energy to stay so: the crowd sees almost as far as the mark reaches
+        Set = s => { s.Give("otomo_ghost", Stage.Me, 70, 55, 1, 200)[0].Cloaked = true; s.Give("pebble", Stage.Foe, 84, 60, 24); },
+        Drive = (s, o) => { foreach (Entity e in s.Left(Stage.Me)) e.Energy = Stage.Seconds(200); },
+        Won = s => s.Units(Stage.Foe) <= 4,
+        Lost = s => s.Units(Stage.Foe) > 4 && (s.Units(Stage.Me) == 0 || s.Sim.LoadedSilo(Stage.Me) == null) && !s.Sim.Zones.Exists(z => z.Type == ZoneType.Nuke),
+        Failure = "The Final Verdict did not hit them.",
+    };
+
     // ---- Promise, against Advent ----
 
     /// <summary>Tired Brats beside a Halo Fountain, and some time until a pack comes.</summary>
     public static Trial Shields() => new()
     {
-        Look = (35, 66), Goal = (44, 66),
+        Look = (35, 66), Goal = (44, 66), About = ["pro_battery"],
         Set = s =>
         {
             s.Raise("pro_pylon", Stage.Me, 29, 64); s.Raise("pro_battery", Stage.Me, 32, 66);
@@ -243,17 +336,17 @@ public sealed class Trial
     /// <summary>A crowd that stands close together.</summary>
     public static Trial Storm() => new()
     {
-        Look = (42, 68), Goal = (61, 64),
+        Look = (42, 68), Goal = (61, 64), About = ["irystocrat"],
         Set = s => { s.Give("irystocrat", Stage.Me, 41, 68, 3, 200); s.Give("brat", Stage.Me, 44, 68, 2); s.Give("pebble", Stage.Foe, 61, 64, 12); },
     };
 
     /// <summary>Workers that only an Eye Tower at one side of the way watches over.</summary>
     public static Trial Shadows() => new()
     {
-        Look = (82, 70), Goal = (113, 64),
+        Look = (83, 62), Goal = (113, 64), About = ["hooman"],
         Set = s =>
         {
-            s.Give("hooman", Stage.Me, 80, 72, 3);
+            s.Give("hooman", Stage.Me, 80, 62, 3);
             s.Raise("adv_hq", Stage.Foe, 108, 61);
             s.Harvest(s.Give("novelite", Stage.Foe, 113, 63, 8));
             s.Raise("adv_spore", Stage.Foe, 95, 69);
@@ -262,10 +355,18 @@ public sealed class Trial
         Won = s => s.Left(Stage.Foe, "novelite").Count() <= 2,
     };
 
+    /// <summary>Carriers without anything to send out, and towers that only hit what flies close.</summary>
+    public static Trial Pups() => new()
+    {
+        Look = (78, 49), Goal = (86, 49), About = ["sanallite_big"],
+        Set = s => { s.Give("sanallite_big", Stage.Me, 72.5, 49, 3); foreach ((int x, int y) in ((int, int)[])[(84, 47), (90, 51)]) s.Raise("adv_spore", Stage.Foe, x, y); },
+        Won = s => !s.Left(Stage.Foe).Any(),
+    };
+
     /// <summary>The oven is empty, and a crowd is on its way.</summary>
     public static Trial Buns() => new()
     {
-        Look = (28, 94), Goal = (28, 78),
+        Look = (28, 94), Goal = (28, 78), About = ["sanallite"],
         Set = s => { s.Give("sanallite", Stage.Me, 27, 97, 2); s.Give("brat", Stage.Me, 28, 93, 3); s.Give("pebble", Stage.Foe, 38, 66, 14); },
         Drive = (s, o) => March(s, o, 30 * GameSim.TicksPerSecond, s.Left(Stage.Foe), 24, 102),
     };
@@ -280,7 +381,7 @@ public sealed class Trial
         Look = (62, 47), Goal = (108, 62),
         Set = s =>
         {
-            s.Give("ruffian", Stage.Me, 64, 46, 24); s.Give("pebble", Stage.Me, 58, 45, 10); s.Give("pebble_spike", Stage.Me, 58, 49, 3); s.Give("jailbird", Stage.Me, 62, 41, 6); s.Give("bookwyrm", Stage.Me, 54, 47, 2, 200);
+            s.Give("ruffian", Stage.Me, 64, 46, 24); s.Give("pebble", Stage.Me, 59, 48, 10); s.Give("pebble_spike", Stage.Me, 55, 50, 3); s.Give("jailbird", Stage.Me, 62, 41, 6); s.Give("bookwyrm", Stage.Me, 54, 47, 2, 200);
             s.Raise("jus_hq", Stage.Foe, 108, 61);
             s.Harvest(s.Give("otomo_worker", Stage.Foe, 113, 63, 8));
             foreach (int y in (int[])[58, 64]) s.Man(s.Raise("jus_bunker", Stage.Foe, 94, y), s.Give("otomo_marine", Stage.Foe, 95, y, 4));
@@ -320,7 +421,7 @@ public sealed class Trial
         Look = (62, 47), Goal = (108, 62),
         Set = s =>
         {
-            s.Give("brat", Stage.Me, 64, 46, 8); s.Give("kronie", Stage.Me, 59, 45, 5); s.Give("irystocrat", Stage.Me, 55, 46, 3, 200); s.Give("sanallite", Stage.Me, 58, 50, 2); s.Give("hooman", Stage.Me, 62, 41, 2);
+            s.Give("brat", Stage.Me, 64, 46, 8); s.Give("kronie", Stage.Me, 60, 48, 5); s.Give("irystocrat", Stage.Me, 55, 46, 3, 200); s.Give("sanallite", Stage.Me, 56, 50, 2); s.Give("hooman", Stage.Me, 68, 47, 2);
             s.Raise("adv_hq", Stage.Foe, 108, 61);
             s.Harvest(s.Give("novelite", Stage.Foe, 113, 63, 8));
             foreach ((int x, int y) in ((int, int)[])[(95, 59), (95, 65), (98, 62)]) s.Raise("adv_sunken", Stage.Foe, x, y);
@@ -347,7 +448,7 @@ public sealed class Trial
     /// <summary>A small pet beside the base, asleep.</summary>
     public static Trial Wake() => new()
     {
-        Look = (26, 94), Goal = (30, 94),
+        Look = (26, 94), Goal = (30, 94), About = ["otomo_marine"],
         Set = s => { s.Lent.Add(s.Sim.Settle(Kind(s, "squeaks"), 0, Stage.At(30, 94)).Id); s.Give("otomo_marine", Stage.Me, 23, 95, 8); s.Give("otomo_medic", Stage.Me, 20, 95, 2, 200); },
         Watch = Claims, Won = s => s.Part == 1, Lost = s => s.Part == -1 || s.Units(Stage.Me) == 0, Failure = "You did not get the box.",
     };
@@ -355,7 +456,7 @@ public sealed class Trial
     /// <summary>A box halfway between the player and a pack that runs for it as soon as the player does.</summary>
     public static Trial Race() => new()
     {
-        Look = (40, 67), Goal = (62, 62),
+        Look = (40, 67), Goal = (62, 62), About = ["grem"],
         Set = s => { Drop(s, "squeaks", 62, 62); s.Give("grem", Stage.Me, 37, 64, 2); s.Give("otomo_marine", Stage.Me, 38, 68, 8); s.Give("ruffian", Stage.Foe, 89, 60, 10); s.Sim.Players[Stage.Me].Done.Lost = 0; },
         Drive = (s, o) =>
         {
@@ -373,7 +474,7 @@ public sealed class Trial
     /// <summary>A gift that runs out, and a fight that is too hard without it.</summary>
     public static Trial Bites() => new()
     {
-        Look = (41, 67), Goal = (62, 62),
+        Look = (41, 67), Goal = (62, 62), About = ["otomo_hellbat"],
         Set = s => { Drop(s, "pero", 46, 66); s.Give("otomo_hellbat", Stage.Me, 40, 67, 6); s.Give("ruffian", Stage.Foe, 62, 62, 24); },
         Drive = (s, o) => { if (s.Sim.Boxes.Count > 0) s.Sim.Boxes[0] = s.Sim.Boxes[0] with { Left = s.Sim.Data.Pets.BoxLasts }; },
     };
@@ -387,6 +488,35 @@ public sealed class Trial
         s.Give("otomo_marine", Stage.Me, 44, 67, 10);
     }
 
+    /// <summary>The same with the giant already in sight, for the page before the trials.</summary>
+    public static void Meet(Stage s) => Bloop(s);
+
+    /// <summary>The squad as it was at the beginning, without moving those who are still there.</summary>
+    private static void Refill(Stage s, int riflemen, int medics)
+    {
+        s.Lent.RemoveAll(id => s.Sim.Get(id) is not { Alive: true });
+        Entity[] left = [.. s.Left(Stage.Me)];
+        (double x, double y) = left.Length == 0 ? (48, 67) : (left.Average(e => e.Pos.X.Raw / 65536.0) - 3, left.Average(e => e.Pos.Y.Raw / 65536.0) + 1);   // next to the others
+        foreach (Entity e in left) { e.Hp = e.Def.MaxHp; if (e.Def.Energy) e.Energy = Stage.Seconds(200); }
+        if (riflemen - s.Left(Stage.Me, "otomo_marine").Count() is > 0 and var few) s.Give("otomo_marine", Stage.Me, x, y, few);
+        if (medics - s.Left(Stage.Me, "otomo_medic").Count() is > 0 and var two) s.Give("otomo_medic", Stage.Me, x, y, two, 200);
+    }
+
+    /// <summary>The giant neither hits anybody nor falls.</summary>
+    public static void Hold(Stage s)
+    {
+        if (Giant(s) is not { } b) return;
+        b.Hp = Fix.Max(Fix.FromInt(BloopKept), Fix.Min(Fix.FromInt(BloopHealth), b.Hp));
+        b.Cooldown = 20;
+        b.SkillNext = Math.Max(b.SkillNext, 3 * GameSim.TicksPerSecond);
+    }
+
+    /// <summary>The box stays, and nobody opens it.</summary>
+    private static void Shut(Stage s)
+    {
+        if (s.Sim.Boxes.Count > 0) s.Sim.Boxes[0] = s.Sim.Boxes[0] with { Left = s.Sim.Data.Pets.BoxLasts, Opening = 0, Opener = 0 };
+    }
+
     private static Entity? Giant(Stage s) => s.Left(GameSim.Wild).FirstOrDefault(e => e.Def.IsPet);
 
     /// <summary>Riflemen that a skill has caught, dead or alive.</summary>
@@ -396,8 +526,8 @@ public sealed class Trial
     /// <summary>Three skills of a giant, which does nothing else. Most of the squad has to stay out of them.</summary>
     public static Trial Dodge() => new()
     {
-        Look = (45, 67), Goal = (62, 62),
-        Set = Bloop,
+        Look = (45, 67), Goal = (62, 62), About = ["otomo_marine"],
+        Set = Bloop, Join = s => Refill(s, 10, 0), Calm = Hold,
         Drive = (s, o) =>
         {
             if (Giant(s) is not { } b) return;
@@ -412,8 +542,9 @@ public sealed class Trial
     /// <summary>The same giant, to the end.</summary>
     public static Trial Beat() => new()
     {
-        Look = (45, 67), Goal = (62, 62),
+        Look = (45, 67), Goal = (62, 62), About = ["otomo_marine", "otomo_medic"],
         Set = s => { Bloop(s); s.Give("otomo_medic", Stage.Me, 41, 67, 2, 200); },
+        Join = s => Refill(s, 10, 2), Calm = s => { Hold(s); Shut(s); },
         Drive = (s, o) => { if (Giant(s) is { } b) b.Hp = Fix.Min(Fix.FromInt(BloopHealth), b.Hp); },
         Watch = s => { if (s.Sim.Events.Exists(e => e.Type == SimEventType.PetBeaten)) s.Part = 1; },
         Won = s => s.Part == 1,
@@ -423,12 +554,22 @@ public sealed class Trial
     /// <summary>The box of a giant: three seconds beside it, with a pack on its way.</summary>
     public static Trial Claim() => new()
     {
-        Look = (57, 65), Goal = (62, 62),
+        Look = (57, 65), Goal = (62, 62), About = ["otomo_marine"],
         Set = s => { Drop(s, "bloop", 62, 62); s.Give("otomo_marine", Stage.Me, 48, 67, 8); s.Give("otomo_medic", Stage.Me, 46, 67, 2, 200); s.Give("ruffian", Stage.Foe, 84, 60, 9); },
+        // The pack comes as soon as the giant has fallen, and a new squad that can win without the old one, in case the giant has cost too many
+        Join = s =>
+        {
+            foreach (Entity e in s.Give("otomo_marine", Stage.Me, 53, 66, 8).Concat(s.Give("otomo_medic", Stage.Me, 50, 67, 2, 200))) { FixVec2 to = e.Pos + Stage.At(5, -2); e.Order = new Order { Type = OrderType.AttackMove, Goal = to, Slot = to }; }
+            s.Give("ruffian", Stage.Foe, 82, 60, 9);
+        },
+        Rush = true, Calm = Shut, Place = s => s.Sim.Boxes.Count > 0 ? s.Sim.Boxes[0].At : null,
         Drive = (s, o) =>
         {
             if (s.Left(Stage.Me).Any(e => e.Order.Type != OrderType.None) || s.Time > 40 * GameSim.TicksPerSecond) s.Part = 2;
-            if (s.Part == 2) March(s, o, 0, s.Left(Stage.Foe), 62, 62, 12);
+            FixVec2 box = s.Sim.Boxes.Count > 0 ? s.Sim.Boxes[0].At : Stage.At(62, 62);
+            // As long as somebody can still fight for it, the pack does not get it
+            if (s.Sim.Boxes.Count > 0 && s.Sim.Boxes[0].Opener == s.Sim.Players[Stage.Foe].Allies && s.Units(Stage.Me) > 0) s.Sim.Boxes[0] = s.Sim.Boxes[0] with { Opening = 0 };
+            if (s.Part == 2) March(s, o, 0, s.Left(Stage.Foe), box.X.Raw / 65536.0, box.Y.Raw / 65536.0, 12);
             else if (s.Part == 0 && s.Sim.Boxes.Count > 0) s.Sim.Boxes[0] = s.Sim.Boxes[0] with { Left = s.Sim.Data.Pets.BoxLasts };
         },
         Watch = Claims, Won = s => s.Part == 1, Lost = s => s.Part == -1 || s.Units(Stage.Me) == 0, Failure = "The box is lost.",

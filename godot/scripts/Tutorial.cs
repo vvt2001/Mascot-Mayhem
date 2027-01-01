@@ -25,6 +25,14 @@ public partial class Tutorial(Main main) : Control
         public Action? Enter;
         public Trial? Trial;
         public string Hint = "", Why = "";
+        /// <summary>The units this task is about, as long as the player has not selected them. Each one gets an arrow, and while there are any, Point has to wait.</summary>
+        public Func<IEnumerable<Entity>>? Crowd;
+        /// <summary>An arrow that comes before all others, as long as it is not null.</summary>
+        public Func<Vector2?>? First;
+        /// <summary>Done before every tick of the match, for what has to stay as it is.</summary>
+        public Action? Always;
+        /// <summary>Goes on with the map as the task before has left it, if that one has just been done.</summary>
+        public bool Follows;
     }
 
     private const int Foe = 1, MoreWorkers = 3, Soldiers = 6, Most = 4, Guards = 4, Width = 306, Beside = 186, Top = 28;   // Top: below the bar at the top right
@@ -49,6 +57,8 @@ public partial class Tutorial(Main main) : Control
     private int _far;
     private bool _again;
     private Vector2? _arrow;
+    /// <summary>The other units that get an arrow together with the first one.</summary>
+    private Vector2[] _arrows = [];
     /// <summary>A building that nobody works on has a box of its own beside the task, and an arrow of its own.</summary>
     private Vector2? _alarm;
     private Vector2? _mark;
@@ -71,6 +81,8 @@ public partial class Tutorial(Main main) : Control
     public void Go(int task) { _far = 0; Begin(task - 1); }
     /// <summary>Where the arrow points, in window coordinates.</summary>
     public Vector2? Arrow => _arrow is { } a ? GetGlobalTransformWithCanvas() * a : null;
+    /// <summary>How many arrows there are, for the self-test.</summary>
+    public int Arrows => _arrow == null ? 0 : 1 + _arrows.Length;
     /// <summary>The same for the arrow over a building that nobody works on.</summary>
     public Vector2? Alarm => _alarm is { } a ? GetGlobalTransformWithCanvas() * a : null;
     /// <summary>The same for the target on the small map.</summary>
@@ -79,6 +91,8 @@ public partial class Tutorial(Main main) : Control
     public (string Text, Rect2 At)? Warning => _warning.Visible ? (_lost.Text, _warning.GetRect()) : null;
     /// <summary>The part of this layer that the text covers.</summary>
     public Rect2 Panel => _panel.GetRect();
+    public float Least => _panel.GetCombinedMinimumSize().Y;
+    public bool Follows => _steps[_step].Follows;
     /// <summary>What the player reads, for the self-test: how many parts of the task are done, and all of its text.</summary>
     public (int Done, int All, string Text) Shown => (_now.Count(r => r.Done == true), _now.Count(r => r.Done != null), $"{_title.Text} {_text.Text} {string.Join(' ', _now.Select(r => $"{r.Keys} {r.Does}"))} {_tip.Text}");
     private Row[] _now = [];
@@ -410,6 +424,26 @@ public partial class Tutorial(Main main) : Control
     private Vector2? Button(Predicate<Card> which) => main.Control.Cards().Find(which) is { Enabled: true } c ? Local(main.Hud.ButtonAt(c.Slot)) - new Vector2(0, 10) : null;
     private Vector2? OnMap(FixVec2 at) => main.Hud.MinimapArea is var map ? Local(map.Position + map.Size * new Vector2(at.X.Raw, at.Y.Raw) / 65536 / Sim.Map.Size) : null;
 
+    /// <summary>More units than this get one arrow over the middle of the group. Arrows over all of them would hide the units.</summary>
+    private const int Crowded = 6;
+
+    /// <summary>An arrow over every unit that the task is about, in _arrows, except for the one that is returned. Those out of sight only get one if nobody is in sight.</summary>
+    private Vector2? ToCrowd(Step now)
+    {
+        Entity[] crowd = [.. now.Crowd?.Invoke() ?? []];
+        if (crowd.Length == 0) return null;
+        if (crowd.Length > Crowded)
+        {
+            long x = (long)crowd.Average(e => (double)e.Pos.X.Raw), y = (long)crowd.Average(e => (double)e.Pos.Y.Raw);
+            crowd = [crowd.MinBy(e => Math.Abs(e.Pos.X.Raw - x) + Math.Abs(e.Pos.Y.Raw - y))!];
+        }
+        Vector2[] all = [.. crowd.Select(e => Over(e)!.Value).OrderBy(at => !Clear(at))];
+        // Nobody is in sight: a click on the small map shows them
+        if (!crowd.Any(e => main.World.OnScreen(e.Pos))) return OnMap(crowd[0].Pos);
+        if (Clear(all[0])) _arrows = [.. all.Skip(1).Where(at => Clear(at))];
+        return all[0];
+    }
+
     /// <summary>Free ground a few steps from the Hall where somebody could walk to, on the side away from the Penlight.</summary>
     private Vector2? Aim()
     {
@@ -431,19 +465,21 @@ public partial class Tutorial(Main main) : Control
         Place();
         if (main.Course == 0 && !_begun && Sim.Tick > GameSim.TicksPerSecond && _step == 0) Resume();
         _begun = true;
-        if (main.Paused || Sim.Winner != -1) { _arrow = _alarm = _mark = null; _warning.Visible = false; main.Hud.Asked = null; return; }
+        if (main.Paused || Sim.Winner != -1) { _arrow = _alarm = _mark = null; _arrows = []; _warning.Visible = false; main.Hud.Asked = null; return; }
         Warn();
         _mark = _steps[_step].Mark is { } place ? OnMap(place()) : null;
         main.Hud.Asked = WordAt(Pointer ?? GetLocalMousePosition()) is { } word ? (word, new Vector2((main.Course == PetCourse ? 0 : _panel.GetRect().End.X) + 2, main.Course == PetCourse ? 75 : _warning.Visible ? _warning.GetRect().End.Y + 2 : Top)) : null;
         if (_praise > 0) { if ((_praise -= delta) <= 0) Next(); return; }
         Step now = _steps[_step];
-        _arrow = _again ? null : now.Point?.Invoke();
+        _arrows = [];
+        _arrow = _again ? null : now.First?.Invoke() ?? ToCrowd(now) ?? now.Point?.Invoke();
         if ((_look -= delta) > 0) return;
         _look = 0.1;
         Refresh();
         if (_again || _entering || !now.Done()) return;
-        _praise = now.Why == "" ? Praise : Reading;
+        _praise = now.Why == "" || _step + 1 < _steps.Length && _steps[_step + 1].Trial is { Rush: true } ? Praise : Reading;
         _arrow = null;
+        _arrows = [];
         _skip.Text = now.Why == "" ? _skip.Text : "NEXT";
         _ask.Visible = false;
         _tip.Visible = false;
@@ -453,6 +489,7 @@ public partial class Tutorial(Main main) : Control
 
     private void Begin(int step)
     {
+        _follow = main.Course > 0 && step == _step + 1 && _steps[step].Follows && !_again && !_entering && _steps[_step].Done();
         _step = step;
         _praise = 0;
         _did.Clear();
@@ -535,6 +572,7 @@ public partial class Tutorial(Main main) : Control
     {
         if (_mark is { } place) Circle(place.Round());
         if (_alarm is { } site) Point(site, Orange, new Color("c4601a"));
+        foreach (Vector2 other in _arrows) Point(other, Ui.Gold, new Color("e0a92e"));
         if (_arrow is { } at) Point(at, Ui.Gold, new Color("e0a92e"));
     }
 

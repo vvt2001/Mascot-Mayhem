@@ -81,11 +81,14 @@ public sealed partial class SelfTest
         var errors = new List<string>();
         int played = 0, trials = 0;
         bool saved = false;
+        int[] army = [];
         while (L().At.Now < tasks && played++ < 40)
         {
             int now = L().At.Now;
             Tick(3);
             await Look_();
+            int[] now_ = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(GameSim.Wild)).Select(e => e.Id)];
+            int kept = army.Intersect(now_).Count(); if (L().Follows) Check(kept * 2 > army.Length, $"task {now}: the map and the units stay as they were ({kept} of {army.Length})");
             if (L().Trial is { } trial)
             {
                 trials++;
@@ -93,9 +96,37 @@ public sealed partial class SelfTest
                 Entity[] lent = [.. L().Stage.Left(Stage.Me).Where(e => e.IsUnit)];
                 Rect2 text = new(L().GetGlobalTransformWithCanvas() * L().Panel.Position, L().GetGlobalTransformWithCanvas().BasisXform(L().Panel.Size));
                 int hidden = lent.Count(e => text.HasPoint(Screen(main.World.At(e.Pos))) || !main.World.OnScreen(e.Pos));
-                Check(hidden * 4 <= lent.Length, $"task {now}: the units are beside the text ({hidden} of {lent.Length} hidden)");
+                Check(trial.Uses != "" || hidden * 4 <= lent.Length, $"task {now}: the units are beside the text ({hidden} of {lent.Length} hidden)");
+                Entity[] covered = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(Stage.Foe)).Where(e => !e.Def.Flying && e.IsUnit && main.World.Covered(e.Pos))];
+                Check(covered.Length == 0, $"task {now}: nobody stands behind a cliff or a tree ({string.Join(", ", covered.Select(e => $"{e.Def.Id} {e.Pos.X}/{e.Pos.Y}"))})");
                 int mine = L().Stage.Units(Stage.Me), foes = L().Stage.Left(Stage.Foe).Count();
                 Check(!L().Hinted && !L().Won, $"task {now}: no hint before it is needed");
+                // The units it is about have arrows until they are selected
+                foreach (string id in trial.About.Length > 0 ? trial.About : [""])
+                {
+                    Entity[] kind = [.. L().Stage.Left(Stage.Me, id == "" ? null : id).Where(e => !e.Inside && (id != "" || e.IsUnit))];
+                    if (kind.Length == 0) kind = Mine(e => e.Def.Id == id);
+                    Entity? at = L().Arrow is { } tip ? kind.MinBy(e => Screen(main.World.At(e.Pos)).DistanceTo(tip)) : null;
+                    Check(at != null && (Screen(main.World.At(at.Pos)).DistanceTo(L().Arrow!.Value) < 110 || !main.World.OnScreen(at.Pos) && main.Hud.MinimapArea.HasPoint(L().Arrow!.Value)) && L().Arrows >= 1 && L().Arrows <= Math.Min(6, kind.Length) && (kind.Length is 1 or > 6 || hidden > 0 || L().Arrows == kind.Length),
+                        $"task {now}: {L().Arrows} arrows over {kind.Length} {id} ({(at == null ? "nobody" : Screen(main.World.At(at.Pos)))}, {L().Arrow})");
+                    main.Control.Selection.Clear();
+                    if (at != null) main.Control.Selection.Add(at.Id);
+                    await Look_();
+                    Check(L().Arrow is not { } rest || at == null || trial.Into != "" || L().Arrows != kind.Length || !main.World.OnScreen(at.Pos) || Screen(main.World.At(at.Pos)).DistanceTo(rest) > 20, $"task {now}: and no longer once {id} is selected");
+                    if (trial.Uses == "" || id != trial.About[0]) continue;
+                    Check(main.World.OnScreen(at!.Pos), $"task {now}: the view begins at {id}");
+                    string key = $"{L().Stage.Ability(trial.Uses).Key}";
+                    Check(L().Arrow is { } b && b.Y > 600 && b.X > 1100, $"task {now}: the arrow shows the button ({L().Arrow})");
+                    await Press(OS.FindKeycodeFromString(key));
+                    await Look_();
+                    Check(main.Control.Mode == InputMode.Cast && L().Arrow is { } m && (main.Hud.MinimapArea.HasPoint(m) || m.DistanceTo(Screen(main.World.At(Stage.At(trial.Goal.X, trial.Goal.Y)))) < 30), $"task {now}: and then the place ({L().Arrow})");
+                    Fix before = at.Energy;
+                    if (L().Arrow is { } there) await Click(there);
+                    Tick(4);
+                    await Look_();
+                    Check(at.Energy < before || at.Order.Type is OrderType.Cast or OrderType.Nuke, $"task {now}: a click there uses it ({before} to {at.Energy})");
+                }
+                main.Control.Selection.Clear();
                 if (now % 2 == 0 && trial.Alone)
                 {
                     foreach (Entity e in Mine(e => e.IsUnit && !e.Def.IsWorker && e.Def.ProvidesHalves == 0)) e.Alive = false;
@@ -104,7 +135,7 @@ public sealed partial class SelfTest
                     Check(L().Lost && L().Hinted && L().Shown.Text.Contains(trial.Failure), $"task {now}: whoever loses reads that, and gets the hint ({L().Shown.Text[..60]})");
                     Tick(120);
                     await Look_();
-                    Check(!L().Lost && L().Stage.Units(Stage.Me) == mine && L().Stage.Left(Stage.Foe).Count() == foes && main.Sim.Winner == -1, $"task {now}: and everybody is there again ({L().Stage.Units(Stage.Me)}/{mine})");
+                    Check(!L().Lost && (L().Follows ? L().Stage.Units(Stage.Me) > 0 : L().Stage.Units(Stage.Me) == mine) && L().Stage.Left(Stage.Foe).Count() == foes && main.Sim.Winner == -1, $"task {now}: and everybody is there again ({L().Stage.Units(Stage.Me)}/{mine})");
                 }
                 if (!saved)
                 {
@@ -132,13 +163,24 @@ public sealed partial class SelfTest
                     if (tick % 240 == 0) await Frames(1);
                 }
                 Check(L().Won, $"task {now} ({how}) is won in {tick / 24} s");
+                army = [.. L().Stage.Left(Stage.Me).Select(e => e.Id)];
                 await Look_();
                 Check(L().Shown.Text.Contains(Speech.In("Well done!")) && L().Shown.Text.Length > 60, $"task {now}: and says why that worked");
                 if (!L().Won) { L().Go(now + 1); continue; }
+                if (trials == 1)
+                {
+                    ulong since = Time.GetTicksMsec();
+                    while (L().At.Now == now && Time.GetTicksMsec() - since < 8000) await Frames(1);
+                    Check(L().At.Now == now + 1 && Time.GetTicksMsec() - since < 5000, $"task {now}: the next task comes by itself soon ({Time.GetTicksMsec() - since} ms)");
+                    continue;
+                }
                 await Click(Middle("NEXT"));
                 Check(L().At.Now == now + 1, $"task {now}: NEXT goes on ({L().At.Now})");
                 continue;
             }
+            if (L().Stage.Left(Stage.Foe).Any(e => !main.World.Visible_(e))) Tick(12);   // the fog is not lifted in every tick
+            Entity[] unseen = [.. L().Stage.Left(Stage.Foe).Where(e => !main.World.Visible_(e))];
+            Check(unseen.Length == 0, $"task {now}: everybody to try something on is in sight ({string.Join(", ", unseen.Select(e => e.Def.Id))})");
             // What the rows say, one after the other
             int steps = 0;
             string last = "";
@@ -150,10 +192,13 @@ public sealed partial class SelfTest
                     Tick(6); await Look_(); continue;
                 }
                 last = $"{row.Keys}: {row.Does}";
+                army = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(GameSim.Wild)).Select(e => e.Id)];
                 await Do(row.Keys, row.Does);
                 Tick(4);
                 await Look_();
             }
+            await Frames(3);
+            Check(L().Panel.Size.Y <= L().Least + 1 && L().Panel.Size.Y < 260, $"task {now}: and the text takes no more room than it needs ({L().Panel.Size.Y} for {L().Least})");
             Check(L().At.Now == now + 1, $"task {now}: the rows and the arrow are enough ({steps} steps, last {last}, selected {string.Join(' ', main.Control.Selected().Select(e => e.Def.Id))}, arrow {L().Arrow})");
             if (L().At.Now == now) L().Go(now + 1);
         }
@@ -176,9 +221,10 @@ public sealed partial class SelfTest
             {
                 if (L().Arrow is not { } at) return null;
                 // A player would move the view too if the text is in the way
-                for (int i = 0; i < 6 && new Rect2(L().GetGlobalTransformWithCanvas() * L().Panel.Position, L().GetGlobalTransformWithCanvas().BasisXform(L().Panel.Size)).HasPoint(at); i++)
+                bool Under(Rect2 r) => new Rect2(L().GetGlobalTransformWithCanvas() * r.Position, L().GetGlobalTransformWithCanvas().BasisXform(r.Size)).HasPoint(at);
+                for (int i = 0; i < 6 && (Under(L().Panel) || Under(L().Warning?.At ?? default)); i++)
                 {
-                    main.World.Focus(main.World.Where.At + new Vector3(course == Tutorial.PetCourse ? 6 : -6, 0, 0));
+                    main.World.Focus(main.World.Where.At + (Under(L().Warning?.At ?? default) ? new Vector3(0, 0, -5) : new Vector3(course == Tutorial.PetCourse ? 6 : -6, 0, 0)));
                     await Frames(3);
                     if (L().Arrow is { } moved) at = moved; else return null;
                 }
@@ -203,6 +249,7 @@ public sealed partial class SelfTest
                 if (await Where() is { } there) await Click(there);
                 return;
             }
+            if (keys == "@right") { if (await Where() is { } aim) await Click(aim, MouseButton.Right); Tick(40); return; }
             if (keys == "@left") { if (await Where() is { } at) await Click(at); else Tick(10); return; }
             await Press(OS.FindKeycodeFromString(keys));
         }
@@ -211,10 +258,12 @@ public sealed partial class SelfTest
         async Task Put_()
         {
             EntityDef d = main.Control.Placing!;
+            // An arrow shows what it has to stand next to
+            FixVec2? near = L().Arrow is { } beside ? main.Sim.Entities.Where(e => e is { Alive: true, IsBuilding: true }).MinBy(e => Screen(main.World.At(e.Pos)).DistanceTo(beside))!.Pos : null;
             main.Control.GoHome();
             await Frames(3);
             Entity home = Mine(e => e.Def.IsHq)[0];
-            (int x, int y) = Enumerable.Range(0, 128 * 128).Select(c => (X: c % 128, Y: c / 128)).Where(c => main.Sim.CanPlace(d, 0, c.X, c.Y) && main.Sim.CanPlace(d, 0, c.X + 1, c.Y)).MinBy(c => Math.Abs((GameSim.CellCenter(c.X, c.Y) - home.Pos).LengthSquared.Raw - Fix.FromInt(81).Raw));
+            (int x, int y) = Enumerable.Range(0, 128 * 128).Select(c => (X: c % 128, Y: c / 128)).Where(c => main.Sim.CanPlace(d, 0, c.X, c.Y) && main.Sim.CanPlace(d, 0, c.X + 1, c.Y)).MinBy(c => near is { } n ? (GameSim.CellCenter(c.X, c.Y) - n).LengthSquared.Raw : Math.Abs((GameSim.CellCenter(c.X, c.Y) - home.Pos).LengthSquared.Raw - Fix.FromInt(81).Raw));
             Vector3 there = Ground(x + d.Width / 2f, y + d.Height / 2f);
             main.World.Focus(there);
             await Frames(3);
@@ -224,9 +273,9 @@ public sealed partial class SelfTest
 
         string Way_(int task, int which) => (which switch
         {
-            1 => new Dictionary<int, string> { [8] = "surround", [9] = "ambush", [11] = "raid", [12] = "ink", [13] = "last" },
-            2 => new() { [6] = "gate", [7] = "siege", [8] = "mines", [10] = "hidden", [11] = "last justice" },
-            3 => new() { [5] = "shields", [6] = "storm", [7] = "shadows", [8] = "buns", [9] = "last" },
+            1 => new Dictionary<int, string> { [8] = "surround", [9] = "ambush", [11] = "raid", [12] = "pages", [13] = "corrupt", [14] = "ink", [15] = "last" },
+            2 => new() { [6] = "gate", [7] = "drink", [9] = "siege", [10] = "mines", [12] = "hidden", [13] = "pilots", [15] = "cuffs", [18] = "verdict", [19] = "last justice" },
+            3 => new() { [6] = "shields", [7] = "storm", [10] = "shadows", [11] = "buns", [12] = "pups", [16] = "last" },
             _ => new() { [2] = "wake", [3] = "race", [4] = "bites", [6] = "dodge", [7] = "beat", [8] = "claim" },
         })[task];
     }
@@ -275,6 +324,15 @@ public sealed partial class SelfTest
                 case "raid":
                     if (At(0)) { Stage.Order(o, M, Us(s), Stage.At(112, 79)); Stage.Order(o, M, Us(s), Stage.At(117, 72), queued: true); Stage.Order(o, A, Us(s), Stage.At(114, 64), queued: true); }
                     break;
+                case "pages":
+                    if (At(0)) for (int k = 0; k < 3; k++) Stage.Order(o, C, Us(s, "page").Skip(k).Take(1), default, s.Left(Stage.Foe, "rosarian_siege").ElementAt(k).Id, s.Ability("broodling").Index);
+                    break;
+                case "corrupt":
+                    if (At(0)) Stage.Order(o, A, Us(s, "ruffian"), Stage.At(104, 63));
+                    if (s.Left(Stage.Foe, "jus_hq").FirstOrDefault() is not { } court) break;
+                    if (s.Units(Stage.Foe) == 0 && did.Add(1)) { Stage.Order(o, CommandType.Attack, Us(s, "ruffian"), default, court.Id); Stage.Order(o, M, Us(s, "page"), Stage.At(106, 63)); }
+                    if (court.Hp + court.Hp < court.Def.MaxHp && did.Add(2)) { Stage.Order(o, C, Us(s, "page"), default, court.Id, s.Ability("infest").Index); Stage.Order(o, CommandType.Stop, Us(s, "ruffian"), default); }
+                    break;
                 case "ink":
                     Entity[] books = [.. Us(s, "bookwyrm")];
                     if (At(0)) Stage.Order(o, C, books.Take(1), Stage.At(81, 57.5), 0, s.Ability("swarm").Index);
@@ -306,6 +364,22 @@ public sealed partial class SelfTest
                         if (At(t + 0.5)) Stage.Order(o, A, Us(s), Stage.At(x, y));
                     }
                     break;
+                case "drink":
+                    if (At(0)) Stage.Order(o, A, Us(s), Stage.At(62, 62));
+                    if (did.Contains(0) && s.Sim.Events.Exists(e => e.Type == SimEventType.Attack) && did.Add(1)) Stage.Order(o, C, Us(s).Where(e => e.Def.Armed), default, 0, s.Ability("stim").Index);
+                    break;
+                case "pilots":
+                    if (At(0)) { Stage.Order(o, C, Us(s), default, 0, s.Ability("cloak_wraith").Index); Stage.Order(o, M, Us(s), Stage.At(114, 72)); }
+                    if (time > 72 && time % 24 == 0 && s.Left(Stage.Foe, "novelite").FirstOrDefault() is { } prey) Stage.Order(o, CommandType.Attack, Us(s), default, prey.Id);
+                    break;
+                case "cuffs":
+                    if (At(0)) Stage.Order(o, C, Us(s), default, 0, s.Ability("cloak_ghost").Index);
+                    if (time > 24 && time % 48 == 0) foreach ((Entity who, Entity whom) in Us(s).Zip(s.Left(Stage.Foe))) if (whom.Lockdown == 0 && who.Order.Type != OrderType.Cast)
+                        if (s.Sim.IsVisible(0, whom)) Stage.Order(o, C, [who], default, whom.Id, s.Ability("lockdown").Index); else Stage.Order(o, M, [who], whom.Pos);
+                    break;
+                case "verdict":
+                    if (time % 24 == 0 && s.Sim.LoadedSilo(0) != null && Us(s).All(e => e.Order.Type is not (OrderType.Cast or OrderType.Nuke))) Stage.Order(o, C, Us(s), Stage.At(84, 60), 0, s.Ability("nuke").Index);
+                    break;
                 case "shields":
                     if (At(0)) Stage.Order(o, C, Us(s, "pro_battery"), default, 0, s.Ability("refill").Index);
                     break;
@@ -320,6 +394,10 @@ public sealed partial class SelfTest
                     if (At(0)) { Stage.Order(o, M, Us(s), Stage.At(90, 56)); Stage.Order(o, M, Us(s), Stage.At(106, 55), queued: true); Stage.Order(o, A, Us(s), Stage.At(113, 62), queued: true); }
                     break;
                 case "buns": Bake(s, o); break;
+                case "pups":
+                    if (time % 10 == 0) foreach (Entity b in Us(s, "sanallite_big")) if (s.Sim.CanTrain(b, s.Def("sanallite_pup"))) o.Add(new Command { Player = 0, Type = CommandType.Train, Units = [b.Id], Def = s.Def("sanallite_pup").Index });
+                    if (time > 20 * 24 && time % 48 == 0 && s.Left(Stage.Foe).FirstOrDefault() is { } tower) Stage.Order(o, s.Sim.IsVisible(0, tower) ? CommandType.Attack : A, Us(s), tower.Pos, s.Sim.IsVisible(0, tower) ? tower.Id : 0);
+                    break;
                 case "wake":
                     if (At(0)) Stage.Order(o, CommandType.Attack, Us(s), default, s.Left(GameSim.Wild).First().Id);
                     if (time % 12 == 0) Box(s, o, Us(s).Take(1));

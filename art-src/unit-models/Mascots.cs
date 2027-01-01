@@ -368,60 +368,78 @@ public static partial class Mascots
         }
     }
 
-    /// <summary>Crawls on six arms and drags its book over the ground.</summary>
+    /// <summary>Crawls like a slug: a round belly and a tail on the ground, no legs. What looks like arms are the tails of its coat, three layers that end in curls and drip ink.</summary>
     private static void Bookwyrm(Shape s, Pose p, int _)
     {
         const int glow = 0xffcf62;
-        Mat ink = PageInk, wet = Metal(0x3b3358), page = M(0xc9c6c2);
-        float w = p.Swing, rear = p.Windup ? 14 : p.Fire ? -10 : 0, high = p.Windup ? 0.14f : 0;
-        // It lies in what drips from it
-        s.Egg(-0.40f, 0.02f, 0, 1.20f, 0.05f, 0.74f, _ => wet);
-        for (int i = 0; i < 5; i++) { float a = i * 1.3f + 0.4f; s.Egg(-0.40f + MathF.Cos(a) * 1.20f, 0.03f, MathF.Sin(a) * 0.76f, 0.19f, 0.05f, 0.15f, wet); }
-        s.Blend(0.18f, () =>
+        Mat ink = PageInk, rim = M(0x4a4260), spot = M(0xb9b2c8), wet = Metal(0x3b3358), page = M(0xc9c6c2);
+        bool crawls = p.Step >= 0;
+        float beat = crawls ? p.Step * MathF.PI / 2 : 0, rear = p.Windup ? 14 : p.Fire ? -10 : 0, high = p.Windup ? 0.12f : p.Breath ? 0.02f : 0;
+        // It pushes its front ahead, and then pulls the tail after it. While it is short its back is high
+        float reach = crawls ? MathF.Cos(beat) * 0.09f : 0, hump = crawls ? -MathF.Cos(beat) * 0.10f : 0, sway = crawls ? MathF.Sin(beat) * 0.10f : 0;
+        // It lies in the ink that drips from it
+        s.Egg(-0.35f, 0.02f, 0, 1.25f, 0.04f, 0.62f, _ => wet);
+        for (int i = 0; i < 5; i++) { float a = i * 1.3f + 0.4f; s.Egg(-0.35f + MathF.Cos(a) * 1.22f, 0.025f, MathF.Sin(a) * 0.62f, 0.20f, 0.04f, 0.14f, wet); }
+        s.Blend(0.16f, () =>
         {
-            s.Rope([V(0.40f, 0.72f + high, 0), V(-0.06f, 0.80f + high, 0), V(-0.55f, 0.62f, w * 0.06f), V(-1.02f, 0.38f, w * 0.14f), V(-1.46f, 0.26f, w * 0.22f)], 0.54f, 0.15f, _ => ink);
-            s.Egg(-0.10f, 0.46f, 0, 0.62f, 0.42f, 0.54f, ink);
+            s.Egg(0.16f + reach, 0.40f, 0, 0.52f, 0.42f, 0.50f, ink);
+            s.Rope([V(0.18f + reach, 0.55f, 0), V(0.30f + reach, 1.00f + high, 0)], 0.42f, 0.36f, _ => ink);
+            s.Rope([V(0.05f + reach, 0.52f, 0), V(-0.42f, 0.56f + hump, sway * 0.3f), V(-0.82f - reach * 0.4f, 0.26f + hump * 0.3f, sway * 0.7f), V(-1.22f - reach, 0.15f, sway)], 0.36f, 0.16f, _ => ink);
         });
-        s.Rope([V(-1.46f, 0.26f, w * 0.22f), V(-1.84f, 0.42f, w * 0.26f), V(-1.88f, 0.80f, w * 0.26f), V(-1.60f, 0.92f, w * 0.26f), V(-1.52f, 0.68f, w * 0.26f)], 0.14f, 0.06f, _ => ink);
-        // Suckers along the back
-        for (int side = -1; side <= 1; side += 2) for (int i = 0; i < 3; i++) s.Ball(-0.18f - i * 0.34f, 0.98f - i * 0.17f, side * (0.42f - i * 0.05f), 0.075f, M(0x9d93b0));
-        s.In(Turn(0, 0, rear) * Move(0.56f, 0.92f + high, 0), () =>
+        // The tail: along the ground, then up in a wide hook
+        s.Rope([V(-1.22f - reach, 0.15f, sway), V(-1.58f - reach, 0.26f, sway), V(-1.72f - reach, 0.60f, sway * 1.2f), V(-1.56f - reach, 0.92f, sway * 1.3f), V(-1.28f - reach, 0.90f, sway * 1.3f), V(-1.20f - reach, 0.66f, sway * 1.3f)], 0.16f, 0.055f, _ => ink);
+        // The coat: three layers, and at both sides each one runs out into a curl
+        (float X, float Y, float Wide, float Ahead, float Out, float Up)[] coat = [(0.14f, 0.50f, 0.56f, 0.16f, 1.02f, 0.30f), (0.20f, 0.76f, 0.52f, 0.30f, 1.14f, 0.36f), (0.24f, 1.00f, 0.50f, -0.34f, 0.98f, 0.32f)];
+        for (int c = 0; c < 3; c++)
         {
-            s.Egg(0, 0, 0, 0.66f, 0.62f, 0.66f, ink);
-            // Mask: cracked white shell over the face, zigzag lower edge
-            s.Egg(0.05f, 0.04f, 0, 0.70f, 0.62f, 0.64f, n =>
+            (float x, float y, float wide, float ahead, float out_, float up) = coat[c];
+            x += reach; y += high * (c + 1) / 3;
+            float wave = crawls ? MathF.Sin(beat - c * 1.1f) * 0.07f : 0;
+            s.Blend(0.10f, () =>
+            {
+                s.Egg(x, y, 0, wide * 0.94f, 0.10f, wide, n => n.Y < 0.35f ? rim : ink);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float z = side * out_;
+                    s.Rope([V(x, y, side * wide * 0.6f), V(x + ahead * 0.55f, y - 0.07f + wave * 0.5f, z * 0.76f), V(x + ahead, y + 0.02f + wave, z), V(x + ahead * 1.15f, y + up * 0.7f + wave, z * 1.05f), V(x + ahead * 1.05f, y + up + wave, z * 0.90f), V(x + ahead, y + up * 0.84f + wave, z * 0.79f)], 0.12f, 0.045f, l => l < 0.45f ? rim : ink);
+                }
+            });
+            for (int side = -1; side <= 1; side += 2) s.Egg(x + ahead * 0.8f, y - 0.20f + wave, side * out_ * 0.86f, 0.045f, 0.10f, 0.045f, ink);   // a drop
+        }
+        // Rings on its body, between the layers
+        for (int side = -1; side <= 1; side += 2)
+        {
+            s.Ring(V(-0.30f, 0.80f + hump, side * 0.24f + sway * 0.3f), V(-0.3f, 0.8f, side), 0.075f, 0.03f, spot);
+            s.Ring(V(-0.66f, 0.56f + hump * 0.6f, side * 0.20f + sway * 0.5f), V(-0.4f, 0.8f, side), 0.06f, 0.028f, spot);
+        }
+        s.In(Turn(0, 0, rear) * Move(0.48f + reach, 1.22f + high, 0), () =>
+        {
+            s.Blend(0.10f, () => { s.Egg(0, 0, 0, 0.58f, 0.54f, 0.56f, ink); s.Egg(-0.26f, -0.16f, 0, 0.40f, 0.40f, 0.46f, ink); });
+            // Mask: cracked white shell over the face, zigzag lower edge, ink runs from the eyes
+            s.Egg(0.05f, 0.04f, 0, 0.61f, 0.55f, 0.55f, n =>
             {
                 float zigzag = MathF.Abs((n.Z * 2.1f + 10.5f) % 1 - 0.5f), az = MathF.Abs(n.Z);
                 if (n.X < 0.12f || n.Y < -0.34f + zigzag * 0.42f) return ink;
                 if (az < 0.035f && n.Y > 0.1f) return M(0xa9a4b8);
-                return az is > 0.26f and < 0.72f && MathF.Abs(n.Y - 0.12f + (az - 0.5f) * 0.30f) < 0.085f ? new Mat(0x15121c) : White;
+                if (az is > 0.26f and < 0.72f && MathF.Abs(n.Y - 0.12f + (az - 0.5f) * 0.30f) < 0.09f) return new Mat(0x15121c);
+                return az is > 0.42f and < 0.52f && n.Y < 0.12f ? M(0x8d879c) : White;
             });
             for (int side = -1; side <= 1; side += 2)
             {
-                s.Ring(V(-0.14f, -0.02f, side * 0.63f), V(0.12f, 0, side), 0.19f, 0.07f, Glow(glow));
-                s.Tube(V(-0.12f, 0.42f, side * 0.36f), V(-0.20f, 0.66f, side * 0.56f), 0.17f, 0.02f, ink);
+                s.Ring(V(-0.14f, -0.02f, side * 0.54f), V(0.12f, 0, side), 0.19f, 0.07f, Glow(glow));
+                s.Tube(V(-0.16f, 0.38f, side * 0.28f), V(-0.30f, 0.66f, side * 0.42f), 0.15f, 0.02f, ink);
+                s.Tube(V(-0.46f, 0.02f, side * 0.24f), V(-0.76f, 0.16f, side * 0.34f), 0.13f, 0.02f, ink);
             }
             // The book it is always chewing on; it opens to cast
             float open = p.Fire ? 0.10f : p.Windup ? 0.05f : 0;
-            s.In(Turn(0, 0, -10) * Move(0.70f, -0.48f, 0), () =>
+            s.In(Turn(0, 0, -22) * Move(0.62f, -0.42f, 0), () =>
             {
-                s.Box(0.02f, -0.12f - open, 0, 0.36f, 0.035f, 0.42f, 0.01f, M(0x56607a));
-                s.Box(0, 0, 0, 0.32f, 0.10f, 0.38f, 0.01f, l => l.Y > 0.085f ? (l.X * l.X / 0.030f + l.Z * l.Z / 0.05f < 1 ? (l.X * l.X + l.Z * l.Z < 0.006f ? Glow(glow) : new Mat(0x2a2638)) : page) : MathF.Abs(l.Y) < 0.03f ? M(0x9c98a0) : page);
+                s.Box(0.02f, -0.12f - open, 0, 0.36f, 0.035f, 0.38f, 0.01f, M(0x56607a));
+                s.Box(0, 0, 0, 0.32f, 0.10f, 0.34f, 0.01f, l => l.Y > 0.085f ? (l.X * l.X / 0.030f + l.Z * l.Z / 0.05f < 1 ? (l.X * l.X + l.Z * l.Z < 0.006f ? Glow(glow) : new Mat(0x2a2638)) : page) : MathF.Abs(l.Y) < 0.03f ? M(0x9c98a0) : page);
                 if (p.Fire) s.Ball(0.05f, 0.24f, 0, 0.13f, Glow(0xffe79a));
             });
         });
-        // Six arms: up over the elbow, down to the ground, and the tip curls up again
-        (float X, float Reach, float Ahead)[] arms = [(0.18f, 1.12f, 0.42f), (-0.22f, 1.24f, 0.06f), (-0.62f, 1.06f, -0.30f)];
-        for (int a = 0; a < 3; a++)
-            for (int side = -1; side <= 1; side += 2)
-            {
-                (float x, float reach, float ahead) = arms[a];
-                float step = w * ((a + (side + 1) / 2) % 2 == 0 ? 1 : -1), lift = p.Step >= 0 ? MathF.Max(0, step) * 0.16f : 0;
-                Vector3 elbow = V(x + ahead * 0.45f + step * 0.06f, 0.74f + lift, side * reach * 0.62f), hand = V(x + ahead + step * 0.18f, 0.12f + lift, side * reach);
-                s.Rope([V(x, 0.52f, side * 0.34f), elbow, hand], 0.17f, 0.085f, _ => ink);
-                s.Rope([hand, hand + V(0.05f, 0.05f, side * 0.22f), hand + V(0.05f, 0.26f, side * 0.28f), hand + V(0.03f, 0.30f, side * 0.10f)], 0.08f, 0.05f, _ => ink);
-            }
-        s.Muzzle = V(1.2f, 0.75f, 0);
+        s.Muzzle = V(1.2f, 0.85f, 0);
     }
 
     // ================ Justice ================

@@ -361,8 +361,10 @@ public sealed partial class SelfTest(Main main)
         tank.Hp = Fix.FromInt(100);
         Choose(worker);
         await Click(Screen(main.World.Center(tank)), MouseButton.Right);
-        Tick(400);
+        bool sparks = false, wound = false;
+        for (int k = 0; k < 80; k++) { Tick(5); sparks |= main.World.Flies("star"); wound |= main.World.Flies("key") || main.World.Flies("cog"); }
         Check(tank.Hp > Fix.FromInt(110), "right click with a worker repairs a machine");
+        Check(sparks && !wound, $"with the wrench and sparks, and not with the key of an Otomo Medic ({sparks}, {wound})");
         Put("jus_hq", 30, 102);   // add-ons only work next to what they belong to
         Entity comsat = Put("jus_comsat", 34, 104);
         comsat.Energy = Fix.FromInt(100);

@@ -20,15 +20,17 @@ public partial class Tutorial
     public static void Finished(int course) { if (!IsFinished(course)) Settings.Set("tutorial", "done", Settings.Get("tutorial", "done", 0) | 1 << course); }
 
     /// <summary>How long the reason why it worked can be read, in seconds. NEXT is faster.</summary>
-    private const double Reading = 12;
+    private const double Reading = 4;
     /// <summary>Without any progress the hint comes by itself. Failed: how long the player reads that it did not work. Waiting: a trial whose player does nothing begins after that.</summary>
     private const int Patience = 45 * GameSim.TicksPerSecond, FailedFor = 4 * GameSim.TicksPerSecond, Waiting = 60 * GameSim.TicksPerSecond;
     /// <summary>Buildings, training and research are so many times as fast as in a match.</summary>
     private const int Haste = 3;
 
     private Stage _stage = null!;
-    private bool _entering, _hinted, _won, _moved;
+    private bool _entering, _hinted, _won, _moved, _follow;
     private int _failed, _quiet, _held, _seen, _foes;
+    /// <summary>The abilities that the player has used in this task, by id.</summary>
+    private readonly HashSet<string> _casts = [];
     private readonly Dictionary<int, (int Build, int Train, int Research, int Morph)> _was = [];
 
     /// <summary>For the self-test: the situation on the map, whether it was lost a moment ago, and whether the hint is shown.</summary>
@@ -72,8 +74,10 @@ public partial class Tutorial
     private void Place()
     {
         if (main.Course != PetCourse) return;
-        _panel.Position = new Vector2(Size.X - _panel.Size.X - 3, Top);
-        _panel.Visible = !main.Hud.PetListShown;
+        // Setting the position also fixes the size, so the panel first has to be as small as its text again.
+        // It moves out of sight instead of being hidden, because hidden text loses its width and comes back far too tall.
+        _panel.Size = Vector2.Zero;
+        _panel.Position = new Vector2(main.Hud.PetListShown ? Size.X + 20 : Size.X - _panel.Size.X - 3, Top);
     }
 
     // ---- In step with the match ----
@@ -85,6 +89,8 @@ public partial class Tutorial
     {
         Sim.SmallKinds.Clear();   // or pets would come by themselves
         Sim.GiantKinds.Clear();
+        if (!_entering) _steps[_step].Always?.Invoke();
+        if (!_entering && _failed == 0 && (_won || !_moved)) _steps[_step].Trial?.Calm?.Invoke(_stage);
         if (Sim.Winner != -1 || _entering || _won || _failed > 0 || _steps[_step].Trial is not { } trial) return;
         if (!_moved)
         {
@@ -105,6 +111,7 @@ public partial class Tutorial
             Sim.GiantKinds.AddRange(BigOnes.Select(p => Trial.Kind(_stage, p)));
         }
         if (main.LessonStep == 0) Prepare();
+        foreach (SimEvent e in Sim.Events) if (e.Type == SimEventType.Cast && e.Owner == main.Human) _casts.Add(main.Data.Abilities[e.What].Id);
         Hasten();
         if (_entering) { Enter(); return; }
         Step now = _steps[_step];
@@ -131,6 +138,21 @@ public partial class Tutorial
     {
         _entering = false;
         Step now = _steps[_step];
+        _casts.Clear();
+        bool follow = _follow;
+        _follow = false;   // whoever loses, or comes back later, begins with a fresh map
+        if (follow)
+        {
+            (_stage.Part, _stage.Began) = (0, Sim.Tick);
+            now.Trial?.Join?.Invoke(_stage);
+            _moved = now.Trial is { Rush: true };
+            // The view stays as well, unless most of the squad is out of sight
+            Entity[] squad = [.. _stage.Left(Stage.Me).Where(e => e.IsUnit)];
+            if (now.Trial is { } next && squad.Count(e => !main.World.OnScreen(e.Pos) || _panel.GetRect().HasPoint(Local(main.World.ToScreen(main.World.At(e.Pos))))) * 4 > squad.Length)
+                Show(Stage.At((squad.Average(e => e.Pos.X.Raw / 65536.0) + next.Goal.X) / 2, (squad.Average(e => e.Pos.Y.Raw / 65536.0) + next.Goal.Y) / 2));
+            Settle();
+            return;
+        }
         int before = Sim.Events.Count;
         _stage.Clear();
         // Only those who are lent take part, unless the trial is about bringing more
@@ -144,14 +166,25 @@ public partial class Tutorial
         if (now.Trial is { } trial)
         {
             trial.Set(_stage);
-            // To the middle of what the text leaves free
-            float free = main.Course == PetCourse ? _panel.Position.X / 2 : (_panel.GetRect().End.X + Size.X) / 2;
-            Vector3 aside = main.World.GroundAt(GetGlobalTransformWithCanvas() * new Vector2(Size.X / 2, 100)) - main.World.GroundAt(GetGlobalTransformWithCanvas() * new Vector2(free, 100));
-            main.World.Focus(main.World.At(Stage.At(trial.Look.X, trial.Look.Y)) + new Vector3(aside.X, 0, aside.Z));
+            FixVec2 look = trial.Uses != "" && Mine(e => e.Def.Id == trial.About[0]).FirstOrDefault() is { } first ? first.Pos : Stage.At(trial.Look.X, trial.Look.Y);
+            Show(look);
         }
+        Settle();
+    }
+
+    private void Settle()
+    {
         _foes = _stage.Units(Stage.Foe);
         _seen = -1;
         main.KeepStep(_step + 1, [.. _stage.Lent]);
+    }
+
+    /// <summary>Moves the view, so that this is in the middle of what the text leaves free.</summary>
+    private void Show(FixVec2 look)
+    {
+        float free = main.Course == PetCourse ? _panel.Position.X / 2 : (_panel.GetRect().End.X + Size.X) / 2;
+        Vector3 aside = main.World.GroundAt(GetGlobalTransformWithCanvas() * new Vector2(Size.X / 2, 100)) - main.World.GroundAt(GetGlobalTransformWithCanvas() * new Vector2(free, 100));
+        main.World.Focus(main.World.At(look) + new Vector3(aside.X, 0, aside.Z));
     }
 
     /// <summary>The base that stands at the beginning, and the same for everybody who comes back to this lesson.</summary>
@@ -174,7 +207,7 @@ public partial class Tutorial
     /// <summary>What the player has under way goes on for two more ticks with every tick that it goes on.</summary>
     private void Hasten()
     {
-        foreach (Entity e in Mine(e => e.IsBuilding || e.MorphTo != 0))
+        foreach (Entity e in Mine(e => e.IsBuilding || e.MorphTo != 0 || e.Def.Id == "sanallite_big"))
         {
             _was.TryGetValue(e.Id, out var was);
             int more = Haste - 1;
@@ -219,8 +252,80 @@ public partial class Tutorial
     /// <summary>A situation to win in any way. Keys: what the player may need for it.</summary>
     private Step Try(string title, Func<string> text, Trial trial, Func<Row[]> keys, string goal, string hint, string why, Func<(int, int)>? count = null, string tip = "", Action? enter = null) =>
         new(title, text, () => [.. keys(), new Row("", goal, _won)], () => _won,
-            () => _moved || _failed > 0 ? null : Over(_stage.Left(Stage.Foe).Where(main.World.Visible_).FirstOrDefault()),
-            count ?? (() => (_foes - _stage.Units(Stage.Foe), _foes)), tip, Mark: () => Stage.At(trial.Goal.X, trial.Goal.Y))
-        { Trial = trial, Hint = hint, Why = why, Enter = enter };
+            () => _moved || _failed > 0 ? null : trial.Into != "" ? Over(_stage.Left(Stage.Me, trial.Into).FirstOrDefault()) : Over(_stage.Left(Stage.Foe).Where(main.World.Visible_).FirstOrDefault()),
+            count ?? (() => (_foes - _stage.Units(Stage.Foe), _foes)), tip, Mark: () => trial.Place?.Invoke(_stage) ?? Stage.At(trial.Goal.X, trial.Goal.Y))
+        { Trial = trial, Follows = trial.Join != null, Hint = hint, Why = why, Enter = enter, Crowd = () => _won || _failed > 0 || _entering ? [] : Meet(trial), First = () => _won || _failed > 0 ? null : ToUse(trial) };
+
+    private bool HasUsed(Trial trial) => _casts.Contains(trial.Uses);
+
+    /// <summary>On the ground if the place is in sight, and otherwise on the small map.</summary>
+    private Vector2? Spot(FixVec2 at) => main.World.OnScreen(at) && Local(main.World.ToScreen(main.World.At(at))) is var p && Clear(p) ? p : OnMap(at);
+
+    /// <summary>One ability to try out: who uses it on whom. Without an aim it works on the one who uses it.</summary>
+    private sealed record Drill(string Ability, string By, string On, Row Row);
+
+    /// <summary>Abilities to try out in peace, one after the other. The targets stand still and do not fight back, and energy comes back at once.</summary>
+    private Step Practice(string title, Func<string> text, Drill[] drills, Action enter, string tip)
+    {
+        bool Done(Drill d) => _casts.Contains(d.Ability);
+        Entity? By(Drill d) => _stage.Left(Stage.Me, d.By).FirstOrDefault();
+        Entity? On(Drill d) => _stage.Left(Stage.Foe, d.On).Concat(_stage.Left(Stage.Me, d.On)).FirstOrDefault();
+        Row[] Rows()
+        {
+            var rows = new List<Row>();
+            string who = "";
+            foreach (Drill d in drills)
+            {
+                if (d.By != who) rows.Add(new("@left", $"Select the {Def(d.By).Name}", drills.Where(o => o.By == d.By).All(Done) || Chosen(e => e.Def.Id == d.By)));
+                who = d.By;
+                rows.Add(d.Row with { Done = Done(d) });
+            }
+            return [.. rows];
+        }
+        return new(title, text, Rows, () => drills.All(Done), () =>
+        {
+            if (Array.Find(drills, d => !Done(d)) is not { } now) return null;
+            if (!Chosen(e => e.Def.Id == now.By)) return Over(By(now));
+            return main.Control.Mode != InputMode.Cast ? Button(c => $"{c.Key}" == KeyOf(now.Ability)) : On(now) is not { } on ? null : main.World.OnScreen(on.Pos) ? Over(on) : OnMap(on.Pos);
+        }, Tip: tip)
+        {
+            Crowd = () => Array.Find(drills, d => !Done(d)) is { } now && !Chosen(e => e.Def.Id == now.By) ? _stage.Left(Stage.Me, now.By) : [],
+            Enter = () =>
+            {
+                enter();
+                Entity[] all = [.. _stage.Left(Stage.Me).Concat(_stage.Left(Stage.Foe))];
+                foreach (Entity e in all) e.Order = new Order { Type = OrderType.Hold };
+                Show(all[0].Pos + (all[^1].Pos - all[0].Pos) * Fix.FromMilli(500));
+            },
+            Always = () =>
+            {
+                foreach (Entity e in _stage.Left(Stage.Me).Concat(_stage.Left(Stage.Foe)))
+                {
+                    e.Cooldown = 20;
+                    if (e.Owner == main.Human && e.Def.Energy) e.Energy = Fix.FromInt(200);
+                    if (e.Ensnare > 0) e.Ensnare = Math.Max(e.Ensnare, 100);
+                }
+            },
+        };
+    }
+
+    /// <summary>Once the right one is selected: the button of the ability, and then the place for it.</summary>
+    private Vector2? ToUse(Trial trial) => trial.Uses == "" || HasUsed(trial) || !Chosen(e => e.Def.Id == trial.About[0]) ? null
+        : main.Control.Mode == InputMode.Cast ? Spot(Stage.At(trial.Goal.X, trial.Goal.Y)) : Button(c => $"{c.Key}" == KeyOf(trial.Uses));
+
+    /// <summary>The units a trial is about, one kind after the other, until the player has selected one of that kind. Without any named, it is the whole army until somebody is selected.</summary>
+    private IEnumerable<Entity> Meet(Trial trial)
+    {
+        if (trial.About.Length == 0) return Did("met", Chosen(e => e.IsUnit && !e.Def.IsWorker)) ? [] : _stage.Left(Stage.Me).Where(e => e.IsUnit && !e.Inside);
+        foreach (string id in trial.About)
+        {
+            if (trial.Uses != "" && id == trial.About[0] && !HasUsed(trial)) return Mine(e => e.Def.Id == id && e.Complete);
+            if (Did("met " + id, Chosen(e => e.Def.Id == id))) continue;
+            Entity[] all = [.. _stage.Left(Stage.Me, id).Where(e => !e.Inside)];
+            if (all.Length == 0) all = [.. Mine(e => e.Def.Id == id && e.Complete && !e.Inside)];   // it stands in the base
+            if (all.Length > 0) return all;
+        }
+        return [];
+    }
 }
 

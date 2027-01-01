@@ -206,6 +206,7 @@ public partial class Sound(Main main) : Node
         if (e.Type == SimEventType.Attack) _it!.Attack(e, at);
         else if (e.Type == SimEventType.Bounce) _it!.At("feather", at, 0.6f, 1.2f);
         else if (e.Type == SimEventType.Heal && e.Def.IsBattery) _it!.At("refill", at, 0.8f, 1, 280);
+        else if (e.Type == SimEventType.Heal && e.Def.IsWorker) _it!.At("tool", at, 0.7f, 1.1f, 200);
         else if (e.Type == SimEventType.Heal) _it!.At("heal", at, 0.8f, 1, 350);
         else if (e.Type == SimEventType.Launch) _it!.At(e.Def.IsShot ? "oven" : "comet", m.World.At(e.From), e.Def.IsShot ? 0.9f : 0.5f, e.Def.IsShot ? 1 : 0.7f);
         else if (e.Type == SimEventType.Recalled) _it!.At("recalled", at, 0.9f, 1, 150);

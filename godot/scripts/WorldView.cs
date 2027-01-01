@@ -346,14 +346,29 @@ public partial class WorldView(Main main) : Node3D
                 _live.Add(new Shot { From = chest + Vector3.Down * 0.4f, To = chest + Vector3.Up * 0.8f, Life = 0.4f, Size = 0.6f, Color = new Color(0.6f, 1.4f, 1.6f), Pic = "star" });
                 _shell[target.Slot] = Mathf.Max(_shell[target.Slot], 0.7f);
             }
+            else if (e.Type == SimEventType.Heal && e.Def.IsWorker && target != null && source != null)
+            {
+                // One blow with the wrench, and sparks where it lands. Between two blows the wrench is up (see DrawUnit)
+                _attack[source.Slot] = 1;
+                Turn(source.Slot, e.To - e.From, 23);
+                if (!seen) continue;
+                Vector3 at = Center(source), way = At(e.To) - At(e.From);
+                way = new Vector3(way.X, 0, way.Z).Normalized();
+                at += way * 0.75f;
+                _live.Add(new Shot { From = at, To = at, Life = 0.12f, Size = 0.8f, Color = new Color(1.7f, 1.4f, 0.7f), Pic = "star" });
+                for (int k = -2; k <= 2; k++)
+                {
+                    Vector3 side = new Vector3(-way.Z, 0, way.X) * (k * 0.32f);
+                    _live.Add(new Shot { From = at, To = at - way * (0.25f + k * k * 0.05f) + side + Vector3.Down * 0.35f, Life = 0.28f + k * k * 0.03f, Size = 0.2f, Arc = 0.5f, Color = new Color(1.8f, 1.1f, 0.35f) });
+                }
+            }
             else if (e.Type == SimEventType.Heal && target != null && source != null)
             {
                 // The key goes round for as long as she is at it, and one more turns above the head of the patient.
                 _attack[source.Slot] = Wound;
                 Turn(source.Slot, e.To - e.From, 23);
                 if (!seen) continue;
-                // A worker mends buildings in the same way, and those have no picture of a unit
-                Vector3 head = target.IsBuilding ? At(target.Pos) + Vector3.Up * 2.4f : Stand(target, 1) + Vector3.Up * ((_art[target.Def.Index].H - _art[target.Def.Index].Below) / ArtPixels * Tall + 0.6f);
+                Vector3 head = Stand(target, 1) + Vector3.Up * ((_art[target.Def.Index].H - _art[target.Def.Index].Below) / ArtPixels * Tall + 0.6f);
                 _live.Add(new Shot { From = head, To = head, Life = 0.35f, Size = 1.15f, Color = Colors.White, Pic = "key", Frame = Loop });
                 for (int k = -1; k <= 1; k += 2) _live.Add(new Shot { From = Center(target) + new Vector3(k * 0.45f, 0.2f, 0), To = Center(target) + new Vector3(k * 0.75f, 1.2f, 0), Age = -(k + 1) * 0.06f, Life = 0.45f, Size = 0.8f, Color = Colors.White, Pic = "cog", Frame = Loop, Angle = -Mathf.Pi / 2 });
             }
@@ -817,6 +832,18 @@ public partial class WorldView(Main main) : Node3D
         return root;
     }
 
+    /// <summary>Does higher ground or a tree in front of this place hide whoever stands there?</summary>
+    public bool Covered(FixVec2 pos)
+    {
+        Vector3 p = At(pos);
+        for (float d = 0.25f; d <= 4; d += 0.25f) if (Terrain.HeightAt(p.X, p.Z + d) > p.Y + 0.5f + d * ToCamera.Y / ToCamera.Z) return true;
+        foreach (var (foot, wide, tall) in Terrain.Trees)
+            if (foot.Z > p.Z && Mathf.Abs(foot.X - p.X) < wide * 0.42f && p.Y + 0.5f + (foot.Z - p.Z) * ToCamera.Y / ToCamera.Z is var line && line > foot.Y && line < foot.Y + tall * 0.95f) return true;
+        return false;
+    }
+
+    /// <summary>Is this picture flying around somewhere? For the self-test.</summary>
+    public bool Flies(string pic) => _live.Any(s => s.Pic == pic);
     public bool Knows(Entity e) => _statics.ContainsKey(e.Id);
 
     private void DrawStatics(float dt)
@@ -1392,7 +1419,7 @@ public partial class WorldView(Main main) : Node3D
 
         bool working = !moving && (e.MineTimer > 0 || e.Order.Type == OrderType.Build && e.Order.Target != 0);
         int frame = e.Windup > 0 ? 6 : _attack[i] > 1 ? (_attack[i] > 1 + (Wound - 1) / 2 ? 7 : 6) : _attack[i] > 0.3f ? 7
-            : e.Stasis > 0 ? 0 : working ? 6 + (int)(_clock * 4 + i * 0.3f) % 2
+            : e.Stasis > 0 ? 0 : !wants && e.Order.Type == OrderType.Repair && e.Order.Target != 0 ? 6 : working ? 6 + (int)(_clock * 4 + i * 0.3f) % 2
             : fly ? 2 + (int)(_clock * 7 + i) % 4 : moving ? 2 + (int)_stride[i] % 4
             : (int)(_clock * 1.6f + i * 0.37f) % 2;
         int row = frame + i % art.Variants * 8;
