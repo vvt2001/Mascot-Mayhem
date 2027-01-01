@@ -107,7 +107,7 @@ SETTINGS in the main menu or while paused. Every change works at once and is kep
 
 ## Tutorial
 
-TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 15 tasks, one after another, and an arrow points at the right place; SKIP goes on without doing it. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 17 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
 
 ## End of a match
 
@@ -127,7 +127,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
 - In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
 - The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
-- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (saves of 0.9.0 and 0.9.1 open in later versions that way).
+- Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened. If a change alters nothing in matches that worked before, such as the end of a crash, the number of the old rules can be added to `Same` in `Archive.cs` (replays of 0.9.0 to 0.9.3 open in 0.9.4 that way, unless an Easy computer plays in them). Saved games hold what the computer players remember, so they also need the same fields in `SimpleAi` and `Sim`.
 
 ## Log
 
@@ -169,7 +169,7 @@ Starting places are random in every match. You are always blue; everybody else h
 
 The faction of the opponents (Advent, Justice, Promise or random) and their level are chosen after the map. When two players have the same faction, units and buildings get an outline in the colour of their owner.
 
-- **Easy**: few workers, an army of at most 18 supply, first attack after minute 8, no abilities.
+- **Easy**: few workers and no abilities. From minute 5 on, one or two of its cheapest units come every two minutes, fight for 7 seconds and go home. The first real attack comes after minute 15 with 6 supply, every later one is 3 supply larger (18 at most) and at least 4 minutes later, and its army is never larger than that. Its units are as strong as everybody else's, so what a beginner learns about them stays true on the other levels.
 - **Normal**: slower reactions than Hard, an army of at most 45 supply, first attack after minute 7.
 - **Hard**: plays as well as it can and does not cheat with resources.
 - **Insane**: like Hard, with 50% more from every trip to a mine.

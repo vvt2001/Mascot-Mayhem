@@ -62,7 +62,8 @@ You need Windows, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [
 | `A` + click | Attack everything on the way |
 | `B` / `V` | Basic / advanced buildings (with a worker selected) |
 | `Ctrl` + number, number | Set a group, pick it. Each group has a picture above the minimap that can be clicked too |
-| `Space` | Jump to the last alarm |
+| `Space` | Jump to the last alarm, or to your base when all is quiet |
+| `Backspace` | Back to your base |
 | `Shift` | Queue orders |
 | `F5` / `F10` | Quick save / pause |
 | `F11` | Full screen on and off |

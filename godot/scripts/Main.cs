@@ -97,6 +97,7 @@ public partial class Main : Node3D
         var show = new Setup(left, right, true);
         Show(new Match(Data, Begin(show, false)), show, true);
         _backdrop = new Backdrop(this);
+        World.Lines = true;
         var menu = new Menu(this);
         _match.AddChild(menu);
         if (page != "") menu.Open(page);
@@ -281,7 +282,12 @@ public partial class Main : Node3D
         Hud.Say("Game loaded");
     }
 
-    private static Setup SetupOf(MatchInfo i) => System.Text.Json.JsonSerializer.Deserialize<Setup>(i.Setup) ?? new Setup(i.Start.Factions[0], Setup.Random, i.Watched, i.Start.Map, i.Start.Factions.Length, i.Start.Teams != null);
+    private static Setup SetupOf(MatchInfo i)
+    {
+        Setup? kept = null;
+        try { kept = System.Text.Json.JsonSerializer.Deserialize<Setup>(i.Setup); } catch (System.Text.Json.JsonException) { }
+        return kept ?? new Setup(i.Start.Factions[0], Setup.Random, i.Watched, i.Start.Map, i.Start.Factions.Length, i.Start.Teams != null);
+    }
 
     /// <summary>The player turns away from a match: keep what is worth keeping.</summary>
     private void Leave()

@@ -307,7 +307,7 @@ public partial class Menu(Main main) : PixelLayer
         HBoxContainer row = Ui.Line(12);
         row.AddChild(Keys(("@left", "Choose somebody"), ("@left @box", "Drag a box: choose all in it"), ("@left @twice", "All of this kind in sight"), ("Shift + @left", "Add one, or take one out"), ("@right", "Go, attack, harvest"),
             ("A then @left", "Go and attack on the way"), ("@wheel @around", "Hold and drag: move the view"), ("@wheel @turn", "Closer, farther"), ("@edge", "At the edge: move the view")));
-        row.AddChild(Keys(("@arrows", "Move the view"), ("Backspace", "To your base"), ("Space", "To the last alarm"), ("Ctrl + 1", "Make group 1, up to 0"), ("Shift + 1", "Add to group 1"), ("1", "Choose group 1"), ("1 then 1", "Go to group 1")));
+        row.AddChild(Keys(("@arrows", "Move the view"), ("Backspace", "To your base"), ("Space", "To the last alarm, or home"), ("Ctrl + 1", "Make group 1, up to 0"), ("Shift + 1", "Add to group 1"), ("1", "Choose group 1"), ("1 then 1", "Go to group 1")));
         row.AddChild(Keys(("B", "Buildings"), ("V", "More buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Orders in a row"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
         return row;
     }

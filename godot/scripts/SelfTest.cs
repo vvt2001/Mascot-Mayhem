@@ -200,6 +200,7 @@ public sealed class SelfTest(Main main)
         await Press(Key.Backspace);
         await Frames(2);
         Check(main.World.OnScreen(hq.Pos) && !main.World.OnScreen(GameSim.CellCenter(80, 60)), "Backspace goes home");
+        Check(Centred(hq), "with the base in the middle");
         scout.Alive = foe.Alive = false;
 
         // Larvae, a better hatchery and a unit that evolves
@@ -249,8 +250,25 @@ public sealed class SelfTest(Main main)
         for (int i = 0; i < 40_000 && main.Sim.Winner == -1; i += 200) { Tick(200); await Frames(1); }
         Check(main.Sim.Winner == 1, "an idle player loses to the AI");
         Sounds();
-        main.ShowMenu();
-        await Frames(3);
+        // In the battle behind the menu everybody looks at the other side, whoever fights whom
+        for (int left = 0; left < 3; left++)
+        {
+            for (int i = 0; i == 0 || i < 40 && main.Sim.Players[0].Faction != left; i++) { main.ShowMenu(); await Frames(2); }
+            int looks = 0;
+            var away = new System.Collections.Generic.HashSet<string>();
+            for (int n = 0; n < 60; n++)
+            {
+                for (int k = 0; k < 10; k++) main.TickOnce();
+                await Frames(5);
+                // Left of the line to the right and the other way round, or at most half a turn to one side of it; only whoever walks back to its place may look elsewhere
+                foreach (Entity e in main.Sim.Entities.Where(e => e.Alive && e.IsUnit && e.Owner >= 0 && !e.Def.IsLaunched && e.Order.Type != OrderType.Move))
+                {
+                    looks++;
+                    if (Math.Abs(Mathf.Wrap(main.World.Direction(e) - (e.Owner == 0 ? 0 : 4), -4, 4)) > 1) away.Add($"{e.Def.Id} {main.World.Direction(e)} at {e.Pos.X.Raw >> 16},{e.Pos.Y.Raw >> 16} {e.Order.Type}");
+                }
+            }
+            Check(main.Sim.Players[0].Faction == left && looks > 1000 && away.Count == 0, $"behind the menu {main.Data.Factions[left].Id} and {main.Data.Factions[main.Sim.Players[1].Faction].Id} face each other ({looks} looks){(away.Count > 0 ? ", but not " + string.Join(", ", away) : "")}");
+        }
         main.StartMatch(new Setup(1, 0, false));
         await Frames(3);
         Check(main.Sim.Tick < 24, "a second match starts from the menu");
@@ -595,6 +613,23 @@ public sealed class SelfTest(Main main)
         }
         await Press(Key.Escape);
         Check(Shown().Any(c => c is Button { Text: "TUTORIAL" }), "Esc goes back to the title");
+
+        // Files that a crash or a full disk has left behind
+        Archive.Flush();
+        byte[] whole = System.IO.File.ReadAllBytes(System.IO.Directory.GetFiles(Archive.Folder(false), "*.save")[0]);
+        var broken = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < 24; i++)
+        {
+            byte[] bad = (byte[])whole.Clone();
+            if (i < 8) bad = bad[..(bad.Length * i / 8)]; else for (int k = 0; k < 40; k++) bad[(i - 8) * 5 + k * (i % 3 + 1)] ^= (byte)(k * 37 + i);
+            broken.Add(System.IO.Path.Combine(Archive.Folder(false), $"broken{i}.save"));
+            System.IO.File.WriteAllBytes(broken[^1], bad);
+        }
+        int good = Archive.List(false).Count;
+        await Click(Middle("LOAD"));
+        await Frames(3);
+        Check(good >= saves && Shown().Any(c => c is Button { Text: "OPEN FOLDER" }), $"the page of saved games opens in spite of damaged files ({good} of {saves + broken.Count} can be read)");
+        foreach (string f in broken) System.IO.File.Delete(f);
         main.ShowMenu();
         await Frames(3);
 
@@ -610,6 +645,9 @@ public sealed class SelfTest(Main main)
     }
 
     private Control[] Shown() => [.. main.GetTree().Root.FindChildren("*", "Control", true, false).OfType<Control>().Where(c => c.IsVisibleInTree())];
+
+    /// <summary>In the middle from left to right, and of what the console leaves free from top to bottom.</summary>
+    private bool Centred(Entity e) => main.World.ToScreen(main.World.At(e.Pos)) is var at && Math.Abs(at.X / main.Control.Size.X - 0.5f) < 0.01f && Math.Abs(at.Y / main.Control.Size.Y - 0.37f) < 0.04f;
 
     /// <summary>The button with this text, or a label that begins with it. skip: when there are more of them.</summary>
     private Control Find(string text, int skip = 0)
@@ -790,7 +828,13 @@ public sealed class SelfTest(Main main)
         main.Control.EdgeScroll = main.Running = false;
         GameSim Sim() => main.Sim;
         (int Now, int All) At() => main.Hud.Lesson!.At;
-        Check(main.Learning && At() == (1, 15) && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+        Check(main.Learning && At() == (1, 17) && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+        Entity home = Sim().Entities.First(e => e.Alive && e.Owner == 0 && e.Def.IsHq);
+
+        main.World.Focus(main.World.At(GameSim.CellCenter(80, 60)));
+        await Press(Key.Space);
+        await Frames(2);
+        Check(Centred(home), $"Space brings the base to the middle ({main.World.ToScreen(main.World.At(home.Pos))} in {main.Control.Size})");
 
         // Every task has room for its text, in the smallest window too, and none of it lies on the console
         foreach (Vector2I size in (Vector2I[])[new(1280, 720), new(1600, 900)])
@@ -802,7 +846,7 @@ public sealed class SelfTest(Main main)
                 main.Hud.Lesson!.Go(task);
                 await Frames(4);
                 Rect2 panel = main.Hud.Lesson.Panel;
-                float floor = main.Hud.Lesson.Size.Y - (task >= 13 ? 186 : 151);
+                float floor = main.Hud.Lesson.Size.Y - (task >= 15 ? 186 : 151);
                 string cut = string.Join(", ", main.Hud.Lesson.FindChildren("*", "Label", true, false).OfType<Label>().Where(l => l.IsVisibleInTree() && l.Text != "" && (!panel.Encloses(l.GetGlobalRect()) || l.GetLineCount() > l.GetVisibleLineCount())).Select(l => l.Text));
                 Check(panel.End.Y <= floor && panel.Size.X < 330 && cut == "", $"task {task} fits into a window of {size.X} ({panel.Size}, {floor - panel.End.Y} left) {cut}");
             }
@@ -852,7 +896,23 @@ public sealed class SelfTest(Main main)
         await Frames(2);
         Vector3 now = main.World.GroundAt(hold + pull);
         Check(new Vector2(now.X - held.X, now.Z - held.Z).Length() < 0.4f, $"the ground stays under the mouse while the wheel is held down ({held} {now})");
-        await Reach(3, "looking around in two ways");
+        await Seconds(0.3);
+        Check(At().Now == 2 && main.Hud.Lesson.Shown is { Done: 2, All: 4 }, $"nor are two of four ({main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
+        Button_(hold, MouseButton.WheelUp, true);
+        Button_(hold, MouseButton.WheelUp, false);
+        Button_(hold, MouseButton.WheelDown, true);
+        Button_(hold, MouseButton.WheelDown, false);
+        await Seconds(0.3);
+        Check(At().Now == 2 && main.Hud.Lesson.Shown.Done == 3, "nor three");
+        (main.Control.EdgeScroll, main.Control.Pointer) = (true, new Vector2(main.Control.Size.X - 2, 300));
+        await Seconds(0.5);
+        (main.Control.EdgeScroll, main.Control.Pointer) = (false, null);
+        await Reach(3, "looking around in all four ways");
+        await Click(Middle("BACK"));
+        await Seconds(0.3);
+        Check(At().Now == 2 && main.Hud.Lesson.Shown.Done == 0 && Shown().OfType<Button>().Any(b => b.Text == "NEXT"), $"BACK shows the task before once more ({At()})");
+        await Click(Middle("NEXT"));
+        Check(At().Now == 3 && Shown().OfType<Button>().Any(b => b.Text == "SKIP"), "and NEXT goes on without doing it again");
 
         Vector3 before = main.World.Where.At;
         await ClickArrow();
@@ -862,7 +922,7 @@ public sealed class SelfTest(Main main)
         await Reach(4, "to the small map and back");
 
         Entity hall = Mine(e => e.Def.IsHq)[0];
-        Check(Screen(main.World.At(hall.Pos)).X > main.Hud.Lesson.GetGlobalTransformWithCanvas().X.X * main.Hud.Lesson.Panel.End.X, "the base lies beside the text");
+        Check(Centred(hall) && !(main.Hud.Lesson.GetGlobalTransformWithCanvas() * main.Hud.Lesson.Panel).Grow(30).HasPoint(Screen(main.World.At(hall.Pos))), "the base lies in the middle, and not under the text");
         await ClickArrow();
         await Reach(5, "a worker is chosen");
         await ClickArrow(MouseButton.Right);
@@ -874,7 +934,17 @@ public sealed class SelfTest(Main main)
         await Reach(6, "to free ground and back to work");
 
         await Drag(new Vector2(1400, 60), new Vector2(200, 560));   // not across the text in the corner, which keeps clicks to itself
-        await Reach(7, "a box around the workers");
+        await Seconds(0.3);
+        Check(At().Now == 6 && main.Hud.Lesson.Shown is { Done: 1, All: 3 }, $"a box is one of three ways to choose several ({main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
+        int boxed = main.Control.Selection.Count;
+        Vector2 one = main.Hud.Lesson.Arrow!.Value;
+        Press_(one, true, false);
+        await Seconds(0.3);
+        Check(main.Control.Selection.Count == boxed - 1 && At().Now == 6 && main.Hud.Lesson.Shown.Done == 2, $"Shift takes one out ({boxed}, {main.Control.Selection.Count})");
+        Press_(one, false, false);
+        Press_(one, false, true);
+        Check(main.Control.Selection.Count >= 4, $"two quick clicks choose all workers ({main.Control.Selection.Count})");
+        await Reach(7, "three ways to choose several workers");
 
         await ClickArrow();
         Check(main.Control.Selection.SequenceEqual([hall.Id]), "the arrow points at the Hall");
@@ -882,73 +952,159 @@ public sealed class SelfTest(Main main)
         Tick(1);
         await Reach(8, "then at a Penlight, where the workers shall go");
 
-        for (int i = 0; i < 200 && Mine(e => e.Def.IsWorker).Length < 8; i++)
+        int had = Mine(e => e.Def.IsWorker).Length;
+        await ClickArrow();
+        Tick(1);
+        Check(hall.TrainQueue.Count == 1, "the arrow points at the button of the worker");
+        await Seconds(0.3);
+        Check(At().Now == 8 && main.Hud.Lesson.Shown is { Done: 2, All: 3 }, "it is ordered, now it takes a while");
+        for (int i = 0; i < 40 && Mine(e => e.Def.IsWorker).Length == had; i++) Tick(24);
+        await Reach(9, "one more worker");
+        Check(main.Hud.Lesson.Shown.All == 2 && main.Hud.Lesson.Shown.Text.Contains("Train 3 more"), "three more are wanted next");
+        Choose([hall]);
+        for (int i = 0; i < 200 && hall.TrainQueue.Count + Mine(e => e.Def.IsWorker).Length < 8; i++)
         {
-            if (Sim().Players[0].Minerals >= 50 && hall.TrainQueue.Count + Mine(e => e.Def.IsWorker).Length < 8) { if (i % 2 == 0) await Press(Key.Q); else await ClickArrow(); }
-            Tick(24);
+            if (Sim().Players[0].Minerals >= 50) await Press(Key.Q);
+            Tick(6);
         }
-        Check(Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather).Length == 8, "eight workers, all of them at work");
-        await Reach(9, "eight workers");
+        int late = hall.TrainQueue.Count;
+        await Reach(10, "three more workers are ordered");
+        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains("While you wait for your workers"), $"nobody has to wait until they are there ({late} to come)");
+        for (int i = 0; i < 200 && Mine(e => e.Def.IsWorker).Length < 8; i++) Tick(24);
+        await Seconds(0.3);
+        Check(Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather).Length == 8 && !main.Hud.Lesson.Shown.Text.Contains("While"), "eight workers, all of them at work");
 
         await Raise("jus_supply", Key.W, 100, false);
-        await Reach(10, "a Rose Garden");
+        await Reach(11, "a Rose Garden");
+        await Click(Middle("BACK"));
+        await Click(Middle("BACK"));
+        await Seconds(1.6);
+        Check(At().Now == 9 && main.Hud.Lesson.Shown is { Done: 2, All: 2 }, $"a task that is done already can be read in peace ({At()}, {main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
+        await Click(Middle("NEXT"));
+        await Seconds(1.6);
+        Check(At().Now == 10 && main.Hud.Lesson.Shown is { Done: 4, All: 4 } && main.Hud.Lesson.Arrow == null, "the next one as well");
+        await Click(Middle("NEXT"));
+        await Seconds(0.3);
+        Check(At().Now == 11 && main.Hud.Lesson.Arrow != null && Shown().OfType<Button>().Any(b => b.Text == "SKIP"), "and then the task of before goes on");
         await Raise("jus_barracks", Key.A, 150, true);
-        await Reach(11, "a Training Ground");
+        await Reach(12, "a Training Ground");
         Entity spring = Sim().Entities.Where(e => e.Alive && e.Def.IsGeyser).MinBy(e => (e.Pos - hall.Pos).LengthSquared.Raw)!;
         await Raise("jus_gas", Key.E, 100, false, spring);
         Entity pump = Mine(e => e.Def.IsRefinery)[0];
         for (int i = 0; i < 80 && !pump.Complete; i++) Tick(24);
         await Seconds(0.3);
         Entity ground = Mine(e => e.Def.Id == "jus_barracks")[0], builder = Sim().Get(ground.Builder)!;
-        Choose([builder, .. Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e != builder)[..2]]);   // the builder should have stayed
-        await ClickArrow(MouseButton.Right);
+        Choose([Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e != builder)[0]]);
+        await Click(Screen(main.World.At(pump.Pos)), MouseButton.Right);
         for (int i = 0; i < 40 && Sim().Players[0].Gas == 0; i++) Tick(24);
-        await Reach(12, "the first Kirameki");
+        await Seconds(0.3);
+        Check(At().Now == 12 && Sim().Players[0].Gas > 0 && main.Hud.Lesson.Shown.Done == 0, $"one worker at the pump is not three ({main.Hud.Lesson.Shown.Done})");
+        Choose([builder, .. Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e != builder && e.Order.Target != pump.Id)[..2]]);   // the builder should have stayed
+        await Seconds(0.3);
+        await ClickArrow(MouseButton.Right);
+        Tick(1);
+        await Reach(13, "the first Kirameki");
 
+        // A site that was left alone
         main.Control.Selection.Clear();
         await Seconds(0.3);
-        await ClickArrow();
-        await Seconds(0.3);
-        await ClickArrow(MouseButton.Right);
-        Tick(200);
-        Check(!ground.Complete && Sim().Get(ground.Builder) is { Order.Type: OrderType.Build }, "the arrow helps to go on with a site that was left alone");
+        Check(main.Hud.Lesson.Warning is { } lost && lost.Text.Contains(ground.Def.Name, StringComparison.OrdinalIgnoreCase) && main.Hud.Lesson.Shown.Text.Contains("almost there"), $"it is told beside the task, which stays ({main.Hud.Lesson.Warning?.Text} {main.Hud.Lesson.Shown.Text})");
+        foreach (Vector2I size in (Vector2I[])[new(1280, 720), new(1600, 900)])
+        {
+            main.GetWindow().Size = size;
+            await Frames(3);
+            Rect2 box = main.Hud.Lesson.Warning!.Value.At;
+            Check(!box.Intersects(main.Hud.Lesson.Panel) && box.End.X < main.Hud.Lesson.Size.X && box.Position.X > main.Hud.Lesson.Size.X * 0.66f && box.End.Y < 110 && box.Position.Y >= 26, $"its box has room in a window of {size.X} ({box})");
+        }
+        await GoOn(ground);
         for (int i = 0; i < 80 && !ground.Complete; i++) Tick(24);
         Check(ground.Complete, "the Training Ground is ready");
+        EntityDef garden = main.Data.Entities.First(e => e.Id == "jus_supply");
+        Entity away = Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0)[0];
+        (int cx, int cy) = Enumerable.Range(0, 21 * 21).Select(i => (hall.CellX - 8 + i % 21, hall.CellY - 8 + i / 21)).First(c => Sim().CanPlace(garden, 0, c.Item1, c.Item2));
+        main.Send(new Command { Player = 0, Type = CommandType.Build, Units = [away.Id], Def = garden.Index, CellX = cx, CellY = cy });
+        for (int i = 0; i < 40 && !Mine(e => e.Def == garden && !e.Complete).Any(); i++) Tick(12);
+        Entity second = Mine(e => e.Def == garden && !e.Complete)[0];
+        Check(main.Hud.Lesson.Warning == null, "nobody is warned while the worker is at it");
+        main.Send(new Command { Player = 0, Type = CommandType.Move, Units = [away.Id], Pos = hall.Pos });
+        Tick(4);
+        main.Control.Selection.Clear();
+        await Seconds(0.3);
+        Check(main.Hud.Lesson.Warning is { } left && left.Text.Contains(garden.Name, StringComparison.OrdinalIgnoreCase) && main.Hud.Lesson.Shown is { All: 4 } && main.Hud.Lesson.Shown.Text.Contains("rally point") && main.Hud.Lesson.Arrow is { } there && there != main.Hud.Lesson.Alarm,
+            $"the way to the first soldier stays while the {garden.Name} is left alone ({main.Hud.Lesson.Warning?.Text} {main.Hud.Lesson.Shown.Text})");
+        await GoOn(second);
         await Seconds(0.3);
         await ClickArrow();
         Check(main.Control.Selection.SequenceEqual([ground.Id]), "the arrow points at the Training Ground");
-        for (int i = 0; i < 300 && Mine(e => e.Def.Id == "otomo_marine").Length < 6; i++)
+        await Seconds(0.3);
+        Check(main.Hud.Lesson.Shown is { Done: 1, All: 4 } && !ground.HasRally, "where its soldiers go comes first");
+        await ClickArrow(MouseButton.Right);
+        Tick(1);
+        await Seconds(0.3);
+        Check(ground.HasRally && main.Hud.Lesson.Shown.Done == 2, "the arrow points at free ground for the rally point");
+        while (Sim().Players[0].Minerals < 50) Tick(24);
+        await Seconds(0.3);
+        await ClickArrow();
+        for (int i = 0; i < 60 && !Mine(e => e.Def.Id == "otomo_marine").Any(); i++) Tick(24);
+        await Reach(14, "one Rifleman");
+        Choose([ground]);
+        for (int i = 0; i < 300 && ground.TrainQueue.Count + Mine(e => e.Def.Id == "otomo_marine").Length < 6; i++)
         {
-            if (Sim().Players[0].Minerals >= 50 && ground.TrainQueue.Count + Mine(e => e.Def.Id == "otomo_marine").Length < 6) await Press(Key.Q);
-            Tick(24);
+            if (Sim().Players[0].Minerals >= 50) await Press(Key.Q);
+            Tick(6);
         }
-        await Reach(13, "six Riflemen");
+        late = ground.TrainQueue.Count;
+        await Reach(15, "five more are ordered");
+        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains("While you wait for the others"), $"the key for the army comes while {late} are on their way");
 
         // Put away and taken up again
         await Press(Key.F5);
         main.LoadGame(Archive.Read(Archive.List(false).First(e => e.Info.Kind == "quick").Path));
         main.Running = main.Control.EdgeScroll = false;
         await Seconds(0.5);
-        Check(main.Learning && At().Now == 13 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
+        Check(main.Learning && At().Now == 15 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
+        int early = Mine(e => e.Def.Id == "otomo_marine").Length;
         Choose(Mine(e => e.Def.Id == "otomo_marine"));
         await Press(Key.Key1, true);
         main.Control.Selection.Clear();
         await Seconds(0.5);
-        Check(At().Now == 13 && main.Hud.Lesson!.Shown.Done == 2, $"the group is made, but nobody has used it yet ({main.Hud.Lesson!.Shown.Done})");
+        Check(At().Now == 15 && main.Hud.Lesson!.Shown.Done == 2, $"the group is made, but nobody has used it yet ({main.Hud.Lesson!.Shown.Done})");
         await ClickArrow();
-        Check(main.Control.Selection.Count == 6, "the arrow points at the picture of the group");
-        await Reach(14, "a group");
+        Check(main.Control.Selection.Count == early && early < 6, $"the arrow points at the picture of the group ({early})");
+        main.Control.Selection.Clear();
+        await Seconds(0.5);
+        Check(At().Now == 15 && main.Hud.Lesson.Shown is { Done: 3, All: 4 }, $"the picture is not the number ({main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
+        await Press(Key.Key1);
+        Check(main.Control.Selection.Count == early, "the number chooses the same");
+        await Reach(16, "a group");
+        Check(main.Hud.Lesson.Shown is { Done: 0, All: 3 } && main.Hud.Lesson.Arrow == null && main.Hud.Lesson.Shown.Text.Contains("Wait until all 6"), $"nobody is sent before all of them are ready ({main.Hud.Lesson.Shown.Text})");
+        Rect2 waiting = main.Hud.Lesson.Panel;
+        Check(waiting.End.Y < main.Hud.Lesson.Size.Y - 186, $"the text has room ({waiting})");
+        for (int i = 0; i < 300 && Mine(e => e.Def.Id == "otomo_marine").Length < 6; i++) Tick(24);
+        await Seconds(0.3);
+        Check(main.Hud.Lesson.Shown.Done == 1 && main.Hud.Lesson.Arrow != null, "then they are to be chosen");
+        Choose(Mine(e => e.Def.Id == "otomo_marine"));
+        await Press(Key.Key1, true);
+        await Seconds(0.3);
+        Check(main.Hud.Lesson.Shown.Done == 2, "all of them");
 
+        Entity[] army = Mine(e => e.Def.Id == "otomo_marine");
+        Entity foe = Sim().Entities.First(e => e.Alive && e.Owner == 1 && e.Def.IsHq);
+        FixVec2[] stood = [.. army.Select(e => e.Pos)];
+        for (int i = 0; i < army.Length; i++) army[i].Pos = army[i].PrevPos = foe.Pos + new FixVec2(Fix.FromInt(i - 9), Fix.FromInt(9));
+        await Seconds(0.3);
+        Check(At().Now == 16, "to be at the enemy base is not enough without A and a click");
+        for (int i = 0; i < army.Length; i++) army[i].Pos = army[i].PrevPos = stood[i];
         main.Control.Selection.Clear();
         await Press(Key.Key1);
         await Press(Key.A);
         await Seconds(0.2);
-        await ClickArrow();
+        Check(main.Hud.Lesson.Mark is { } ring && main.Hud.Lesson.Arrow is { } above && above.X == ring.X && ring.Y - above.Y is > 20 and < 60 && main.Hud.MinimapArea.HasPoint(ring), $"the arrow is above the red circle on the small map ({main.Hud.Lesson.Mark}, {main.Hud.Lesson.Arrow})");
+        await Click(main.Hud.Lesson.Mark!.Value);
         Tick(1);
-        Entity foe = Sim().Entities.First(e => e.Alive && e.Owner == 1 && e.Def.IsHq);
-        Check(Mine(e => e.Order.Type == OrderType.AttackMove && (e.Order.Goal - foe.Pos).LengthSquared < Fix.FromInt(25)).Length == 6, "the arrow on the small map points at the enemy base");
+        Check(Mine(e => e.Order.Type == OrderType.AttackMove && (e.Order.Goal - foe.Pos).LengthSquared < Fix.FromInt(25)).Length == 6, "the red circle is around the enemy base");
         for (int i = 0; i < 200 && !Mine(e => e.Def.Id == "otomo_marine" && (e.Pos - foe.Pos).LengthSquared < Fix.FromInt(200)).Any(); i++) Tick(24);
-        await Reach(15, "at the enemy base");
+        await Reach(17, "at the enemy base");
         Check(Sim().Players[1].Done is { Made: 4, Built: 1 }, $"four Ruffians guard it ({Sim().Players[1].Done.Made})");
         int arrived = Sim().Tick;
         main.Running = true;   // the last tick has to come by itself, for the table
@@ -958,7 +1114,7 @@ public sealed class SelfTest(Main main)
         // The table
         Tally mine = Sim().Players[0].Done, theirs = Sim().Players[1].Done;
         int[] own = Score.Values(mine), other = Score.Values(theirs);
-        Check(Shown().OfType<Score>().Count() == 1 && own[0] == 10 && own[3] == 3 && own[5] == 2 && other[4] == 2 && own[2] == other[1] && own[1] == other[2] && own[6] > 700 && own[7] > 0, $"the table: {string.Join(' ', own)} against {string.Join(' ', other)}");
+        Check(Shown().OfType<Score>().Count() == 1 && own[0] == 10 && own[3] == 4 && own[5] == 2 && other[4] == 2 && own[2] == other[1] && own[1] == other[2] && own[6] > 700 && own[7] > 0, $"the table: {string.Join(' ', own)} against {string.Join(' ', other)}");
         await Frames(3);
         await Click(Middle("LOOK AROUND"));
         Check(!main.Hud.OverlayShown, "a look around after the victory");
@@ -1005,6 +1161,27 @@ public sealed class SelfTest(Main main)
             await Seconds(0.2);   // until the arrow has moved on
         }
 
+        // A click with Shift, or the second of two quick ones
+        void Press_(Vector2 at, bool shift, bool twice)
+        {
+            foreach (bool down in (bool[])[true, false])
+                main.GetViewport().PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = down, ShiftPressed = shift, DoubleClick = down && twice }, true);
+        }
+
+        // What the box about a site that was left alone asks for: a worker, and a right click where its arrow points
+        async Task GoOn(Entity site)
+        {
+            main.World.Focus(main.World.At(site.Pos));
+            await Frames(3);
+            Choose([Mine(e => e.Def.IsWorker && !e.Inside && e.Carry == 0 && e.Order.Type != OrderType.Build)[0]]);
+            await Frames(2);
+            await Click(main.Hud.Lesson!.Alarm!.Value, MouseButton.Right);
+            Tick(1);
+            for (int i = 0; i < 40 && Sim().Get(site.Builder) is not { Order.Type: OrderType.Build }; i++) Tick(12);
+            await Frames(3);
+            Check(!site.Complete && Sim().Get(site.Builder) is { Order.Type: OrderType.Build } && main.Hud.Lesson.Warning == null && main.Hud.Lesson.Alarm == null, $"its arrow helps to go on with the {site.Def.Name}");
+        }
+
         async Task ClickArrow(MouseButton button = MouseButton.Left)
         {
             await Frames(2);
@@ -1025,6 +1202,13 @@ public sealed class SelfTest(Main main)
             if (byArrow) { await ClickArrow(); await ClickArrow(); }
             else { await Press(Key.B); await Press(key); }
             Check(main.Control.Mode == InputMode.Place, $"{id}: ready to be placed");
+            await Seconds(0.3);
+            Check(main.Hud.Lesson!.Shown is { Done: 3, All: 4 }, $"{id}: only the place is missing ({main.Hud.Lesson.Shown.Done})");
+            await Press(Key.Escape);
+            await Seconds(0.4);
+            Check(main.Control.Mode != InputMode.Place && main.Hud.Lesson.Shown.Done < 3, $"{id}: whoever gives it up has to choose it again ({main.Hud.Lesson.Shown.Done})");
+            if (main.Control.Mode == InputMode.Normal) await Press(Key.B);
+            await Press(key);
             Vector3 there;
             if (on != null) there = main.World.At(on.Pos);
             else
@@ -1034,6 +1218,9 @@ public sealed class SelfTest(Main main)
                 there = Ground(x + d.Width / 2f, y + d.Height / 2f);
             }
             await Click(Screen(there));
+            Tick(1);
+            await Seconds(0.3);
+            Check(Mine(e => e.Def == d).Any() || main.Hud.Lesson.Shown is { Done: 4, All: 4 }, $"{id}: all of it stays done while the worker walks there ({main.Hud.Lesson.Shown.Done})");
             for (int i = 0; i < 40 && !Mine(e => e.Def == d).Any(); i++) Tick(12);
             Check(Mine(e => e.Def == d).Length == 1, $"{id}: the worker begins");
         }
@@ -1310,7 +1497,7 @@ public sealed class SelfTest(Main main)
     private Entity Unit(string id, int x, int y, int owner = 0) => main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == id), owner, GameSim.CellCenter(x, y));
     private void Learn(string id) { Player p = main.Sim.Players[0]; p.Levels[main.Data.Upgrades.First(u => u.Id == id).Index]++; main.Sim.Recalculate(p); }
     private void Choose(params Entity[] who) { main.Control.Selection.Clear(); main.Control.Selection.AddRange(who.Select(e => e.Id)); }
-    private void Check(bool ok, string name) { if (!ok) _failed++; GD.Print((ok ? "ok    " : "FAIL  ") + name); }
+    private void Check(bool ok, string name) { if (!ok) _failed++; GD.Print((ok ? "ok    " : "FAIL  ") + name + $" [{Time.GetTicksMsec() / 1000f:F1} s, frame {Engine.GetProcessFrames()}, tick {main.Sim.Tick}]"); }
     private Vector3 Ground(float x, float z) => new(x, main.World.Terrain.HeightAt(x, z), z);
     private void Tick(int n) { for (int i = 0; i < n && main.Sim.Winner == -1; i++) main.TickOnce(); }
     private Vector2 Screen(Vector3 p) => main.World.ToScreen(p);

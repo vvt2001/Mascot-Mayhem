@@ -12,6 +12,9 @@ public enum InputMode { Normal, Attack, BuildMenu, Place, Unload, Cast, Move, Pa
 /// <summary>The ways to move the view.</summary>
 public enum Look { Keys, Drag, Edge, Wheel, Map, Home }
 
+/// <summary>The ways to choose several units: a box, Shift and a click, two quick clicks, the number of a group, the picture of a group.</summary>
+public enum Way { Box, Shift, Kind, Number, Picture }
+
 /// <summary>A button of the command card. Icon and Badge are pictures in res://art; Slot is its place, 0 to 8 (-1: any).</summary>
 public sealed record Card(string Text, Key Key, Action Run, string Icon, int Slot = -1, bool Enabled = true, string Tip = "", string Badge = "", int Cost = 0, int Gas = 0, int Energy = 0, bool Lit = false, string Shows = "");
 
@@ -37,8 +40,8 @@ public partial class PlayerControl(Main main) : Control
     private int _lastGroup = -1;
     private ulong _lastGroupTime;
     private readonly ulong[] _grouped = new ulong[10];
-    /// <summary>How often a group has been picked.</summary>
-    public int Recalled;
+    /// <summary>How often each way to choose several units has been used.</summary>
+    public readonly int[] Used = new int[Enum.GetValues<Way>().Length];
     /// <summary>How much each way to move the view has been used: in cells, or how often.</summary>
     public readonly float[] Looked = new float[Enum.GetValues<Look>().Length];
     private Vector3 _pingAt;
@@ -160,7 +163,9 @@ public partial class PlayerControl(Main main) : Control
             if (found.Count == 0) found.AddRange(Sim.Entities.Where(e => e.Alive && e.IsBuilding && e.Owner == main.Human && box.HasPoint(ScreenOf(e))).Take(1).Select(e => e.Id));
         }
         if (!add) Selection.Clear();
-        else if (found.Count == 1 && Selection.Remove(found[0])) return;
+        else if (found.Count > 0 && Mine(Sim.Get(found[0])!)) Used[(int)Way.Shift]++;
+        if (add && found.Count == 1 && Selection.Remove(found[0])) return;
+        if (box.Size.Length() >= 8 && found.Count > 1) Used[(int)Way.Box]++;
         // Enemies and minerals can be looked at one at a time, never mixed with own units.
         if (found.Any(id => !Mine(Sim.Get(id)!)) || Selection.Any(id => Sim.Get(id) is { } s && !Mine(s))) Selection.Clear();
         Selection.AddRange(found.Except(Selection).ToArray());
@@ -173,6 +178,7 @@ public partial class PlayerControl(Main main) : Control
         var screen = new Rect2(Vector2.Zero, Size);
         Selection.Clear();
         Selection.AddRange(Sim.Entities.Where(e => e.Alive && e.Owner == like.Owner && e.Def == like.Def && screen.HasPoint(ScreenOf(e))).Select(e => e.Id));
+        Used[(int)Way.Kind]++;
         Hello();
     }
 
@@ -753,9 +759,9 @@ public partial class PlayerControl(Main main) : Control
     public bool Fresh(int n) => _grouped[n] != 0 && Time.GetTicksMsec() - _grouped[n] < 700;
 
     /// <summary>The same as its number on the keyboard, with Shift too.</summary>
-    public void Call(int n) => Group(n, false, Input.IsKeyPressed(Key.Shift));
+    public void Call(int n) => Group(n, false, Input.IsKeyPressed(Key.Shift), Way.Picture);
 
-    private void Group(int n, bool assign, bool add)
+    private void Group(int n, bool assign, bool add, Way way = Way.Number)
     {
         if (assign || add)
         {
@@ -768,7 +774,7 @@ public partial class PlayerControl(Main main) : Control
         }
         _groups[n].RemoveAll(id => Sim.Get(id) is not { } e || !Mine(e));
         if (_groups[n].Count == 0) return;
-        Recalled++;
+        Used[(int)way]++;
         SetMode(InputMode.Normal);
         Selection.Clear();
         Selection.AddRange(_groups[n]);
@@ -793,7 +799,7 @@ public partial class PlayerControl(Main main) : Control
     {
         Looked[(int)Look.Home]++;
         Entity? hq = Sim.Entities.FirstOrDefault(e => e.Alive && e.Owner == main.Human && (e.Def.IsHq || e.Aloft && main.Data.Entities[e.Def.Lands].IsHq));
-        if (hq != null) main.World.Focus(main.World.At(hq.Pos) + (main.Hud?.Lesson?.Aside ?? Vector3.Zero));
+        if (hq != null) main.World.Focus(main.World.At(hq.Pos));
     }
 
     // ---- Per frame ----

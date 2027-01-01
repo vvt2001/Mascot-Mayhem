@@ -20,10 +20,10 @@ public static class Archive
     /// <summary>Why the last file could not be written, for the player. Empty when all is well.</summary>
     public static string Problem = "";
 
-    public sealed record Entry(string Path, MatchInfo Info) { public bool Fits => Info.Rules == Rules || Array.IndexOf(Same, Info.Rules) >= 0; }
-    /// <summary>Versions whose matches go on exactly the same way with the rules of this one: 0.9.0 and 0.9.1, which only crashed where 0.9.2 does not.
-    /// Empty this list as soon as anything else in the rules changes.</summary>
-    private static readonly string[] Same = ["8ACE94DBFE855540"];
+    public sealed record Entry(string Path, MatchInfo Info) { public bool Fits => Info.Rules == Rules || Info.Kind == "replay" && Array.IndexOf(Same, Info.Rules) >= 0 && Array.IndexOf(Info.Start.Levels, (int)AiLevel.Easy) < 0; }
+    /// <summary>Versions whose replays run exactly the same way with the rules of this one, unless an Easy computer plays in them: 0.9.0 and 0.9.1, then 0.9.2 and 0.9.3.
+    /// Saved games hold what the computer remembers, which is not the same any more. Empty this list as soon as anything else in the rules changes.</summary>
+    private static readonly string[] Same = ["8ACE94DBFE855540", "2BC6D350593BD031"];
 
     private static string? _rules;
     public static string Rules => _rules ??= MatchFile.Rules(Godot.FileAccess.GetFileAsString("res://data/game.json"));
@@ -42,9 +42,13 @@ public static class Archive
 
     private static MatchInfo? Info(string path)
     {
-        try { using FileStream f = File.OpenRead(path); return MatchFile.ReadInfo(f); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }   // InvalidDataException is one of them
+        try { using FileStream f = File.OpenRead(path); return MatchFile.ReadInfo(f) is var info && Sane(info) ? info : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
+
+    /// <summary>A damaged file can still look like one: then it says things that cannot be.</summary>
+    private static bool Sane(MatchInfo i) => i is { Kind: not null, Name: not null, Rules: not null, Setup: not null, Picture: not null, Start: { Factions: { Length: >= 2 and <= 8 } f } s }
+        && Enum.IsDefined(s.Map) && f.All(x => x is >= 0 and < 3) && s.Levels?.Length == f.Length && (s.Teams == null || s.Teams.Length == f.Length) && i.Human >= 0 && i.Human < f.Length && i.Winner < f.Length && i.Written >= 0 && i.Written <= DateTime.MaxValue.Ticks;
 
     public static MatchFile Read(string path) { Flush(); using FileStream f = File.OpenRead(path); return MatchFile.Read(f); }
 
