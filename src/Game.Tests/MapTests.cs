@@ -112,6 +112,33 @@ public partial class SimTests
     }
 
     [Fact]
+    public void The_supply_limit_is_1000_on_encore_and_200_elsewhere()
+    {
+        foreach ((MapKind kind, int limit) in new[] { (MapKind.Duet, 400), (MapKind.Quartet, 400), (MapKind.GrandLive, 400), (MapKind.Encore, 2000) })
+        {
+            S s = new(Data, MapData.Create(kind), [1, 1], 1);
+            Assert.Equal(limit, s.MaxSupplyHalves);
+            EntityDef depot = Def("jus_supply");
+            for (int i = 0; i < 130; i++) s.PlaceStatic(depot, 0, 5 + i % 13 * 4, 5 + i / 13 * 4);
+            s.Step([]);
+            Assert.Equal(limit, s.Players[0].SupplyCap);
+        }
+    }
+
+    [Fact]
+    public void Eight_full_armies_of_the_smallest_units_fit_on_encore()
+    {
+        S s = new(Data, MapData.Create(MapKind.Encore), [0, 0, 0, 0, 0, 0, 0, 0], 1);
+        EntityDef small = Def("ruffian");
+        for (int i = 0; i < 8 * s.MaxSupplyHalves / small.SupplyHalves; i++) s.SpawnNear(small, i % 8, S.CellCenter(20 + i % 216, 20 + i / 216));
+        Entity last = s.Entities.Last(e => e.Alive);
+        Assert.Same(last, s.Get(last.Id));
+        Assert.Null(s.Get(int.MaxValue));
+        s.Step([]);
+        Assert.All(s.Players, p => Assert.True(p.SupplyUsed >= s.MaxSupplyHalves));
+    }
+
+    [Fact]
     public void Too_many_players_are_refused() => Assert.Throws<ArgumentException>(() => BigGame(MapKind.Quartet, 1, null, 5));
 
     /// <summary>Four players on the plain, two against two.</summary>

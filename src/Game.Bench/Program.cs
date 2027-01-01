@@ -11,6 +11,8 @@ using S = Game.Sim.Sim;
 GameData data = GameData.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "game.json")));
 string mode = args.Length > 0 ? args[0] : "perf";
 if (mode == "perf") Perf();
+else if (mode == "full") Full(args.Length > 1 ? int.Parse(args[1]) : 8);
+else if (mode == "hash") Hashes();
 else if (mode == "duel") Duel();
 else if (mode == "map") Map(args.Length > 1 ? Enum.Parse<MapKind>(args[1], true) : MapKind.Duet);
 else if (mode == "melee") Melee(Enum.Parse<MapKind>(args[1], true), args.Length > 2 && args[2] == "teams", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 50);
@@ -70,6 +72,68 @@ void Perf()
     int alive = s.Entities.Count(e => e.Alive);
     double[] sorted = [.. times.Skip(20).Order()];
     Console.WriteLine($"800 units: avg {sorted.Average():F2} ms, p99 {sorted[(int)(sorted.Length * .99)]:F2} ms, max {sorted[^1]:F2} ms per tick (budget 50 ms). Alive at end: {alive}");
+}
+
+/// <summary>Encore with everybody at the limit of 1000 supply, and all armies meeting in the middle.</summary>
+void Full(int players)
+{
+    var s = new S(data, MapData.Create(MapKind.Encore), [.. Enumerable.Range(0, players).Select(p => p % 3)], 1);
+    List<Command> cmds = Armies(s);
+    int units = s.Entities.Count(e => e.Alive && e.IsUnit);
+    var times = new List<double>();
+    var all = Stopwatch.StartNew();
+    while (s.Tick < 2400 && all.Elapsed.TotalSeconds < 45)
+    {
+        long start = Stopwatch.GetTimestamp();
+        s.Step(s.Tick == 0 ? cmds : []);
+        times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+    for (int i = 0; i < times.Count; i += 240) { double[] part = [.. times.Skip(i).Take(240).Order()]; Console.WriteLine($"{players} players, {units} units, second {i / 24}: avg {part.Average():F1} ms, p99 {part[part.Length * 99 / 100]:F0}"); }
+    Console.WriteLine($"left {s.Entities.Count(e => e.Alive && e.IsUnit)}");
+}
+
+List<Command> Armies(S s)
+{
+    string[][] kinds = [["ruffian", "pebble", "jailbird"], ["otomo_marine", "grem", "rosarian"], ["brat", "sapling", "brat_pilot"]];
+    var cmds = new List<Command>();
+    for (int p = 0; p < s.Players.Length; p++)
+    {
+        (int bx, int by) = s.Map.Bases[s.Players[p].Start];
+        var ids = new List<int>();
+        for (int used = 0, i = 0; used < s.MaxSupplyHalves - 20; i++)
+        {
+            EntityDef d = Def(kinds[s.Players[p].Faction][i % 3]);
+            ids.Add(s.SpawnNear(d, p, S.CellCenter(Math.Clamp(bx - 15 + i % 34, 4, 250), Math.Clamp(by - 12 + i / 34 % 28, 4, 250))).Id);
+            used += d.SupplyHalves;
+        }
+        cmds.Add(new Command { Player = p, Type = CommandType.AttackMove, Units = [.. ids], Pos = S.CellCenter(128, 128) });
+    }
+    return cmds;
+}
+
+/// <summary>A number for everything that happens in a few matches. Somebody who makes the rules faster runs this before and after: it has to stay the same.</summary>
+void Hashes()
+{
+    (MapKind Map, int Ticks, bool Full, bool Pets)[] all = [(MapKind.Duet, 20000, false, true), (MapKind.Duet, 20000, false, false), (MapKind.Quartet, 14000, false, true), (MapKind.Encore, 9000, false, true), (MapKind.Encore, 1400, true, false)];
+    var told = new string[all.Length];
+    Parallel.For(0, all.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, k =>
+    {
+        (MapKind map, int ticks, bool full, bool pets) = all[k];
+        int n = MapData.PlayersOn(map);
+        var s = new S(data, MapData.Create(map), [.. Enumerable.Range(0, n).Select(p => (p + k) % 3)], (ulong)k + 5, pets: pets);
+        SimpleAi[] ai = full ? [] : [.. Enumerable.Range(0, n).Select(p => new SimpleAi(p))];
+        List<Command> c = full ? Armies(s) : [];
+        ulong sum = 0;
+        while (s.Tick < ticks && s.Winner == -1)
+        {
+            foreach (SimpleAi x in ai) x.Think(s, c);
+            s.Step(c);
+            c.Clear();
+            unchecked { sum = sum * 31 + s.Hash(); }
+        }
+        told[k] = $"{map}{(full ? " full" : "")}{(pets ? " pets" : "")}: {sum:x16} after {s.Tick} ticks";
+    });
+    foreach (string t in told) Console.WriteLine(t);
 }
 
 void Duel()

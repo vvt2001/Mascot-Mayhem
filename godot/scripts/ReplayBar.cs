@@ -46,7 +46,7 @@ public partial class ReplayBar(Main main) : PanelContainer
     public override void _Process(double delta)
     {
         _pause.Text = main.Held ? "PLAY" : "PAUSE";
-        _time.Text = main.Jumping >= 0 ? "ONE MOMENT..." : $"{Archive.Clock(main.Sim.Tick)} / {Archive.Clock(main.Replay!.End)}";
+        _time.Text = main.Jumping >= 0 ? "LOADING..." : $"{Archive.Clock(main.Sim.Tick)} / {Archive.Clock(main.Replay!.End)}";
     }
 }
 
@@ -109,7 +109,7 @@ public partial class Ledger(Main main) : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         _icons = [.. new[] { "penlight", "kirameki", "supply" }.Select(n => GD.Load<Texture2D>($"res://art/hud/res_{n}.png"))];
-        CustomMinimumSize = Size = new Vector2(214, main.Sim.Players.Length * Row + 21);
+        CustomMinimumSize = Size = new Vector2(224, main.Sim.Players.Length * Row + 21);
         Position = new Vector2(2, 2);
     }
 

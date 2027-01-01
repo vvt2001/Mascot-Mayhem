@@ -7,11 +7,11 @@ using S = Game.Sim.Sim;
 /// <summary>A player who does everything there is to do, but nothing for a reason. For Storm, here and in the game itself.</summary>
 public static class Monkey
 {
-    /// <summary>Presents of all kinds of units and buildings, and orders without any sense, some of them impossible.</summary>
-    public static void Play(S s, int player, Random dice, List<Command> to)
+    /// <summary>Presents of all kinds of units and buildings, and orders without any sense, some of them impossible. Presents would not reach the others in a match over the network.</summary>
+    public static void Play(S s, int player, Random dice, List<Command> to, bool presents = true)
     {
         Player me = s.Players[player];
-        if (s.Tick % 240 == player)
+        if (presents && s.Tick % 240 == player)
         {
             me.Minerals = Math.Max(me.Minerals, 1500);
             me.Gas = Math.Max(me.Gas, 1500);
@@ -36,7 +36,7 @@ public static class Monkey
         int[] units = dice.Next(4) == 0 ? [.. Enumerable.Range(0, dice.Next(1, 13)).Select(_ => own[dice.Next(own.Length)].Id)] : [.. own.Where(e => e.Def == one.Def).Take(dice.Next(1, 13)).Select(e => e.Id)];
         if (dice.Next(50) == 0) units = [.. units, dice.Next(-5, 100000), 0];
         CommandType type;
-        do type = Enum.GetValues<CommandType>()[dice.Next(Enum.GetValues<CommandType>().Length)]; while (type == CommandType.Resign);
+        do type = Enum.GetValues<CommandType>()[dice.Next(Enum.GetValues<CommandType>().Length)]; while (type is CommandType.Resign or CommandType.Leave);
         if (dice.Next(2) == 0) type = CommandType.Cast;
         else if (dice.Next(20) == 0) type = CommandType.CallPet;
         int[] can = type switch { CommandType.CallPet => [Array.FindIndex(s.Data.Pets.Kinds, p => p.Effect.Call >= 0)], CommandType.Cast => one.Def.Abilities, CommandType.Train => one.Def.Trains, CommandType.Upgrade => one.Def.UpgradesTo, _ => [] };
@@ -46,7 +46,7 @@ public static class Monkey
         FixVec2 at = dice.Next(3) > 0 && target.Alive ? target.Pos : S.CellCenter(dice.Next(-20, s.Map.Size + 20), dice.Next(-20, s.Map.Size + 20));
         to.Add(new Command
         {
-            Player = player, Type = type, Units = units, Def = def, Target = dice.Next(20) == 0 ? dice.Next(-10, 100000) : target.Id, Pos = at,
+            Player = player, Type = type, Units = units, Def = def, Target = dice.Next(20) == 0 ? dice.Next(-10, 100000) : target.Id, Pos = at, To = new FixVec2(at.Y, at.X),
             CellX = (int)(at.X.Raw >> 16) + dice.Next(-2, 3), CellY = (int)(at.Y.Raw >> 16) + dice.Next(-2, 3), Queued = dice.Next(4) == 0, Off = dice.Next(3) == 0,
         });
     }

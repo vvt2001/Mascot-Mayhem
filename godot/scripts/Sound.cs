@@ -257,7 +257,7 @@ public partial class Sound(Main main) : Node
         At(name, at, volume, pitch, 70);
         if (kind == SkillKind.Egg) At("crack", at, 1.2f);
         else if (kind == SkillKind.Pop) At("surf", at, 0.9f, 1.1f);
-        else if (kind is SkillKind.Ring or SkillKind.Call) At("dig", at, 1, 0.7f);
+        else if (kind is SkillKind.Arms or SkillKind.Ring or SkillKind.Call) At("whirl", at, 0.8f, 0.6f);   // the gates
     }
 
     private void Pet(Main m, SimEvent e, Vector3 at)
@@ -270,7 +270,7 @@ public partial class Sound(Main main) : Node
             case SimEventType.PetLeft: case SimEventType.GiftLost: At("poof", at, 0.7f, 1.1f); break;
             case SimEventType.PetBeaten: At("poof_big", at, 1.1f, giant ? 0.75f : 1.1f); At("roll", at, 0.7f); break;
             case SimEventType.GiftTaken: At("cleanse", at, 1.1f, giant ? 0.85f : 1.1f); break;
-            case SimEventType.Called: At("giga", at, 1, 0.7f); At("dig", at, 1, 0.7f); break;
+            case SimEventType.Called: At("giga", at, 1, 0.7f); At("whirl", at, 1, 0.55f); break;
             case SimEventType.Revived: At("flame", m.World.At(e.From), 0.7f, 0.9f, 120); At("merge", at, 0.5f, 1.2f, 250); break;
             case SimEventType.Finished: At("sword", at, 0.6f, 1.35f, 90); break;
         }

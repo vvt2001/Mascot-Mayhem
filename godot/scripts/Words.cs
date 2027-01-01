@@ -18,21 +18,21 @@ public static class Words
 
     public static readonly Word[] All =
     [
-        new("Penlight", "hud/res_penlight", "Pays for nearly everything. Workers fetch it and carry it to {hq} by themselves.", @"\bPenlights?\b"),
-        new("Kirameki", "hud/res_kirameki", "Pays for stronger units and upgrades. Build {refinery} on a glowing spring and send 3 workers.", @"\bKirameki\b(?! (?:Pump|Well))"),
-        new("Supply", "hud/res_supply", "Room for your units: how many you have, and how many there can be. {supply} adds 8, up to 200.", @"\b[Ss]upply\b"),
-        new("Energy", "ui/badge_energy", "Pays for special abilities. It comes back with time.", @"\b[Ee]nergy\b(?! Drink)"),
-        new("Shield", "hud/halo", "Takes every hit before the health does, and comes back by itself.", @"\b[Ss]hields?\b"),
-        new("Armor", "hud/hold", "Takes that much off every hit.", @"\b[Aa]rmor\b"),
-        new("Splash", "hud/attack", "Also hits everybody around the target.", @"\bSplash\b"),
-        new("Hidden", "hud/cloak", "Cannot be seen or attacked, unless a Lookout is close.", @"\b([Hh]idden|[Ii]nvisible|[Cc]loaked|[Bb]urrowed)\b"),
-        new("Lookout", "ui/badge_sight", "Sees everybody who is hidden. Without one you cannot shoot at them.", @"(?<!Hooman )\bLookouts?\b"),
-        new("Rally point", "hud/rally", "Where new units go by themselves. To set it, right click while the building is chosen.", @"\b[Rr]ally point\b"),
-        new("Add-on", "hud/land", "A small building to the right of another one. With it that one can do more.", @"\b[Aa]dd-ons?\b"),
-        new("Hatchling", "hud/larva", "Every Advent unit grows out of one. {cell} gets a new one every 14 s, up to 3.", @"\b[Hh]atchlings?\b"),
-        new("Gloom", "", "Dark ground around Advent buildings. Advent has to build on it, and nobody else can.", @"\bGloom\b"),
-        new("Power", "", "Most Promise buildings only work close to {crystal}.", @"\b(?:[Nn]eeds|No|the|[Gg]ives) (power)\b"),
-        new("Mascots and machines", "", "Some abilities work on mascots, others on machines. Who is both counts as both.", @"\b(?:[Mm]ascot|[Mm]achine)s?\b(?! (?:Annex|Shop))"),
+        new("Penlight", "hud/res_penlight", "Pays for nearly everything. Workers harvest it and carry it to {hq}.", @"\bPenlights?\b"),
+        new("Kirameki", "hud/res_kirameki", "Pays for stronger units and upgrades. Build {refinery} on a Kirameki Spring and send 3 workers.", @"\bKirameki\b(?! (?:Pump|Well))"),
+        new("Supply", "hud/res_supply", "Used by units. The counter shows used and total. {supply} adds 8, up to 200 (1000 on Encore).", @"\b[Ss]upply\b"),
+        new("Energy", "ui/badge_energy", "Used up by special abilities. Recharges over time.", @"\b[Ee]nergy\b(?! Drink)"),
+        new("Shield", "hud/halo", "Absorbs damage before health does, and recharges by itself.", @"\b[Ss]hields?\b"),
+        new("Armor", "hud/hold", "Every hit does that much less damage.", @"\b[Aa]rmor\b"),
+        new("Splash", "hud/attack", "Also damages units around the target.", @"\bSplash\b"),
+        new("Hidden", "hud/cloak", "Cannot be seen or attacked unless a Lookout is nearby.", @"\b([Hh]idden|[Ii]nvisible|[Cc]loaked|[Bb]urrowed)\b"),
+        new("Lookout", "ui/badge_sight", "Reveals hidden units nearby. Without one you cannot attack them.", @"(?<!Hooman )\bLookouts?\b"),
+        new("Rally point", "hud/rally", "New units go there on their own. To set it, select the building and right click a place.", @"\b[Rr]ally point\b"),
+        new("Add-on", "hud/land", "Built on the right side of a building. Unlocks more units or upgrades.", @"\b[Aa]dd-ons?\b"),
+        new("Hatchling", "hud/larva", "All Advent units hatch from them. {cell} gets a new one every 14 s, up to 3.", @"\b[Hh]atchlings?\b"),
+        new("Gloom", "", "Dark ground around Advent buildings. Advent builds on it, other factions cannot.", @"\bGloom\b"),
+        new("Power", "", "Most Promise buildings only work near {crystal}.", @"\b(?:[Nn]eeds|No|the|[Gg]ives) (power)\b"),
+        new("Mascots and machines", "", "Some abilities affect only mascots, others only machines. Some units are both.", @"\b(?:[Mm]ascot|[Mm]achine)s?\b(?! (?:Annex|Shop))"),
     ];
 
     private static readonly Regex[] Patterns = [.. All.Select(w => new Regex(w.Pattern, RegexOptions.Compiled))];
@@ -61,7 +61,7 @@ public static class Words
     }
 
     /// <summary>"a Rose Garden", "an Otomo Worker".</summary>
-    public static string A(string name) => ("AEIOU".Contains(name[0]) ? "an " : "a ") + name;
+    public static string A(string name) => name.StartsWith("The ") ? name : ("AEIOU".Contains(name[0]) ? "an " : "a ") + name;
     /// <summary>"the World Tree", but not "the The Cell".</summary>
     public static string The(string name) => name.StartsWith("The ") ? name : "the " + name;
 }

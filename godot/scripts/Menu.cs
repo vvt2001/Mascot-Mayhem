@@ -7,19 +7,24 @@ namespace HoloRts;
 /// <summary>Title, choice of map and faction, and help, in front of a battle that never ends.</summary>
 public partial class Menu(Main main) : PixelLayer
 {
-    private Control _title = null!, _maps = null!, _factions = null!, _help = null!, _saves = null!, _replays = null!, _settings = null!, _shade = null!, _logo = null!;
+    private Control _title = null!, _maps = null!, _factions = null!, _help = null!, _saves = null!, _replays = null!, _settings = null!, _lan = null!, _shade = null!, _logo = null!;
+    private RoomPage _room = null!;
     /// <summary>The three portraits on each faction card, which take turns through the whole roster.</summary>
     private readonly TextureRect[][] _heroes = [new TextureRect[3], new TextureRect[3], new TextureRect[3]];
     private Texture2D[][] _rosters = [];
     private int _shown = -1;
     private double _time;
     private float _shift = 0.2f;
-    /// <summary>Faction of the computer players. This and the rest of the choices are kept while the game runs.</summary>
-    private static int _opponent = Setup.Random;
+    /// <summary>Faction of each computer player by its number in the match, when it is an opponent and when it is an ally. This and the rest of the choices are kept while the game runs.</summary>
+    private static readonly int[] _foes = [.. Enumerable.Repeat(Setup.Random, 8)], _allies = [.. Enumerable.Repeat(Setup.Random, 8)];
     private static MapKind _map = MapKind.Duet;
     /// <summary>How many may play, if the map has room for so many.</summary>
     private static int _players = 8;
     private static bool _teams, _pets = true;
+    /// <summary>One choice for all opponents, and a button for each computer player where there are several.</summary>
+    private Control _every = null!, _seats = null!;
+    private readonly System.Collections.Generic.List<(Button Seat, int[] Side, int Player)> _bots = [];
+    private Button _first = null!;
     /// <summary>The map is chosen to look on, not to play.</summary>
     private bool _watching;
 
@@ -40,13 +45,15 @@ public partial class Menu(Main main) : PixelLayer
         Root.AddChild(_saves = new ArchivePage(main, false, () => Open("")) { Visible = false });
         Root.AddChild(_replays = new ArchivePage(main, true, () => Open("")) { Visible = false });
         Root.AddChild(_settings = new SettingsPage(() => Open("")) { Visible = false });
+        Root.AddChild(_lan = new SearchPage(main, Open) { Visible = false });
+        Root.AddChild(_room = new RoomPage(main, Open) { Visible = false });
         // On the right: in a small window the buttons reach down to the lower left corner.
         Label note = Ui.Text("Fan-made game, not affiliated with COVER Corp.", 1, Colors.White, HorizontalAlignment.Right);
         note.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color("150f2bb0"), ContentMarginLeft = 5, ContentMarginRight = 4, ContentMarginTop = 1, ContentMarginBottom = 2 });
         _title.AddChild(note);   // first, as the font belongs to its size
         note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 4);
         if (Journal.Crashed != "") _title.AddChild(Notice());
-        Open("");
+        Open(main.Lan != null ? "room" : "");
     }
 
     /// <summary>In the upper right corner, until the player has seen it.</summary>
@@ -56,7 +63,7 @@ public partial class Menu(Main main) : PixelLayer
         VBoxContainer box = Ui.Column(4);
         panel.AddChild(box);
         box.AddChild(Ui.Text("The game did not close\nproperly the last time", 1, Ui.Gold));
-        box.AddChild(Ui.Text("LOAD has the automatic saves", 1, Ui.Dim));
+        box.AddChild(Ui.Text("Automatic saves are under LOAD", 1, Ui.Dim));
         HBoxContainer line = Ui.Line(4);
         line.Alignment = BoxContainer.AlignmentMode.Center;
         box.AddChild(line);
@@ -67,15 +74,17 @@ public partial class Menu(Main main) : PixelLayer
         return panel;
     }
 
-    /// <summary>"maps", "watch", "factions", "help", "saves", "replays", "settings", or anything else for the title.</summary>
+    /// <summary>"maps", "watch", "factions", "help", "saves", "replays", "settings", "lan", "room", or anything else for the title.</summary>
     public void Open(string page)
     {
         _watching = page == "watch" || page == "factions" && _watching;
-        Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, "settings" => _settings, _ => _title };
+        Control open = page switch { "maps" or "watch" => _maps, "factions" => _factions, "help" => _help, "saves" => _saves, "replays" => _replays, "settings" => _settings, "lan" => _lan, "room" => _room, _ => _title };
+        if (open != _room && open != _lan) main.LeaveTable();
         if (open == _help) Turn(0);
-        foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays, _settings]) c.Visible = c == open;
+        foreach (Control c in (Control[])[_title, _maps, _factions, _help, _saves, _replays, _settings, _lan, _room]) c.Visible = c == open;
         _shade.Visible = !_title.Visible;
-        if (open is ArchivePage) return;   // it knows best what to light
+        if (open is ArchivePage or SearchPage or RoomPage) return;   // they know best what to light
+        if (open == _factions) { Seat(); _first.GrabFocus(); return; }
         Button[] buttons = [.. open.FindChildren("*", "Button", true, false).OfType<Button>().Where(b => !b.ToggleMode)];
         buttons[open == _maps ? (int)_map : 0].GrabFocus();
     }
@@ -96,7 +105,7 @@ public partial class Menu(Main main) : PixelLayer
     public override void _UnhandledInput(InputEvent ev)
     {
         if (_title.Visible || !ev.IsActionPressed("ui_cancel")) return;
-        Open(_factions.Visible ? "maps" : "");
+        if (_room.Visible) _room.Leave(); else Open(_factions.Visible ? "maps" : "");
         GetViewport().SetInputAsHandled();
     }
 
@@ -113,7 +122,7 @@ public partial class Menu(Main main) : PixelLayer
         page.AddChild(side);
         side.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.LeftWide);
         side.OffsetLeft = 18; side.OffsetRight = 18 + 266;
-        VBoxContainer box = Ui.Column(5);
+        VBoxContainer box = Ui.Column(3);
         side.AddChild(box);
         var texture = GD.Load<Texture2D>("res://art/ui/logo.png");
         var hold = new Control { CustomMinimumSize = texture.GetSize() + new Vector2(0, 8), MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -121,6 +130,7 @@ public partial class Menu(Main main) : PixelLayer
         box.AddChild(hold);
         box.AddChild(Ui.Text($"EARLY ACCESS {Version}", 1, Ui.Gold));
         box.AddChild(Ui.Button("PLAY", () => Open("maps"), 220));
+        box.AddChild(Ui.Button("LAN MULTIPLAYER", () => Open("lan"), 220));
         box.AddChild(Pair(("TUTORIAL", main.StartTutorial), ("WATCH AI VS AI", () => Open("watch"))));
         box.AddChild(Pair(("LOAD", () => Open("saves")), ("REPLAYS", () => Open("replays"))));
         box.AddChild(Pair(("HOW TO PLAY", () => Open("help")), ("SETTINGS", () => Open("settings"))));
@@ -135,7 +145,7 @@ public partial class Menu(Main main) : PixelLayer
     {
         HBoxContainer line = Ui.Line(4);
         line.Alignment = BoxContainer.AlignmentMode.Center;
-        foreach ((string text, System.Action run) in two) line.AddChild(Ui.Button(text, run, 108));
+        foreach ((string text, System.Action run) in two) line.AddChild(Ui.Button(text, run, 108));   // eight lines of them just fit into the smallest window
         return line;
     }
 
@@ -149,14 +159,14 @@ public partial class Menu(Main main) : PixelLayer
         HBoxContainer row = Ui.Line(6);
         row.Alignment = BoxContainer.AlignmentMode.Center;
         box.AddChild(row);
-        row.AddChild(MapCard(MapKind.Duet, "DUET", "Ladder map with\nthree lanes and\nfive bases each"));
-        row.AddChild(MapCard(MapKind.Quartet, "QUARTET", "A corner for each\nand one hill\nin the middle"));
-        row.AddChild(MapCard(MapKind.GrandLive, "GRAND LIVE", "The big melee:\nneighbours on\nboth sides"));
-        row.AddChild(MapCard(MapKind.Encore, "ENCORE", "Grand Live where\nPenlight never\nruns out"));
+        row.AddChild(MapCard(MapKind.Duet, "DUET", "A stage for two:\nthree lanes, five\nbases per side"));
+        row.AddChild(MapCard(MapKind.Quartet, "QUARTET", "Four corners, and\none hill in the\nmiddle to hold"));
+        row.AddChild(MapCard(MapKind.GrandLive, "GRAND LIVE", "Full stage: eight\nplayers, rivals on\nboth sides"));
+        row.AddChild(MapCard(MapKind.Encore, "ENCORE", "Grand Live with\nendless resources\nand 1000 supply"));
         VBoxContainer choices = Ui.Column(3);
         box.AddChild(choices);
         choices.AddChild(Ui.Choice("PETS", ["ON", "OFF"], _pets ? 0 : 1, i => _pets = i == 0));
-        choices.AddChild(Ui.Text("On maps for more than two", 1, Ui.Dim));
+        choices.AddChild(Ui.Text("On maps for more than 2 players:", 1, Ui.Dim));
         choices.AddChild(Ui.Choice("PLAYERS", ["2", "4", "6", "FULL"], _players / 2 - 1, i => _players = i * 2 + 2));
         choices.AddChild(Ui.Choice("RULES", ["FREE FOR ALL", "TWO TEAMS"], _teams ? 1 : 0, i => _teams = i == 1));
         box.AddChild(Ui.Button("BACK", () => Open(""), 110));
@@ -187,44 +197,91 @@ public partial class Menu(Main main) : PixelLayer
         return card;
     }
 
-    private Setup Choice(int mine, int theirs) => new(mine, theirs, _watching, _map, _players, _teams, Pets: _pets);
+    private Setup Choice(int mine, int theirs, int[]? others = null) => new(mine, theirs, _watching, _map, _players, _teams, Pets: _pets, Others: others);
+
+    /// <summary>How many play on the chosen map.</summary>
+    private static int Count => System.Math.Min(_players, MapData.PlayersOn(_map));
+    private static bool Ally(int player) => _teams && Count > 2 && player < Count / 2;
 
     private Control Factions()
     {
         var page = Ui.Cover(new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore });
-        VBoxContainer box = Ui.Column(6);
+        VBoxContainer box = Ui.Column(4);   // all of it has to fit into 640 x 360
         page.AddChild(box);
         box.AddChild(Ui.Text("CHOOSE YOUR FACTION", 2, Ui.Gold));
-        VBoxContainer choices = Ui.Column(3);
+        HBoxContainer choices = Ui.Line(12);
+        choices.Alignment = BoxContainer.AlignmentMode.Center;
         box.AddChild(choices);
-        choices.AddChild(Ui.Choice("RIVALS", ["ADVENT", "JUSTICE", "PROMISE", "RANDOM"], _opponent < 0 ? 3 : _opponent, i => _opponent = i == 3 ? Setup.Random : i, 300));
-        choices.AddChild(Ui.Choice("LEVEL", [.. System.Enum.GetNames<AiLevel>().Select(n => n.ToUpperInvariant())], (int)Main.Level, i => Main.Level = (AiLevel)i, 300));
-        HBoxContainer row = Ui.Line(8);
+        choices.AddChild(_every = Ui.Choice("ALL OPPONENTS", [.. Enumerable.Range(0, 4).Select(i => Ui.FactionName(i == 3 ? Setup.Random : i))], 3, i => { System.Array.Fill(_foes, i == 3 ? Setup.Random : i); Light(); }, 224, 82));
+        choices.AddChild(Ui.Choice("DIFFICULTY", [.. System.Enum.GetNames<AiLevel>().Select(n => n.ToUpperInvariant())], (int)Main.Level, i => Main.Level = (AiLevel)i, 224, 62));
+        HBoxContainer seats = Ui.Line(3);
+        seats.Alignment = BoxContainer.AlignmentMode.Center;
+        box.AddChild(_seats = seats);
+        HBoxContainer row = Ui.Line(6);
         box.AddChild(row);
-        row.AddChild(Card(0, "ADVENT", "The swarm that never stops", "Whole waves hatch at once\nWounds close on their own\nBurrow, ink clouds and curses"));
-        row.AddChild(Card(1, "JUSTICE", "Law, order and big guns", "Shoots from far away\nRepairs machines and buildings\nBarriers, artillery, Final Verdict"));
-        row.AddChild(Card(2, "PROMISE", "Few, proud and full of hope", "Shields that come back by themselves\nBuildings that arrive on their own\nStorms, stolen minds, stopped time"));
+        row.AddChild(Card(0, "ADVENT", "Escaped prisoners in great numbers", "Hatches whole waves at once\nUnits and buildings heal over time\nBurrowing, ink and curses"));
+        row.AddChild(Card(1, "JUSTICE", "Law and order at long range", "Strongest guns and artillery\nRepairs machines and buildings\nBarriers and the Final Verdict"));
+        row.AddChild(Card(2, "PROMISE", "Few and strong, led by the Council", "Shields that recharge over time\nBuildings that finish by themselves\nStorms, mind control, Time Stop"));
         box.AddChild(Ui.Button("BACK", () => Open("maps"), 110));
         return page;
     }
 
+    /// <summary>A button for every computer player of the chosen map, with the colour it will have. A click goes on to its next faction, a right click back to the one before.</summary>
+    private void Seat()
+    {
+        foreach (Node n in _seats.GetChildren()) { _seats.RemoveChild(n); n.QueueFree(); }
+        _bots.Clear();
+        int all = Count;
+        int[] colours = Main.SidesOf(new MatchStart(_map, 0, new int[all], Main.TeamsOf(all, _teams), []));
+        _every.GetChild<Label>(0).Text = all > 2 ? "ALL OPPONENTS" : "OPPONENT";
+        _seats.Visible = all > 2;
+        foreach (int[] side in (int[][])[_foes, _allies])
+        {
+            int[] who = [.. Enumerable.Range(1, all - 1).Where(p => Ally(p) == (side == _allies))];
+            if (who.Length == 0) continue;
+            Label title = Ui.Text(side == _foes ? "OPPONENTS" : who.Length > 1 ? "  ALLIES" : "  ALLY", 1, Ui.Gold);
+            title.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+            _seats.AddChild(title);
+            foreach (int p in who)
+            {
+                Button seat = Ui.Turner(66, by => { side[p] = Ui.Next(side[p] + 1, by, 4) - 1; Light(); });
+                seat.AddChild(new ColorRect { Color = Ui.Ink, Position = new Vector2(4, 5), Size = new Vector2(7, 10), MouseFilter = Control.MouseFilterEnum.Ignore });
+                seat.AddChild(new ColorRect { Color = Ui.Sides[colours[p]], Position = new Vector2(5, 6), Size = new Vector2(5, 8), MouseFilter = Control.MouseFilterEnum.Ignore });
+                _seats.AddChild(seat);
+                _bots.Add((seat, side, p));
+            }
+        }
+        Light();
+    }
+
+    /// <summary>Shows what is chosen. The choice for all is only lit while all opponents have the same.</summary>
+    private void Light()
+    {
+        foreach ((Button seat, int[] side, int p) in _bots) seat.Text = "  " + Ui.FactionName(side[p]);
+        int[] foes = [.. Enumerable.Range(1, Count - 1).Where(p => !Ally(p)).Select(p => _foes[p]).Distinct()];
+        Button[] options = [.. _every.GetChildren().OfType<Button>()];
+        for (int i = 0; i < options.Length; i++) options[i].SetPressedNoSignal(foes.Length == 1 && foes[0] == (i == 3 ? Setup.Random : i));
+    }
+
     private Control Card(int faction, string name, string motto, string traits)
     {
-        PanelContainer panel = Ui.Panel($"panel_{main.Data.Factions[faction].Id}", 9);
+        PanelContainer panel = Ui.Panel($"panel_{main.Data.Factions[faction].Id}", 8);
         VBoxContainer box = Ui.Column(4);
         panel.AddChild(box);
         // The logo of the generation, with the troops in front of its foot
-        var top = new Control { CustomMinimumSize = new Vector2(216, 158), MouseFilter = Control.MouseFilterEnum.Ignore };
+        var top = new Control { CustomMinimumSize = new Vector2(190, 150), MouseFilter = Control.MouseFilterEnum.Ignore };
         box.AddChild(top);
         var logo = GD.Load<Texture2D>($"res://art/ui/logo_{main.Data.Factions[faction].Id}.png");
-        top.AddChild(new TextureRect { Texture = logo, Position = new Vector2((216 - logo.GetWidth()) / 2, (116 - logo.GetHeight()) / 2), MouseFilter = Control.MouseFilterEnum.Ignore });
-        for (int i = 0; i < 3; i++) { top.AddChild(_heroes[faction][i] = Ui.Picture(null, 72)); _heroes[faction][i].Position = new Vector2(i * 72, 91); }
+        top.AddChild(new TextureRect { Texture = logo, Position = new Vector2((190 - logo.GetWidth()) / 2, (110 - logo.GetHeight()) / 2), MouseFilter = Control.MouseFilterEnum.Ignore });
+        for (int i = 0; i < 3; i++) { top.AddChild(_heroes[faction][i] = Ui.Picture(null, 72)); _heroes[faction][i].Position = new Vector2(i * 59, 83); }
         box.AddChild(Ui.Text(motto, 1, Ui.Gold));
         Label list = Ui.Text(traits, 1, new Color("e6e1ff"));
         list.AddThemeConstantOverride("line_spacing", 3);
         box.AddChild(list);
         box.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
-        box.AddChild(Ui.Button($"PLAY {name}", () => main.StartMatch(Choice(faction, _opponent))));
+        Button play = Ui.Button($"PLAY {name}", () => main.StartMatch(Choice(faction, Setup.Random, [.. Enumerable.Range(0, Count).Select(p => p == 0 ? faction : Ally(p) ? _allies[p] : _foes[p])])));
+        box.AddChild(play);
+        if (faction == 0) _first = play;
         return panel;
     }
 
@@ -273,17 +330,17 @@ public partial class Menu(Main main) : PixelLayer
         HBoxContainer two = Ui.Line(14);
         page.AddChild(two);
         two.AddChild(List(
-            (Ui.Keys("@left"), "Left click: choose who.\nTheir picture appears below."),
-            (Ui.Keys("@right"), "Right click: tell them what to do.\nGround, Penlight or an enemy: they know."),
-            (Small(f.Worker), "Workers fetch Penlight and Kirameki.\nThe more of them, the richer you are."),
-            (Art("hud/res_penlight", 14), "Spend it as fast as it comes in.\nWhat lies around wins nothing.")));
+            (Ui.Keys("@left"), "Left click: select a unit or building.\nIts orders appear at the lower right."),
+            (Ui.Keys("@right"), "Right click: give an order. The target\ndecides: move, harvest or attack."),
+            (Small(f.Worker), "Workers harvest Penlight and Kirameki.\nMore workers bring in more of both."),
+            (Art("hud/res_penlight", 14), "Spend Penlight as it comes in, on\nworkers, buildings and soldiers.")));
         two.AddChild(List(
-            (Art("hud/res_supply", 14), "Every unit needs room, called Supply.\nMake more before it runs out."),
-            (Ui.Keys("A then @left"), "Attack: go there and fight on the way.\nWith a right click they only walk."),
-            (Art("ui/badge_sight", 11), "It is dark where none of yours is.\nSend somebody to look what they are up to."),
-            (Small(f.Hq), "Destroy every enemy building to win.\nGo on building at home while you fight.")));
-        page.AddChild(Ui.Text("Sleeping pets carry gifts. Beat one, then touch the box it leaves. When a giant marks the ground, leave the mark.", 1, new Color("ffe9a8")));
-        page.AddChild(Ui.Text("Rest the mouse on a button in a match to see what it does, what it costs and its key.\nNever played a game like this? The TUTORIAL shows all of it, one step at a time.", 1, Ui.Dim));
+            (Art("hud/res_supply", 14), "Every unit uses Supply. Raise it\nbefore you reach the limit."),
+            (Ui.Keys("A then @left"), "Attack: move and fight on the way.\nAfter a right click they only move."),
+            (Art("ui/badge_sight", 11), "You only see around your own units and\nbuildings. Send a scout to the enemy."),
+            (Small(f.Hq), "Destroy every enemy building to win.\nKeep training at home while you fight.")));
+        page.AddChild(Ui.Text("Sleeping pets guard gifts. Beat one, then pick up the box it drops. When a giant marks the ground, leave the mark.", 1, new Color("ffe9a8")));
+        page.AddChild(Ui.Text("In a match, rest the mouse on a button to see its effect, its cost and its key.\nNew to real-time strategy? The TUTORIAL teaches all of this step by step.", 1, Ui.Dim));
         return page;
 
         static Control List(params (Control Picture, string Text)[] lines)
@@ -307,10 +364,10 @@ public partial class Menu(Main main) : PixelLayer
     private Control Controls()
     {
         HBoxContainer row = Ui.Line(12);
-        row.AddChild(Keys(("@left", "Choose somebody"), ("@left @box", "Drag a box: choose all in it"), ("@left @twice", "All of this kind in sight"), ("Shift + @left", "Add one, or take one out"), ("@right", "Go, attack, harvest"),
-            ("A then @left", "Go and attack on the way"), ("@wheel @around", "Hold and drag: move the view"), ("@wheel @turn", "Closer, farther"), ("@edge", "At the edge: move the view")));
-        row.AddChild(Keys(("@arrows", "Move the view"), ("Backspace", "To your base"), ("Space", "To the last alarm"), ("Ctrl + 1", "Make group 1, up to 0"), ("Shift + 1", "Add to group 1"), ("1", "Choose group 1"), ("1 then 1", "Go to group 1")));
-        row.AddChild(Keys(("B", "Buildings"), ("V", "More buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Orders in a row"), ("F1", "Pets of this match"), ("F2", "Call the Ancient One"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
+        row.AddChild(Keys(("@left", "Select"), ("@left @box", "Drag a box: select all inside"), ("@left @twice", "Select all of its kind"), ("Shift + @left", "Add or remove one"), ("@right", "Move, attack, harvest"),
+            ("A then @left", "Attack, fight on the way"), ("@wheel @around", "Hold and drag: move the camera"), ("@wheel @turn", "Zoom in and out"), ("@edge", "At the edge: move the camera")));
+        row.AddChild(Keys(("@arrows", "Move the camera"), ("Backspace", "Go to your base"), ("Space", "Go to the last alert"), ("Ctrl + 1", "Form group 1 (keys 1 to 0)"), ("Shift + 1", "Add to group 1"), ("1", "Select group 1"), ("1 then 1", "Go to group 1"), ("Enter", "Chat in LAN matches")));
+        row.AddChild(Keys(("B", "Basic buildings"), ("V", "Advanced buildings"), ("S", "Stop"), ("H", "Hold position"), ("P", "Patrol"), ("Shift", "Queue orders"), ("F1", "Pets in this match"), ("F2", "Call the Ancient One"), ("Esc", "Cancel, menu"), ("F5", "Quick save"), ("F11", "Full screen")));
         return row;
     }
 
@@ -332,22 +389,10 @@ public partial class Menu(Main main) : PixelLayer
                 VBoxContainer text = Ui.Column(0);
                 line.AddChild(text);
                 text.AddChild(Ui.Text(w.Name, 1, Words.Lit, HorizontalAlignment.Left));
-                text.AddChild(Ui.Text(Broken(Words.About(w, main.Data, -1), 262), 1, new Color("e6e1ff"), HorizontalAlignment.Left));
+                text.AddChild(Ui.Text(Ui.Broken(Words.About(w, main.Data, -1), 262), 1, new Color("e6e1ff"), HorizontalAlignment.Left));
             }
         }
         return two;
-
-        // By hand, because the page has to know its size before it is shown
-        static string Broken(string text, float width)
-        {
-            string all = "", line = "";
-            foreach (string word in text.Split(' '))
-            {
-                if (line != "" && Ui.Theme.DefaultFont.GetStringSize($"{line} {word}", HorizontalAlignment.Left, -1, 10).X > width) { all += line + "\n"; line = word; }
-                else line = line == "" ? word : $"{line} {word}";
-            }
-            return all + line;
-        }
     }
 
     private static Control Keys(params (string Keys, string Does)[] keys)

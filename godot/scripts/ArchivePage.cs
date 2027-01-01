@@ -72,7 +72,7 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
         foreach (Archive.Entry e in _all) _rows.AddChild(Row(e, group));
         if (_all.Count == 0)
         {
-            Label none = Ui.Text(replays ? "\n\nEvery match you play or watch\nis recorded here by itself." : "\n\nNothing saved yet.\n\nThe game saves by itself every\nthree minutes and when you leave.\nF5 or SAVE GAME saves at once.", 1, Ui.Dim);
+            Label none = Ui.Text(replays ? "\n\nNo replays yet.\n\nEvery match you play or watch\nis recorded automatically." : "\n\nNo saved games yet.\n\nThe game saves automatically every\nthree minutes and when you leave.\nF5 or SAVE GAME saves at once.", 1, Ui.Dim);
             none.AddThemeConstantOverride("line_spacing", 3);
             _rows.AddChild(none);
         }
@@ -93,7 +93,7 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
             _ => Archive.Result(main.Data, i) switch { "VICTORY" => ("WON", Ui.Gold), "DEFEAT" => ("LOST", new Color("ff8a7a")), "DRAW" => ("DRAW", Ui.Dim), "NOT FINISHED" => ("LEFT", Ui.Dim), _ => ("SEEN", new Color("8fd8ff")) },
         };
         Put(tag, 6, 3, 44, e.Fits ? color : Ui.Dim);
-        Put(i.Name != "" ? i.Name : Archive.Sides(main.Data, i.Start), 52, 3, 150, e.Fits ? Colors.White : Ui.Dim);
+        Put(i.Name != "" ? i.Name : Archive.Sides(main.Data, i.Start, i.Human), 52, 3, 150, e.Fits ? Colors.White : Ui.Dim);
         Put(Archive.Clock(i.Ticks), 0, 3, ListWidth - 20, e.Fits ? Colors.White : Ui.Dim, HorizontalAlignment.Right);
         Put(Archive.MapName(i.Start.Map), 52, 15, 100, Ui.Dim);
         Put(When(i.Written), 0, 15, ListWidth - 20, Ui.Dim, HorizontalAlignment.Right);
@@ -123,22 +123,23 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
         _delete.Text = "DELETE";
         if (e == null) return;
         MatchInfo i = e.Info;
-        _head.Text = i.Name != "" ? i.Name : Archive.Sides(main.Data, i.Start);
+        _head.Text = i.Name != "" ? i.Name : Archive.Sides(main.Data, i.Start, i.Human);
         var image = new Image();
         _picture.Texture = i.Picture.Length > 0 && image.LoadPngFromBuffer(i.Picture) == Error.Ok ? ImageTexture.CreateFromImage(image) : Minimap.Portrait(MapData.Of(i.Start.Map));
         foreach (Node n in _players.GetChildren()) { _players.RemoveChild(n); n.QueueFree(); }
-        int[] sides = Main.SidesOf(i.Start);
+        int[] sides = Main.SidesOf(i.Start, i.Human);
+        string[]? names = Main.SetupOf(i).Names;
         for (int p = 0; p < i.Start.Factions.Length; p++)
         {
             HBoxContainer line = Ui.Line(4);
             line.AddChild(new ColorRect { Color = Ui.Sides[sides[p]], CustomMinimumSize = new Vector2(8, 8), SizeFlagsVertical = SizeFlags.ShrinkCenter });
             line.AddChild(Ui.Text(main.Data.Factions[i.Start.Factions[p]].Name, 1, Colors.White, HorizontalAlignment.Left));
-            line.AddChild(Ui.Text(!i.Watched && p == i.Human ? "you" : i.Start.Levels[p] >= 0 ? ((AiLevel)i.Start.Levels[p]).ToString().ToLowerInvariant() : "", 1, Ui.Dim, HorizontalAlignment.Left));
+            line.AddChild(Ui.Text(!i.Watched && p == i.Human ? "you" : i.Start.Levels[p] >= 0 ? ((AiLevel)i.Start.Levels[p]).ToString().ToLowerInvariant() : names?.ElementAtOrDefault(p) ?? "", 1, Ui.Dim, HorizontalAlignment.Left));
             _players.AddChild(line);
         }
         string result = Archive.Result(main.Data, i);
         _about.Text = $"{Archive.MapName(i.Start.Map)}, {Archive.Clock(i.Ticks)}\n{When(i.Written)}{(result != "" ? "\n" + result : "")}";
-        _trouble.Text = e.Fits ? "" : "Made with another version of the\ngame, whose rules were different.";
+        _trouble.Text = e.Fits ? "" : "Made with another version of the\ngame. It cannot be opened.";
         _open.Disabled = !e.Fits;
     }
 
@@ -152,7 +153,7 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
         }
         catch (Exception x)
         {
-            _trouble.Text = x is IOException or UnauthorizedAccessException ? x.Message : "This file cannot be opened.\nThe reason is in the log.";
+            _trouble.Text = x is IOException or UnauthorizedAccessException ? x.Message : "This file cannot be opened.\nDetails are in the log.";
             Journal.Trouble("while opening a file", x);
         }
     }

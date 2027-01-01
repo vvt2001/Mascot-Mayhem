@@ -4,7 +4,7 @@ using System.Numerics;
 using static Shape;
 
 /// <summary>Who helps the giants with their skills, and what they turn into. They use the rows of the sheets in their own way:
-/// what comes out of the ground does so in the moving rows, and what holds somebody does it in the attacking ones.</summary>
+/// what comes up out of the ground or a gate does so in the moving rows, and what holds somebody does it in the attacking ones.</summary>
 public static partial class Mascots
 {
     public static Pet[] Helpers =>
@@ -53,38 +53,39 @@ public static partial class Mascots
         s.Ball(-0.03f, y, 0, 0.055f, core);
     }
 
-    private static void Broken(Shape s, float wide, int n)
-    {
-        Mat earth = M(0x6b4a34), clod = M(0x8a6444);
-        for (int i = 0; i < n; i++) { float a = i * MathF.Tau / n + 0.3f, r = wide + i % 3 * 0.04f; s.Egg(MathF.Cos(a) * r, 0.03f, MathF.Sin(a) * r, 0.11f, 0.07f + i % 2 * 0.04f, 0.10f, i % 2 == 0 ? earth : clod); }
-    }
+    /// <summary>First the gate opens, then the arm comes out of it. Read backwards: the arm slips back and the gate shuts.</summary>
+    private static (float Open, float Grown) Coming(Motion m) => m.Act == Act.Walk ? (MathF.Min(1, 0.35f + m.T * 2.4f), Math.Clamp((m.T - 0.12f) / 0.70f, 0, 1)) : (1, 1);
 
-    /// <summary>One arm that sways and lets nobody by. In the moving rows it comes out of the ground, in the attacking ones four thin arms are closed around somebody.</summary>
+    /// <summary>One arm that sways and lets nobody by. In the moving rows it comes out of its gate, in the attacking ones four thin arms, each out of a small gate in the air, are closed around somebody.</summary>
     private static void GraspingArm(Shape s, Motion m)
     {
         if (m.Act == Act.Attack)
         {
-            Broken(s, 0.52f, 10);
-            s.Ring(V(0, 0.05f, 0), V(0, 1, 0), 0.50f, 0.03f, Glow(0xb98cff));
             float grip = 6 * MathF.Sin(m.T * MathF.Tau);
-            for (int i = 0; i < 4; i++) AncientArm(s, 45 + i * 90, 0.50f, 0.98f + i % 2 * 0.12f, t => 96 + grip + 118 * t * t, 0.115f);
+            for (int i = 0; i < 4; i++)
+            {
+                float high = 0.30f + i % 2 * 0.06f;
+                s.In(Turn(0, 0, 24) * Move(0.52f, high, 0) * Turn(0, -45 - i * 90, 0), () => VoidGate(s, 0.19f, m.T));
+                AncientArm(s, 45 + i * 90, 0.52f, high - 0.02f, 0.86f + i % 2 * 0.10f, t => 104 + grip + 122 * t * t, 0.105f);
+            }
             return;
         }
-        float grown = m.Act == Act.Walk ? 0.12f + 0.88f * MathF.Min(1, m.T * 1.2f) : 1, sway = 14 * m.Sway();
-        Broken(s, 0.26f, 7);
-        s.Ring(V(0, 0.04f, 0), V(0, 1, 0), 0.22f, 0.035f, Glow(0xb98cff));
-        AncientArm(s, 0, 0, 1.45f * grown, t => 88 + sway * t + (70 - sway) * t * t - 150 * t * t * t * t, 0.19f * (0.5f + 0.5f * grown));
+        (float open, float grown) = Coming(m);
+        float sway = 14 * m.Sway(), up = HoveringGate(s, 0.33f, 0.22f, m.T, open);
+        if (grown > 0) AncientArm(s, 0, 0, up, 1.36f * grown, t => 88 + sway * t + (70 - sway) * t * t - 150 * t * t * t * t, 0.19f * (0.5f + 0.5f * grown));
     }
 
     /// <summary>One of the four that fight for Takodachi: thick, with an eye that looks where it strikes.</summary>
     private static void BigArm(Shape s, Motion m)
     {
-        float grown = m.Act == Act.Walk ? 0.10f + 0.90f * MathF.Min(1, m.T * 1.2f) : 1, sway = 9 * m.Sway();
-        Broken(s, 0.40f, 10);
-        s.Ring(V(0, 0.05f, 0), V(0, 1, 0), 0.34f, 0.05f, Glow(0xb98cff));
-        AncientArm(s, 0, 0, (1.55f + m.Hit * 0.25f) * grown, t => m.Hit > 0 ? 118 - 205 * t * (1.25f - 0.6f * t) * m.Hit : m.Wind > 0 ? 92 + 62 * t + 40 * t * t : 84 + sway * t + (44 - sway) * t * t - 150 * t * t * t * t, 0.27f * (0.5f + 0.5f * grown));
-        for (int side = -1; side <= 1; side += 2) AncientArm(s, side * 118, 0.24f, 0.60f * grown, t => 70 + sway * side * t + 60 * t * t, 0.10f);
-        if (grown > 0.6f) { s.Ball(0.17f, 0.42f, 0, 0.13f, M(0xf6ecd2)); s.Ball(0.25f, 0.42f, 0, 0.075f, Glow(0xffb45e)); s.Ball(0.305f, 0.42f, 0, 0.035f, M(0x1f1630)); }
+        (float open, float grown) = Coming(m);
+        float sway = 9 * m.Sway(), up = HoveringGate(s, 0.48f, 0.24f, m.T, open), eye = up + 0.44f;
+        if (grown > 0)
+        {
+            AncientArm(s, 0, 0, up, (1.50f + m.Hit * 0.55f) * grown, t => m.Hit > 0 ? 118 - 290 * t * (1.25f - 0.6f * t) * m.Hit : m.Wind > 0 ? 92 + 62 * t + 40 * t * t : 84 + sway * t + (44 - sway) * t * t - 150 * t * t * t * t, 0.27f * (0.5f + 0.5f * grown));
+            for (int side = -1; side <= 1; side += 2) AncientArm(s, side * 118, 0.26f, up, 0.58f * grown, t => 70 + sway * side * t + 60 * t * t, 0.10f);
+        }
+        if (grown > 0.6f) { s.Ball(0.17f, eye, 0, 0.13f, M(0xf6ecd2)); s.Ball(0.25f, eye, 0, 0.075f, Glow(0xffb45e)); s.Ball(0.305f, eye, 0, 0.035f, M(0x1f1630)); }
         if (m.Hit > 0.75f) for (int i = -2; i <= 2; i++) s.Gem(1.25f - MathF.Abs(i) * 0.08f, 0.12f, i * 0.17f, 0.08f, 0.17f, 0.08f, _ => Glow(0xd9a2ff));
         s.Muzzle = V(1.2f, 0.2f, 0);
     }

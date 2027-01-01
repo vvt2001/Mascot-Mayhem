@@ -9,7 +9,8 @@ public enum AiLevel { Easy, Normal, Hard, Insane }
 /// <summary>
 /// Prototype opponent. Plays by issuing commands like a person does.
 /// It does cheat on information: it always knows where the nearest enemy building is.
-/// Easy and Normal play the same game more slowly and more modestly. Only Insane gets extra income, see Handicap.
+/// Easy and Normal play the same game more slowly and more modestly, and Easy sends ones and twos for a long time before its first real attack.
+/// Only Insane gets extra income, see Handicap.
 /// </summary>
 public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
 {
@@ -23,14 +24,20 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
     private readonly int _player = player;
     private readonly Skill _skill = level switch
     {
-        AiLevel.Easy => new(40, 9, 13, 1, 1, 36, 10, 4, 8, false),
+        AiLevel.Easy => new(40, 9, 13, 1, 1, 36, 6, 3, 15, false, 5, 4),
         AiLevel.Normal => new(20, 12, 20, 1, 2, 90, 30, 10, 7, true),
-        _ => new(10, 18, 48, 9, 3, Sim.MaxSupplyHalves, 50, 20, 0, true),
+        _ => new(10, 18, 48, 9, 3, int.MaxValue, 50, 20, 0, true),   // as many as the supply of the map allows
     };
 
     /// <summary>Every: ticks between two looks at the game. ArmyCap: in half supply. FirstWave, WaveStep: supply of the first attack
-    /// and how much each later one grows. Peace: minutes before it. Tricks: uses abilities.</summary>
-    private readonly record struct Skill(int Every, int WorkersPerBase, int Workers, int ExtraBases, int UpgradeLevels, int ArmyCap, int FirstWave, int WaveStep, int Peace, bool Tricks);
+    /// and how much each later one grows. Peace: minutes before it. Tricks: uses abilities. Raids: the minute from which single fighters come before
+    /// the first attack (0: none), and then the army is never larger than the next attack. Rest: minutes between two attacks.</summary>
+    private readonly record struct Skill(int Every, int WorkersPerBase, int Workers, int ExtraBases, int UpgradeLevels, int ArmyCap, int FirstWave, int WaveStep, int Peace, bool Tricks, int Raids = 0, int Rest = 0);
+
+    /// <summary>A raid: two minutes after the last one, one fighter for the first two times and then two (but only one of a strong kind), for so many seconds of fighting.</summary>
+    private const int RaidEvery = 2, RaidAlone = 2, RaidSeconds = 7;
+    private readonly List<int> _raiders = [];
+    private int _raids, _nextRaid, _raidEnd;
 
     /// <summary>What a player of this level gets on top of every trip of its workers, in percent.</summary>
     public static int Handicap(AiLevel level) => level == AiLevel.Insane ? 50 : 0;
@@ -61,7 +68,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
 
         _army.Clear(); _idle.Clear(); _workers.Clear(); _refineries.Clear(); _producers.Clear(); _hatching.Clear(); _casters.Clear(); _makers.Clear(); _power.Clear();
         _larvae = 0;
-        int minerals = p.Minerals, gas = p.Gas, gasKept = 0, armySupply = 0, workersComing = 0, coming = 0;   // coming: more places to train at
+        int minerals = p.Minerals, gas = p.Gas, gasKept = 0, armySupply = 0, workersComing = 0, coming = 0, recruits = 0;   // coming: more places to train at, recruits: supply of the fighters on their way
         Entity? hq = null, dark = null;
         Span<int> count = stackalloc int[sim.Data.Entities.Length];
         Span<int> done = stackalloc int[sim.Data.Entities.Length];
@@ -70,6 +77,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             Entity e = sim.Entities[i];
             if (!e.Alive || e.Owner != _player) continue;
             count[e.MorphTo != 0 ? e.MorphTo : e.Def.Index]++;
+            if (e.MorphTo != 0 && Def(e.MorphTo).Armed && e.IsUnit) recruits += Def(e.MorphTo).SupplyHalves;
             if (e.IsBuilding)
             {
                 if (e.Complete) done[e.Def.Index]++;
@@ -86,6 +94,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                 {
                     if (t == f.Worker) workersComing++;
                     else if (t == f.Supply) count[t]++;
+                    else if (Def(t).Armed) recruits += Def(t).SupplyHalves * Def(t).Count;
                 }
                 if (!e.Complete && f.BuilderStays && e.Def.AddonOf < 0 && !HasBuilder(sim, e) && Helper(sim, e.Pos) is { } h)
                     output.Add(new Command { Player = _player, Type = CommandType.Resume, Units = [h.Id], Target = e.Id });
@@ -172,7 +181,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
 
             EntityDef supply = Def(f.Supply);
             int slack = p.SupplyCap - p.SupplyUsed, incoming = (count[f.Supply] - done[f.Supply]) * supply.ProvidesHalves;
-            bool cramped = p.SupplyCap + incoming < Sim.MaxSupplyHalves && slack + incoming < (workers < 13 ? 6 : hatchery ? 4 + 8 * readyBases : 4 + 4 * _producers.Count + 6 * readyBases);
+            bool cramped = p.SupplyCap + incoming < sim.MaxSupplyHalves && slack + incoming < (workers < 13 ? 6 : hatchery ? 4 + 8 * readyBases : 4 + 4 * _producers.Count + 6 * readyBases);
             if (dark != null && !powering && FindPower(sim, dark, supply, out int px, out int py)) { saving |= !Place(supply, px, py); powering = true; }
             else if (cramped) saving |= supply.Kind == EntityKind.Building ? !TryBuild(f.Supply) : !Hatch(f.Supply);
 
@@ -228,7 +237,9 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             if (saving && minerals < 200 && armySupply > 8) return;
             if (armySupply < 12 || Threat(sim) != null) reserve = 0;
 
-            if (armySupply >= _skill.ArmyCap) return;
+            bool small = _skill.Raids > 0;
+            int room = small ? Math.Min(_skill.ArmyCap, 2 * (_skill.FirstWave + _skill.WaveStep * _wave)) - recruits : _skill.ArmyCap;
+            if (armySupply >= room) return;
 
             // Factories before barracks: the cheap ones would eat all the money.
             for (int k = _producers.Count - 1; k >= 0; k--)
@@ -249,6 +260,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                     if (Def(pick).Armed && Def(other).Armed && Answer(sim, Def(other)) > Answer(sim, Def(pick)) && count[other] <= 3 + 2 * count[pick]) pick = other;
                     if (minerals - reserve < Def(pick).Cost) { if (!e.Def.Larvae && Def(pick).Cost > 75) reserve += Def(pick).Cost; break; }
                     Train(e, pick);
+                    if (small && armySupply >= (room -= Def(pick).SupplyHalves * Def(pick).Count)) return;
                     if (!e.Def.Larvae) break;
                 }
             }
@@ -377,13 +389,14 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                 if (free.Count > 0) AttackMove(free, threat.Pos);
                 return;
             }
+            if (_skill.Raids > 0) Raid();
             // With no economy left the army will never grow, so waiting for a bigger wave would stall the match.
             if (_attacking && _army.Count > 0 && Objective(sim) == null) _attacking = false;
             int goal = hq == null || _workers.Count == 0 ? 1 : Math.Min(2 * (_skill.FirstWave + _skill.WaveStep * _wave), Math.Min(280, _skill.ArmyCap));
             // An army that waited for minutes will not get much bigger any more.
             if (sim.Tick - _lastWave > (armySupply >= 16 ? 10 : 16) * 60 * Sim.TicksPerSecond) goal = Math.Min(goal, armySupply);
             if (_attacking) _lastWave = sim.Tick;
-            if (!_attacking && sim.Tick >= _skill.Peace * 60 * Sim.TicksPerSecond && (armySupply >= goal || p.SupplyUsed >= Sim.MaxSupplyHalves - 12))
+            if (!_attacking && sim.Tick >= _skill.Peace * 60 * Sim.TicksPerSecond && (_wave == 0 || sim.Tick - _lastWave >= _skill.Rest * 60 * Sim.TicksPerSecond) && (armySupply >= goal || p.SupplyUsed >= sim.MaxSupplyHalves - 12))
             {
                 _attacking = true;
                 _quarry = 0;
@@ -405,6 +418,39 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                 _idle.RemoveAll(id => (sim.Get(id)!.Pos - g).LengthSquared < Fix.FromInt(64));
                 if (_idle.Count > 0) AttackMove(_idle, g);
             }
+        }
+
+        // One or two of the cheapest fighters look for trouble and go home again. Somebody new learns what they do, and loses little.
+        void Raid()
+        {
+            int minute = 60 * Sim.TicksPerSecond;
+            _raiders.RemoveAll(id => sim.Get(id) == null);
+            if (_raiders.Count > 0)
+            {
+                if (_raidEnd == 0 && _raiders.Exists(id => sim.Get(id)!.Target != 0)) _raidEnd = sim.Tick + RaidSeconds * Sim.TicksPerSecond;
+                bool over = _raidEnd != 0 && sim.Tick >= _raidEnd;
+                if (!over && _raiders.Exists(id => sim.Get(id)!.Order.Type != OrderType.None)) return;
+                (int gx, int gy) = sim.Map.Gather[p.Start];
+                output.Add(new Command { Player = _player, Type = CommandType.Move, Units = [.. _raiders], Pos = Sim.CellCenter(gx, gy) });
+                _idle.RemoveAll(_raiders.Contains);
+                _raiders.Clear();
+                return;
+            }
+            if (_attacking || _wave > 0 || sim.Tick < Math.Max(_skill.Raids * minute, _nextRaid) || sim.Tick >= (_skill.Peace - 1) * minute) return;
+            _picks.Clear();
+            foreach (int id in _idle) if (sim.Get(id) is { Def: { Weapon: not null, Flying: false, Energy: false, Veils: false, SupplyHalves: <= 4 } }) _picks.Add(id);
+            if (_picks.Count == 0) return;
+            _picks.Sort((a, b) => (Price(a), a).CompareTo((Price(b), b)));
+            _raiders.Add(_picks[0]);
+            if (_raids >= RaidAlone && _picks.Count > 1 && sim.Get(_picks[0])!.Def.SupplyHalves + sim.Get(_picks[1])!.Def.SupplyHalves <= 4) _raiders.Add(_picks[1]);
+            _picks.Clear();
+            _raids++;
+            _nextRaid = sim.Tick + RaidEvery * minute;
+            _raidEnd = 0;
+            ChoosePrey(sim);
+            if (Objective(sim) is { } at) AttackMove(_raiders, at.Pos);
+            _idle.RemoveAll(_raiders.Contains);
+            int Price(int id) => sim.Get(id)!.Def is var d ? d.Cost + d.Gas : 0;
         }
 
         void AttackMove(List<int> units, FixVec2 pos)

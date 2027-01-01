@@ -12,7 +12,7 @@ public partial class Console
     /// <summary>The first look at the pets of the match goes away by itself.</summary>
     private const int Greeting = 30 * GameSim.TicksPerSecond;
     private const int PetRow = 32, BoxHeight = Slot + 11;
-    private const string HowTo = "Beat it, then touch the box it leaves";
+    private const string HowTo = "Beat it, then pick up the box it drops";
     private bool _petList, _tipBelow;
     /// <summary>What lies over the game there and keeps clicks from going through.</summary>
     private readonly List<Rect2> _petAreas = [];
@@ -80,18 +80,18 @@ public partial class Console
             int own = Sim.Camps.FindIndex(c => c.Side >= 0 && (main.Demo || c.Side == Sim.Players[main.Human].Start));
             PetDef p = kinds[own >= 0 ? Sim.Camps[own].Kind : next];
             string body = $"{p.Gift}: {p.Tip}\n{HowTo}";
-            if (own >= 0) One(p, "here", Good, $"{(main.Demo ? "It sleeps near every base" : "It sleeps near your base")}\n{body}\nNext: {kinds[next].Name} in {Countdown(Sim.NextSmallIn)}", Sim.Camps[own].At);
-            else One(p, Countdown(Sim.NextSmallIn), Text, $"The next one, near every base\n{body}");
+            if (own >= 0) One(p, "here", Good, $"{(main.Demo ? "Asleep near every base" : "Asleep near your base")}\n{body}\nNext: {kinds[next].Name} in {Countdown(Sim.NextSmallIn)}", Sim.Camps[own].At);
+            else One(p, Countdown(Sim.NextSmallIn), Text, $"Next pet, near every base\n{body}");
         }
         if (Sim.GiantKinds.Count == 0) return x;
         int here = Sim.Camps.FindIndex(c => c.Side < 0), box = Sim.Boxes.FindIndex(b => kinds[b.Kind].Giant);
-        if (box >= 0) One(kinds[Sim.Boxes[box].Kind], "box!", Fair, $"Its box is waiting\nStand at it for {main.Data.Pets.BoxOpens / GameSim.TicksPerSecond} s without an enemy there", Sim.Boxes[box].At);
-        else if (here >= 0) One(kinds[Sim.Camps[here].Kind], "here", Good, $"A giant for everybody\n{Gift(Sim.Camps[here].Kind)}\n{HowTo}", Sim.Camps[here].At);
-        else if (Sim.Coming >= 0) One(kinds[Sim.Coming], Countdown(Sim.ComingIn), Fair, $"A giant on its way to the marked place\n{Gift(Sim.Coming)}\n{HowTo}", Sim.ComingAt);
+        if (box >= 0) One(kinds[Sim.Boxes[box].Kind], "box!", Fair, $"Its box is unclaimed\nStand at it for {main.Data.Pets.BoxOpens / GameSim.TicksPerSecond} s with no enemy next to it", Sim.Boxes[box].At);
+        else if (here >= 0) One(kinds[Sim.Camps[here].Kind], "here", Good, $"Giant pet, open to all sides\n{Gift(Sim.Camps[here].Kind)}\n{HowTo}", Sim.Camps[here].At);
+        else if (Sim.Coming >= 0) One(kinds[Sim.Coming], Countdown(Sim.ComingIn), Fair, $"Giant pet, arriving at the marked place\n{Gift(Sim.Coming)}\n{HowTo}", Sim.ComingAt);
         else if (Sim.ComingIn is > 0 and < int.MaxValue / 2)
         {
             Rect2 at = PetBox(x, y, "pets/box_big_small", Countdown(Sim.ComingIn), Text, dark: true);
-            if (Hover(at)) PointBelow(new Tip("The next giant", $"{string.Join(", ", Sim.GiantKinds.Select(k => kinds[k].Name))}\nEverybody hears which one, and where, {main.Data.Pets.Notice / GameSim.TicksPerSecond} s before"), at);
+            if (Hover(at)) PointBelow(new Tip("Next giant pet", $"{string.Join(", ", Sim.GiantKinds.Select(k => kinds[k].Name))}\nAnnounced {main.Data.Pets.Notice / GameSim.TicksPerSecond} s before it arrives"), at);
             x += Slot + 2;
         }
         return x;
@@ -124,12 +124,13 @@ public partial class Console
             int left = me.Gifts[p.Index];
             bool kept = left == GameSim.ForGood;
             Rect2 box = PetBox(x, y, PetPicture(p), kept ? "always" : Countdown(left), kept ? Fair : left < 10 * GameSim.TicksPerSecond ? Poor : Good, kept);
-            if (Hover(box)) PointBelow(new Tip(p.Gift, $"{p.Tip}\n{Lasts(left)}"), box);
+            if (Hover(box)) PointBelow(new Tip(p.Gift, GiftText(p, left)), box);
             x += Slot + 2;
         }
     }
 
-    private static string Lasts(int left) => left == GameSim.ForGood ? "For the rest of the match" : $"Still {Countdown(left)}";
+    /// <summary>What a gift does and how long it still lasts. The text of one that stays already says so.</summary>
+    internal static string GiftText(PetDef p, int left) => left == GameSim.ForGood ? p.Tip : $"{p.Tip}\n{(left != 0 ? $"{Countdown(left)} left" : "Not used yet")}";
 
     /// <summary>A line for every other side that has something.</summary>
     private void OtherGifts(float y)
@@ -154,7 +155,7 @@ public partial class Console
                 var at = new Rect2(x, y + 1, 16, 16);
                 if (left == GameSim.ForGood) DrawRect(at, Fair, false, 1);
                 DrawTextureRect(Picture(PetPicture(k)), new Rect2(x + 1, y + 2, 14, 14), false, left > 0 && left < 10 * GameSim.TicksPerSecond && left / 6 % 2 == 0 ? new Color(0.5f, 0.45f, 0.6f) : Colors.White);
-                if (Hover(at)) PointBelow(new Tip($"{Ui.SideNames[main.SideOf(owner.Id)]}: {k.Gift}", $"{k.Tip}\n{(left != 0 ? Lasts(left) : "Not used yet")}"), at);
+                if (Hover(at)) PointBelow(new Tip($"{main.NameOf(owner.Id)}: {k.Gift}", GiftText(k, left)), at);
                 x += 17;
             }
             y += 20;
@@ -168,7 +169,7 @@ public partial class Console
         var panel = new Rect2(3, y, n * 31 + 19, 55);
         Frame(_look + "_screen", panel);
         _petAreas.Add(panel);
-        Write("PETS OF THIS MATCH", panel.Position.X + 6, y + 6, Fair);
+        Write("PETS IN THIS MATCH", panel.Position.X + 6, y + 6, Fair);
         Write("GIANTS", panel.Position.X + 13 + Sim.SmallKinds.Count * 31, y + 6, Fair);
         float x = panel.Position.X + 6;
         foreach (List<int> group in new[] { Sim.SmallKinds, Sim.GiantKinds })
@@ -194,7 +195,7 @@ public partial class Console
         Frame(_look + "_screen", panel);
         _petAreas.Add(panel);
         Column(3, "NEAR EVERY BASE", $"every {main.Data.Pets.Every / GameSim.TicksPerSecond / 60} min", Sim.SmallKinds, Sim.NextSmall);
-        Column(3 + half, "GIANTS FOR EVERYBODY", "point at one for its skills", Sim.GiantKinds, Sim.Coming);
+        Column(3 + half, "GIANTS", "point at one for its skills", Sim.GiantKinds, Sim.Coming);
 
         void Column(float left, string title, string when, List<int> list, int next)
         {
@@ -208,7 +209,7 @@ public partial class Console
                 var row = new Rect2(left + 5, top, half - 8, PetRow - 1);
                 bool hot = p.Skills.Length > 0 && Hover(row);
                 Frame(_look + (hot ? "_slot_on" : "_slot"), new Rect2(left + 5, top, 30, 30));
-                if (hot) PointBelow(new Tip($"What {p.Name} does", string.Join("\n", p.Skills.Select(s => $"{s.Name.ToUpperInvariant()}{(s.Last ? " (once, at the end)" : "")}\n{s.Tip}\n> {s.Counter}"))), new Rect2(left + 5, y - 2, 10, 0));
+                if (hot) PointBelow(new Tip($"Skills of {p.Name}", string.Join("\n", p.Skills.Select(s => $"{s.Name.ToUpperInvariant()}{(s.Last ? " (final skill)" : "")}\n{s.Tip}\n> {s.Counter}"))), new Rect2(left + 5, y - 2, 10, 0));
                 DrawTextureRect(Picture(PetPicture(p)), new Rect2(left + 6, top + 1, 28, 28), false);
                 Write(p.Name, left + 40, top, Text);
                 Write(p.Gift, left + 46 + Wide(p.Name), top, Good);

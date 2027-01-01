@@ -79,7 +79,8 @@ public sealed class AbilityDef
 public sealed class EntityDef
 {
     public int Index;
-    public string Id = "", Name = "";
+    /// <summary>Tip: what a unit is for, in one line, shown before it is trained.</summary>
+    public string Id = "", Name = "", Tip = "";
     public EntityKind Kind;
     public int Faction = -1;
     /// <summary>Price in Penlight and in Kirameki.</summary>
@@ -221,7 +222,7 @@ public sealed class GameData
         string[]? UpgradesTo = null, string? AddonOf = null, string? NeedsAddon = null, bool Larvae = false, bool SpreadsCreep = false, int Cargo = 0, int CargoSize = 0, int HealMilli = 0,
         UnitSize Size = UnitSize.Large, bool Energy = false, bool Detector = false, string[]? Abilities = null, string? ArmorUpgrade = null, string? CargoNeeds = null,
         string? NeedsUpgrade = null, bool AttacksBurrowed = false, bool Mine = false, bool Missile = false, bool Summoned = false, string? FormOf = null, int Mines = 0, int LifeTicks = 0,
-        int ShieldMilli = 0, bool Cloaked = false, bool Veils = false, bool GivesPower = false, bool NeedsPower = false, string? Launches = null, int Hangar = 0, AirDto? InAir = null, bool Tunnel = false);
+        int ShieldMilli = 0, bool Cloaked = false, bool Veils = false, bool GivesPower = false, bool NeedsPower = false, string? Launches = null, int Hangar = 0, AirDto? InAir = null, bool Tunnel = false, string Tip = "");
     private sealed record AirDto(string Name, int SpeedMilli);
     private sealed record UpgradeDto(string Id, string Name, string Building, int Cost, int Gas, int Ticks, string Tip, int Levels = 1, int CostStep = 0, int TicksStep = 0,
         string?[]? Requires = null, string[]? Units = null, int SpeedPercent = 100, int Sight = 0, int Energy = 0, int CooldownTicks = 0, int RangeMilli = 0, int AirRangeMilli = 0, int ArmorMilli = 0, int Hangar = 0, bool Shields = false);
@@ -285,7 +286,7 @@ public sealed class GameData
             WeaponDef? weapon = ParseWeapon(d.Weapon);
             defs[i] = new EntityDef
             {
-                Index = i, Id = d.Id, Name = d.Name, Kind = d.Kind, Faction = FindFaction(d.Faction), Cost = d.Cost, Gas = d.Gas, Count = d.Count,
+                Index = i, Id = d.Id, Name = d.Name, Tip = d.Tip, Kind = d.Kind, Faction = FindFaction(d.Faction), Cost = d.Cost, Gas = d.Gas, Count = d.Count,
                 SupplyHalves = d.SupplyHalves, ProvidesHalves = d.ProvidesHalves, BuildTicks = d.BuildTicks,
                 MaxHp = Fix.FromMilli(d.MaxHpMilli), Armor = Fix.FromMilli(d.ArmorMilli), Tags = ParseTags(d.Tags),
                 SpeedPerTick = Fix.FromMilli(d.SpeedMilli) / Fix.FromInt(Sim.TicksPerSecond), Radius = Fix.FromMilli(d.RadiusMilli),

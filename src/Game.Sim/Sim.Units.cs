@@ -7,18 +7,23 @@ public sealed partial class Sim
     private const int Bucket = 2;
     private readonly int B;
     private readonly int[] _bucketHead;
-    private readonly int[] _bucketNext = new int[MaxEntities];
-    private readonly Fix[] _damage = new Fix[MaxEntities];
-    private readonly FixVec2[] _push = new FixVec2[MaxEntities];
+    private readonly int[] _bucketNext;
+    /// <summary>Places of all buildings. One that is gone stays in it until the next tick.</summary>
+    private readonly System.Collections.Generic.List<int> _standing = [];
+    private readonly Fix[] _damage;
+    private readonly FixVec2[] _push;
     private static readonly Fix Reach = Fix.FromMilli(300), AcquireRange = Fix.FromInt(8), MinDamage = Fix.FromMilli(500);
 
     private void BuildSpatialGrid()
     {
         Array.Fill(_bucketHead, -1);
+        _standing.Clear();
         for (int i = SlotCount - 1; i >= 0; i--)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.Roams || e.Container != 0) continue;
+            if (!e.Alive) continue;
+            if (e.IsBuilding) _standing.Add(i);
+            if (!e.Roams || e.Container != 0) continue;
             int c = CellOf(e.Pos), b = c / N / Bucket * B + c % N / Bucket;
             _bucketNext[i] = _bucketHead[b];
             _bucketHead[b] = i;
@@ -346,7 +351,7 @@ public sealed partial class Sim
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                     if (Fights(e.Owner, Entities[i])) Consider(Entities[i]);
         if (bestPriority < 1)
-            for (int i = 0; i < SlotCount; i++)
+            foreach (int i in _standing)   // in any order: Consider picks the same one
                 if (Entities[i].Alive && Entities[i].IsBuilding && Hostile(e.Owner, Entities[i].Owner)) Consider(Entities[i]);
         e.Target = best?.Id ?? 0;
         return best;

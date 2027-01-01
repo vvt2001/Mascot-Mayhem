@@ -12,7 +12,7 @@ public struct Order
     /// <summary>This unit's own place in the formation around Goal.</summary>
     public FixVec2 Slot;
     public Fix GroupRadius;
-    /// <summary>Patrols only: the other end of the walk, as Goal and Slot are for this one.</summary>
+    /// <summary>Patrols only: the point to go to after this one, as Goal and Slot are for this one.</summary>
     public FixVec2 Home, HomeSlot;
     public int Target;
     /// <summary>What to build, or the ability to use.</summary>
@@ -227,7 +227,8 @@ public struct Zone
     public int Caller;
 }
 
-public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge, Lift, Land, Dig, Resign, CallPet }
+/// <summary>Leave: the person is gone, see Match.</summary>
+public enum CommandType : byte { Move, AttackMove, Attack, Stop, Hold, Gather, Build, Resume, Train, CancelTrain, CancelBuild, Rally, Upgrade, Load, Unload, Cast, Research, CancelResearch, Patrol, Recharge, Lift, Land, Dig, Resign, CallPet, Leave }
 
 /// <summary>The only way anything outside the sim changes it. Replays and lockstep will carry these.</summary>
 public sealed class Command
@@ -236,6 +237,8 @@ public sealed class Command
     public CommandType Type;
     public int[] Units = [];
     public FixVec2 Pos;
+    /// <summary>Patrols only: they walk back and forth between Pos and this point.</summary>
+    public FixVec2 To;
     /// <summary>Def: what to build, train, research or cast, or whose gift to use.</summary>
     public int Target, Def, CellX, CellY;
     public bool Queued;

@@ -1,1 +1,1 @@
-{ "name": "Grasping Arm", "w": 40, "h": 49, "below": 13, "idle": 4, "walk": 6, "attack": 5 }
+{ "name": "Grasping Arm", "w": 42, "h": 44, "below": 5, "idle": 4, "walk": 6, "attack": 5 }

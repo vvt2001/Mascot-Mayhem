@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Game.Sim;
@@ -54,7 +56,7 @@ public sealed partial class SelfTest
         await Frames(2);
         Camp camp = main.Sim.Camps.First(c => c.Side == main.Sim.Players[0].Start);
         Entity pet = main.Sim.Get(camp.Pet)!;
-        Check(main.Hud.PetWords[0] == "here" && main.Hud.Message.Contains("sleeps near your base") && main.Hud.Ready.Any(n => (n.At - pet.Pos).LengthSquared < Fix.One), $"the pet next to the base is announced ({main.Hud.Message})");
+        Check(main.Hud.PetWords[0] == "here" && main.Hud.Message.Contains("asleep near your base") && main.Hud.Ready.Any(n => (n.At - pet.Pos).LengthSquared < Fix.One), $"the pet next to the base is announced ({main.Hud.Message})");
         await Click(main.Hud.PetTabAt + new Vector2(-20, 60));
         Check(main.World.OnScreen(pet.Pos), "a click on its picture looks at it");
         await Click(Screen(main.World.Center(pet)));
@@ -78,7 +80,7 @@ public sealed partial class SelfTest
         for (int i = 0; i < 1500 && pet.Alive; i++) { Tick(1); woke |= pet.Anger > 0 && pet.Windup > 0; if (i % 20 == 0) await Frames(1); }
         Check(!pet.Alive && woke && main.Sim.Boxes.Count == 1, "it fights back, gives up and leaves a box");
         await Frames(2);
-        Check(main.Hud.Message.Contains("Fetch its box") && Heard("poof_big"), $"which is announced ({main.Hud.Message})");
+        Check(main.Hud.Message.Contains("Pick up its box") && Heard("poof_big"), $"which is announced ({main.Hud.Message})");
         FixVec2 box = main.Sim.Boxes[0].At;
         PetDef small = rules.Kinds[main.Sim.Boxes[0].Kind];
         Choose([.. squad.Where(e => e.Alive)]);
@@ -112,7 +114,7 @@ public sealed partial class SelfTest
         main.World.Focus(new Vector3(64, 0, 64));
         await Frames(2);
         await Click(Screen(Ground(64, 64)));
-        Check(main.Control.Mode == InputMode.CallPet && main.Hud.Message == "Your side cannot see this place", $"not in the dark ({main.Hud.Message})");
+        Check(main.Control.Mode == InputMode.CallPet && main.Hud.Message == "The target must be in your sight", $"not in the dark ({main.Hud.Message})");
         FixVec2 there = squad.First(e => e.Alive).Pos;
         main.World.Focus(main.World.At(there));
         await Frames(2);
@@ -139,11 +141,12 @@ public sealed partial class SelfTest
         for (int i = 0; i < 200 && !hero.Revived; i++) { Tick(1); await Frames(1); }
         float far = Mathf.Sqrt((hero.Pos - Mine(e => e.Def.IsHq)[0].Pos).LengthSquared.Raw / 65536f);
         Check(hero.Alive && hero.Revived && far < 9 && Heard("merge"), $"who falls comes back at the main base ({hero.Alive} {hero.Revived} {far:F1})");
+        foreach (Entity e in main.Sim.Entities.Where(e => e.Alive && e.Def == victim.Def && e.Owner == 1)) e.Alive = false;   // they would wait for whoever comes for the giant
 
         // A giant: announced, there, beaten, opened
         for (int i = 0; i < rules.GiantFirst && main.Sim.Coming < 0; i++) Tick(1);
         await Frames(2);
-        Check(main.Sim.Coming >= 0 && main.Hud.PetWords[1] is "0:40" or "0:39" && main.Hud.Message.Contains("a giant, will be here"), $"a giant is announced ({main.Hud.Message}, {main.Hud.PetWords[1]})");
+        Check(main.Sim.Coming >= 0 && main.Hud.PetWords[1] is "0:40" or "0:39" && main.Hud.Message.Contains("Giant pet approaching"), $"a giant is announced ({main.Hud.Message}, {main.Hud.PetWords[1]})");
         main.World.Focus(main.World.At(main.Sim.ComingAt));
         for (int i = 0; i < rules.Notice + 1; i++) { Tick(1); if (i % 40 == 0) await Frames(1); }
         await Frames(2);
@@ -216,7 +219,8 @@ public sealed partial class SelfTest
         FixVec2 field = GameSim.CellCenter(62, 60);
         main.World.Focus(main.World.At(field));
         string silent = "", quiet = "";
-        int helpers = 0, held = 0;
+        int helpers = 0;
+        HashSet<int> caught = [];
         foreach (PetDef p in rules.Kinds.Where(p => p.Giant))
         {
             Entity boss = main.Sim.Settle(p.Index, -1, field);
@@ -239,10 +243,11 @@ public sealed partial class SelfTest
                     (boss.Anger, boss.SkillNext) = (100_000, 1000);
                     Sound.Hush();   // minutes go by in seconds here: every sound shall find a free voice
                     Tick(1);
+                    foreach (Entity e in foes) if (e.Alive && e.Held != 0) caught.Add(e.Id);   // over the whole skill: who is held at one moment differs from run to run
                     if (s.Kind == SkillKind.Egg && said) foreach (Entity e in foes) (e.Order, e.Cooldown) = (new Order { Type = OrderType.Hold }, 100_000);
                     said |= main.Hud.Message.Contains(s.Name) && main.Hud.Message.Contains(s.Counter);
                     if (i % 3 == 0) await Frames(1);
-                    if (i == s.Warn + 5) { helpers += main.Sim.Entities.Count(e => e.Alive && e.Mother == boss.Id); Choose(foes.FirstOrDefault(e => e.Held != 0) ?? boss); held += foes.Count(e => e.Held != 0); await Frames(1); }
+                    if (i == s.Warn + 5) { helpers += main.Sim.Entities.Count(e => e.Alive && e.Mother == boss.Id); Choose(foes.FirstOrDefault(e => e.Held != 0) ?? boss); await Frames(1); }
                     else if (i == s.Warn + 9 && main.Sim.Entities.FirstOrDefault(e => e.Alive && e.Mother == boss.Id) is { } friend) { Choose(friend); await Frames(1); }
                 }
                 if (!said) quiet += $" {s.Id}";
@@ -254,9 +259,12 @@ public sealed partial class SelfTest
             main.Sim.Omens.Clear();
         }
         Check(silent == "" && quiet == "", $"every skill of a giant is announced together with what helps against it (not used:{silent}, not told:{quiet})");
-        Check(helpers > 12 && held >= 4, $"bubbles, arms and lost souls are there and hold units ({helpers}, {held})");
+        Check(helpers > 12 && caught.Count >= 4, $"bubbles, arms and lost souls are there and hold units ({helpers}, {caught.Count})");
         string[] mute = [.. new[] { "omen", "bark", "bell", "bubble", "whirl", "gust", "wail", "crack" }.Where(n => !Heard(n))];
         Check(mute.Length == 0, $"and they are heard (not: {string.Join(" ", mute)})");
+
+        string[] twice = [.. main.Data.Pets.Kinds.Where(k => k.Effect.Lasting && Console.GiftText(k, GameSim.ForGood).Split("for the rest of the match", StringSplitOptions.None).Length != 2).Select(k => k.Id)];
+        Check(twice.Length == 0, $"a gift that stays says once that it does (not: {string.Join(" ", twice)})");
 
         // The menu
         main.ShowMenu("maps");

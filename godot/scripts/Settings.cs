@@ -123,12 +123,12 @@ public partial class SettingsPage(Action back) : CenterContainer
 
         rows.AddChild(Ui.Choice("SOUND", [.. Array.ConvertAll(Sound.Steps, s => s == 0 ? "OFF" : $"{s}")], Array.FindIndex(Sound.Steps, s => s >= Sound.Volume), i => Sound.Volume = Sound.Steps[i], Width, Name));
         rows.AddChild(_screen = Ui.Choice("SCREEN", ["FULL", .. Array.ConvertAll(_sizes, s => $"{s.X}x{s.Y}")], Lit, i => { if (i == 0) Settings.FullScreen = true; else Settings.WindowSize = _sizes[i - 1]; }, Width, Name));
-        rows.AddChild(Note("F11 switches between full screen and a window at any time"));
+        rows.AddChild(Note("F11 switches between full screen and window at any time"));
         rows.AddChild(new Control { CustomMinimumSize = new Vector2(0, 2) });
-        rows.AddChild(Ui.Choice("VIEW SPEED", [.. Array.ConvertAll(Settings.Speeds, s => $"{s}%")], Array.FindIndex(Settings.Speeds, s => s >= Settings.ScrollSpeed), i => Settings.ScrollSpeed = Settings.Speeds[i], Width, Name));
+        rows.AddChild(Ui.Choice("CAMERA SPEED", [.. Array.ConvertAll(Settings.Speeds, s => $"{s}%")], Array.FindIndex(Settings.Speeds, s => s >= Settings.ScrollSpeed), i => Settings.ScrollSpeed = Settings.Speeds[i], Width, Name));
         rows.AddChild(Ui.Choice("EDGE SCROLL", ["ON", "OFF"], Settings.EdgeScroll ? 0 : 1, i => Settings.EdgeScroll = i == 0, Width, Name));
-        rows.AddChild(Note("ON: push the mouse against the edge of the screen to move the view.\nIn a window it is easier to hold the mouse wheel down and drag"));
-        rows.AddChild(Ui.Choice("WORD HELP", ["ON", "OFF"], Settings.WordHelp ? 0 : 1, i => Settings.WordHelp = i == 0, Width, Name));
+        rows.AddChild(Note("ON: move the mouse to the edge of the screen to move the camera.\nIn a window, holding the mouse wheel down and dragging is easier"));
+        rows.AddChild(Ui.Choice("KEYWORD TIPS", ["ON", "OFF"], Settings.WordHelp ? 0 : 1, i => Settings.WordHelp = i == 0, Width, Name));
         HBoxContainer below = Ui.Line(4);
         below.Alignment = BoxContainer.AlignmentMode.Center;
         below.AddChild(Ui.Button("BACK", back, 110));

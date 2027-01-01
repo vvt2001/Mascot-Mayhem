@@ -78,7 +78,7 @@ public sealed partial class Sim
     public readonly List<Grave> Graves = [];
     private readonly List<Entity> _foes = [];
     /// <summary>What a whirlpool adds to the way of each unit in this tick.</summary>
-    private readonly FixVec2[] _drift = new FixVec2[MaxEntities];
+    private readonly FixVec2[] _drift;
 
     private static readonly Fix SkillReach = Fix.FromInt(9);
     private const int DigWarn = 24, ShoveTicks = 12, Fallen = 6;

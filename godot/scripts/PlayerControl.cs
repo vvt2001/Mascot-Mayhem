@@ -12,6 +12,9 @@ public enum InputMode { Normal, Attack, BuildMenu, Place, Unload, Cast, Move, Pa
 /// <summary>The ways to move the view.</summary>
 public enum Look { Keys, Drag, Edge, Wheel, Map, Home }
 
+/// <summary>The ways to choose several units: a box, Shift and a click, two quick clicks, the number of a group, the picture of a group.</summary>
+public enum Way { Box, Shift, Kind, Number, Picture }
+
 /// <summary>A button of the command card. Icon and Badge are pictures in res://art; Slot is its place, 0 to 8 (-1: any).</summary>
 public sealed record Card(string Text, Key Key, Action Run, string Icon, int Slot = -1, bool Enabled = true, string Tip = "", string Badge = "", int Cost = 0, int Gas = 0, int Energy = 0, bool Lit = false, string Shows = "");
 
@@ -31,6 +34,8 @@ public partial class PlayerControl(Main main) : Control
     private AbilityDef[] _casting = [];
     /// <summary>The pet whose gift is called up at the next click.</summary>
     private int _calling;
+    /// <summary>The first of the two points of a patrol, once it is chosen.</summary>
+    private Vector3? _patrolFrom;
     /// <summary>Which of the two building menus is open.</summary>
     private bool _advanced;
     private bool _dragging, _middle;
@@ -39,8 +44,8 @@ public partial class PlayerControl(Main main) : Control
     private int _lastGroup = -1;
     private ulong _lastGroupTime;
     private readonly ulong[] _grouped = new ulong[10];
-    /// <summary>How often a group has been picked.</summary>
-    public int Recalled;
+    /// <summary>How often each way to choose several units has been used.</summary>
+    public readonly int[] Used = new int[Enum.GetValues<Way>().Length];
     /// <summary>How much each way to move the view has been used: in cells, or how often.</summary>
     public readonly float[] Looked = new float[Enum.GetValues<Look>().Length];
     private Vector3 _pingAt;
@@ -69,8 +74,41 @@ public partial class PlayerControl(Main main) : Control
         Mode = mode;
         _placing = placing;
         _there = there;
+        _patrolFrom = null;
         if (mode != InputMode.Place) main.World.ShowGhost(null);
     }
+
+    /// <summary>What the next click is for, or "" when it only selects.</summary>
+    public string Prompt => Mode switch
+    {
+        InputMode.Move => "Select where to move",
+        InputMode.Attack => "Select a target or a place to attack",
+        InputMode.Patrol => _patrolFrom == null ? "Select the first patrol point" : "Select the second patrol point",
+        InputMode.Gather => Harvest,
+        InputMode.Rally => "Select a rally point",
+        InputMode.Unload => "Select where to unload",
+        InputMode.Place => _there switch { CommandType.Land => "Select where to land", CommandType.Dig => "Select where to dig the exit", _ => $"Select where to build {Words.A(_placing!.Name)}" },
+        InputMode.Cast => $"{_casting[0].Name}: {(CastingOnGround ? "select a place" : Wanted(_casting[0]))}",
+        InputMode.CallPet => $"{main.Data.Pets.Kinds[_calling].Gift}: select a place in your sight, away from buildings",
+        _ => "",
+    };
+
+    private string Harvest => $"Select Penlight or {Words.A(main.Data.Entities[Sim.FactionOf(main.Human).Refinery].Name)}";
+
+    /// <summary>What the mouse looks like over the map.</summary>
+    public Pointer Pointing => _middle ? HoloRts.Pointer.Grab : Mode switch
+    {
+        InputMode.Move => HoloRts.Pointer.Move,
+        InputMode.Attack => HoloRts.Pointer.Attack,
+        InputMode.Patrol => _patrolFrom == null ? HoloRts.Pointer.Patrol : HoloRts.Pointer.PatrolEnd,
+        InputMode.Gather => HoloRts.Pointer.Harvest,
+        InputMode.Rally => HoloRts.Pointer.Rally,
+        InputMode.Unload => HoloRts.Pointer.Unload,
+        InputMode.Place => HoloRts.Pointer.Place,
+        InputMode.Cast when _casting[0].Kind is AbilityKind.Repair or AbilityKind.Restore or AbilityKind.Matrix => HoloRts.Pointer.Aid,
+        InputMode.Cast or InputMode.CallPet => HoloRts.Pointer.Cast,
+        _ => HoloRts.Pointer.Arrow,
+    };
 
     private Vector2 ScreenOf(Entity e) => main.World.ToScreen(e.Roams ? main.World.Center(e) : main.World.At(e.Pos));
 
@@ -165,7 +203,9 @@ public partial class PlayerControl(Main main) : Control
             if (found.Count == 0) found.AddRange(Sim.Entities.Where(e => e.Alive && e.IsBuilding && e.Owner == main.Human && box.HasPoint(ScreenOf(e))).Take(1).Select(e => e.Id));
         }
         if (!add) Selection.Clear();
-        else if (found.Count == 1 && Selection.Remove(found[0])) return;
+        else if (found.Count > 0 && Mine(Sim.Get(found[0])!)) Used[(int)Way.Shift]++;
+        if (add && found.Count == 1 && Selection.Remove(found[0])) return;
+        if (box.Size.Length() >= 8 && found.Count > 1) Used[(int)Way.Box]++;
         // Enemies and minerals can be looked at one at a time, never mixed with own units.
         if (found.Any(id => !Mine(Sim.Get(id)!)) || Selection.Any(id => Sim.Get(id) is { } s && !Mine(s))) Selection.Clear();
         Selection.AddRange(found.Except(Selection).ToArray());
@@ -178,6 +218,7 @@ public partial class PlayerControl(Main main) : Control
         var screen = new Rect2(Vector2.Zero, Size);
         Selection.Clear();
         Selection.AddRange(Sim.Entities.Where(e => e.Alive && e.Owner == like.Owner && e.Def == like.Def && screen.HasPoint(ScreenOf(e))).Select(e => e.Id));
+        Used[(int)Way.Kind]++;
         Hello();
     }
 
@@ -244,7 +285,7 @@ public partial class PlayerControl(Main main) : Control
         }
         int[] workers = units.Where(id => Sim.Get(id)!.Def.IsWorker).ToArray(), others = units.Except(workers).ToArray();
         int[] boarding = target is { Def.Cargo: > 0 } or { Def.IsTunnel: true } && Mine(target) ? units.Where(id => Sim.CanBoard(Sim.Get(id)!, target) || Sim.CanEnter(Sim.Get(id)!, target)).ToArray() : [];
-        if (target is { Def.IsTunnel: true, Complete: true } && Mine(target) && Sim.Get(target.Exit) is not { Complete: true }) main.Hud.Refuse(Sim.CanDig(target) ? "This tunnel has no other end yet" : "The other end is not ready yet");
+        if (target is { Def.IsTunnel: true, Complete: true } && Mine(target) && Sim.Get(target.Exit) is not { Complete: true }) main.Hud.Refuse(Sim.CanDig(target) ? "This tunnel has no exit yet" : "The exit is still being dug");
         if (boarding.Length > 0)
         {
             Order(CommandType.Load, boarding, at, target!.Id, queued);
@@ -278,7 +319,7 @@ public partial class PlayerControl(Main main) : Control
         Ping(at, target, new Color(0.4f, 1, 0.5f));
     }
 
-    private void NeedsRefinery() => main.Hud.Refuse($"Build a {main.Data.Entities[Sim.FactionOf(main.Human).Refinery].Name} on the spring first");
+    private void NeedsRefinery() => main.Hud.Refuse($"Build a {main.Data.Entities[Sim.FactionOf(main.Human).Refinery].Name} on the Kirameki Spring first");
 
     /// <summary>The workers that can repair this.</summary>
     private int[] Repairers(int[] workers, Entity? target) => target == null || !Mine(target) ? [] : [.. workers.Where(id =>
@@ -309,16 +350,16 @@ public partial class PlayerControl(Main main) : Control
 
     private static string Wanted(AbilityDef a) => a.Kind switch
     {
-        AbilityKind.Parasite or AbilityKind.Blind or AbilityKind.MindControl => "choose an enemy unit",
-        AbilityKind.Feedback => "choose an enemy that has energy",
-        AbilityKind.Broodling => "choose an enemy unit on the ground",
-        AbilityKind.Lockdown => "choose an enemy machine",
-        AbilityKind.Infest => "choose a Hall of Justice below half health",
-        AbilityKind.Consume => "choose one of your own ground units",
-        AbilityKind.Repair => "choose a damaged building or machine of yours",
-        AbilityKind.Restore or AbilityKind.Matrix => "choose one of your own units",
-        AbilityKind.Yamato => "choose an enemy",
-        _ => "choose a unit",
+        AbilityKind.Parasite or AbilityKind.Blind or AbilityKind.MindControl => "select an enemy unit",
+        AbilityKind.Feedback => "select an enemy unit with energy",
+        AbilityKind.Broodling => "select an enemy ground unit",
+        AbilityKind.Lockdown => "select an enemy machine",
+        AbilityKind.Infest => "select a Hall of Justice below 50% health",
+        AbilityKind.Consume => "select one of your own ground units",
+        AbilityKind.Repair => "select a damaged building or machine of yours",
+        AbilityKind.Restore or AbilityKind.Matrix => "select a friendly unit",
+        AbilityKind.Yamato => "select an enemy",
+        _ => "select a unit",
     };
 
     /// <summary>Is the next left click the target of an order, on the map or on the minimap?</summary>
@@ -330,12 +371,12 @@ public partial class PlayerControl(Main main) : Control
         if (main.Demo || !Sim.HasCall(main.Human, kind)) return;
         SetMode(InputMode.CallPet);
         _calling = kind;
-        main.Hud.Say($"{main.Data.Pets.Kinds[kind].Gift}: choose a spot in your sight, away from buildings", 3);
+
     }
 
     /// <summary>Whether the spot will do, and otherwise why not.</summary>
-    private string CallTrouble(FixVec2 at) => Sim.CanCall(main.Human, _calling, at) ? "" : Sim.Players[main.Human].Vision[Sim.CellOf(at)] != 2 ? "Your side cannot see this place"
-        : Sim.BuiltUp(main.Data.Pets.Kinds[_calling].Effect, at) ? "Too close to a building" : "Not here: something is in the way";
+    private string CallTrouble(FixVec2 at) => Sim.CanCall(main.Human, _calling, at) ? "" : Sim.Players[main.Human].Vision[Sim.CellOf(at)] != 2 ? "The target must be in your sight"
+        : Sim.BuiltUp(main.Data.Pets.Kinds[_calling].Effect, at) ? "Too close to a building" : "Not enough open ground here";
 
     public void TargetClick(Vector3 at, Entity? target, bool queued)
     {
@@ -351,17 +392,34 @@ public partial class PlayerControl(Main main) : Control
                 SetMode(InputMode.Normal);
                 return;
             case InputMode.Gather:
-                if (!GameSim.Harvestable(target, main.Human)) { main.Hud.Refuse("Choose Penlight or a refinery"); return; }
+                if (!GameSim.Harvestable(target, main.Human)) { main.Hud.Refuse(Harvest); return; }
                 SmartOrder(at, target, queued);
                 break;
+            case InputMode.Patrol:
+                if (_patrolFrom is not { } from)
+                {
+                    _patrolFrom = at;
+                    Ping(at, PatrolBlue);
+                    Sound.Play("click", 0.6f);
+                    return;
+                }
+                if (new Vector2(at.X - from.X, at.Z - from.Z).Length() < 2) { main.Hud.Refuse("Select a point farther from the first one"); return; }
+                int[] guards = MyUnits();
+                Answer(guards);
+                main.Send(new Command { Player = main.Human, Type = CommandType.Patrol, Units = guards, Pos = ToSim(from), To = ToSim(at), Queued = queued });
+                Ping(at, PatrolBlue);
+                _patrolFrom = null;   // with Shift another patrol can follow
+                break;
             default:
-                Entity? friend = Mode == InputMode.Move && target is { IsUnit: true } && Sim.Allied(main.Human, target.Owner) ? target : null;
-                Order(Mode == InputMode.Move ? CommandType.Move : CommandType.Patrol, MyUnits(), at, friend?.Id ?? 0, queued);
+                Entity? friend = target is { IsUnit: true } && Sim.Allied(main.Human, target.Owner) ? target : null;
+                Order(CommandType.Move, MyUnits(), at, friend?.Id ?? 0, queued);
                 Ping(at, friend, new Color(0.4f, 1, 0.5f));
                 break;
         }
         if (!queued) SetMode(InputMode.Normal);
     }
+
+    private static readonly Color PatrolBlue = new(0.36f, 0.75f, 1);
 
     public void AttackOrder(Vector3 at, Entity? target, bool queued)
     {
@@ -409,18 +467,18 @@ public partial class PlayerControl(Main main) : Control
     /// <summary>Why a building cannot stand here.</summary>
     private string Trouble(EntityDef d, int x0, int y0)
     {
-        if (!Sim.HasPower(d, main.Human, x0, y0)) return $"Needs power: place it close to a {PowerName(d)}";
+        if (!Sim.HasPower(d, main.Human, x0, y0)) return $"No power here: place it near a {PowerName(d)}";
         int n = Sim.Map.Size;
         for (int y = Math.Max(0, y0); y < Math.Min(n, y0 + d.Height); y++)
             for (int x = Math.Max(0, x0); x < Math.Min(n, x0 + d.Width); x++)
                 if (Sim.Occupancy[y * n + x] == 0 && Sim.Players[main.Human].Vision[y * n + x] == 2 && Sim.NeedsCreep(d) != Sim.Creep[y * n + x] && !d.IsHq)
                     return Sim.NeedsCreep(d) ? $"{d.Name} must be placed on Gloom" : "Cannot build on Gloom";
-        if (_there == CommandType.Land && d.IsHq && Sim.MineralWithin(d, x0, y0, 3)) return "Too close to the Penlight";
+        if (_there == CommandType.Land && d.IsHq && Sim.MineralWithin(d, x0, y0, 3)) return "Too close to Penlight";
         return _there == CommandType.Land ? "Cannot land here" : "Cannot build here";
     }
 
     /// <summary>Why a building that has everything does nothing, and what helps.</summary>
-    public string Idle(EntityDef d) => d.AddonOf >= 0 ? $"Not attached: land a {main.Data.Entities[d.AddonOf].Name} on its left" : $"No power: build a {PowerName(d)} close by";
+    public string Idle(EntityDef d) => d.AddonOf >= 0 ? $"Not attached: land a {main.Data.Entities[d.AddonOf].Name} on its left" : $"No power: build a {PowerName(d)} nearby";
 
     private string PowerName(EntityDef d) => main.Data.Entities[main.Data.Factions[d.Faction].Supply].Name;
 
@@ -438,17 +496,17 @@ public partial class PlayerControl(Main main) : Control
         foreach (int r in d.Requires) if (!Sim.Owns(main.Human, r)) return $"Requires {main.Data.Entities[r].Name}";
         if (!Sim.Players[main.Human].Has(d.NeedsUpgrade)) return Unresearched(d.NeedsUpgrade);
         if (at is { Unpowered: true }) return Idle(at.Def);
-        if (at != null && at.Def.Launches >= 0 && Sim.Stock(at) + at.TrainQueue.Count >= Sim.StatsOf(at).Hangar) return $"No room for more than {Sim.StatsOf(at).Hangar}";
-        if (d.IsMissile && at is { Loaded: true }) return "A missile is already waiting";
-        if (d.IsMissile && at is { TrainQueue.Count: > 0 }) return "One missile at a time";
-        if (at != null && d.NeedsAddon >= 0 && !Sim.CanTrain(at, d)) return $"{at.Def.Name} needs the add-on {main.Data.Entities[d.NeedsAddon].Name}";
+        if (at != null && at.Def.Launches >= 0 && Sim.Stock(at) + at.TrainQueue.Count >= Sim.StatsOf(at).Hangar) return $"Full: holds {Sim.StatsOf(at).Hangar} at most";
+        if (d.IsMissile && at is { Loaded: true }) return $"A {d.Name} is already armed";
+        if (d.IsMissile && at is { TrainQueue.Count: > 0 }) return $"Arms one {d.Name} at a time";
+        if (at != null && d.NeedsAddon >= 0 && !Sim.CanTrain(at, d)) return $"Requires the add-on {main.Data.Entities[d.NeedsAddon].Name}";
         return "";
     }
 
     private string Unresearched(int upgrade)
     {
         UpgradeDef u = main.Data.Upgrades[upgrade];
-        return $"Research {u.Name} first ({main.Data.Entities[u.Building].Name})";
+        return $"Requires research: {u.Name} ({main.Data.Entities[u.Building].Name})";
     }
 
     /// <summary>What a building gives: supply, units, and everything that becomes possible with it.</summary>
@@ -456,21 +514,21 @@ public partial class PlayerControl(Main main) : Control
     {
         var parts = new List<string>();
         EntityDef[] defs = main.Data.Entities;
-        if (d.IsRefinery) parts.Add("Place on a Kirameki Spring so workers can harvest Kirameki");
+        if (d.IsRefinery) parts.Add("Must be placed on a Kirameki Spring. Workers harvest Kirameki from it");
         if (Sim.NeedsCreep(d) && d.From < 0) parts.Add("Must be placed on Gloom");
         if (d.SpreadsCreep && d.From < 0) parts.Add("Spreads Gloom around it");
-        if (d.NeedsPower) parts.Add($"Needs the power of a {PowerName(d)} close by");
-        if (d.GivesPower) parts.Add("Gives power to the buildings around it");
+        if (d.NeedsPower) parts.Add($"Needs power from a {PowerName(d)} nearby");
+        if (d.GivesPower) parts.Add("Gives power to buildings nearby");
         if (d.ProvidesHalves > 0) parts.Add($"+{d.ProvidesHalves / 2} supply");
         if (d.Trains.Length > 0 && d.From < 0) parts.Add("Produces: " + string.Join(", ", d.Trains.Select(t => defs[t].Name)));
-        if (d.Armed) parts.Add(d.Weapon == null ? "Defense: hits air" : d.AirWeapon == null ? "Defense: hits ground" : "Defense: hits ground and air");
-        if (d.IsTunnel) parts.Add("Dig the other end anywhere on Gloom, for free. Ground units go in at one end and come out at the other");
-        if (d.Lifts >= 0) parts.Add("Chattinis can carry it to another place");
-        if (d.Cargo > 0) parts.Add($"Holds {d.Cargo} Otomos, who shoot farther from inside");
+        if (d.Armed) parts.Add(d.Weapon == null ? "Defense: hits air units" : d.AirWeapon == null ? "Defense: hits ground units" : "Defense: hits ground and air units");
+        if (d.IsTunnel) parts.Add("Connects two places on Gloom. Dig the exit for free, and ground units can travel both ways");
+        if (d.Lifts >= 0) parts.Add("Can lift off and land in another place");
+        if (d.Cargo > 0) parts.Add($"Holds {d.Cargo} Otomos. They shoot from inside with +2 range");
         string[] opens = [.. defs.Where(x => x.Lands < 0 && (x.Requires.Contains(d.Index) || x.NeedsAddon == d.Index)).Select(x => x.Name)];
         if (opens.Length > 0) parts.Add("Unlocks: " + string.Join(", ", opens));
         if (d.Researches.Length > 0) parts.Add("Researches: " + string.Join(", ", d.Researches.Select(u => main.Data.Upgrades[u].Name)));
-        if (d.Detector) parts.Add("Lookout: sees hidden units");
+        if (d.Detector) parts.Add("Lookout: reveals hidden units");
         foreach (int a in d.Abilities) parts.Add($"{main.Data.Abilities[a].Name}: {main.Data.Abilities[a].Tip}");
         if (d.UpgradesTo.Length > 0) parts.Add("Upgrades to: " + string.Join(", ", d.UpgradesTo.Select(t => defs[t].Name)));
         if (d.Addons.Length > 0) parts.Add("Add-ons: " + string.Join(", ", d.Addons.Select(t => defs[t].Name)));
@@ -541,7 +599,7 @@ public partial class PlayerControl(Main main) : Control
     {
         if (mine.All(e => e.MorphTo != 0))
         {
-            cards.Add(new Card("Cancel", Key.Escape, () => Order(CommandType.CancelBuild, MyUnits()), "hud/cancel", 8, Tip: "Returns 75% of the price"));
+            cards.Add(new Card("Cancel", Key.Escape, () => Order(CommandType.CancelBuild, MyUnits()), "hud/cancel", 8, Tip: "Refunds 75% of the cost"));
             return;
         }
         if (mine.All(e => e.Def.IsMine || e.Def.IsLaunched || e.Forming)) return;
@@ -549,39 +607,38 @@ public partial class PlayerControl(Main main) : Control
         if (awake)
         {
             bool mobile = mine.Any(e => e.Def.SpeedPerTick > Fix.Zero);
-            if (mobile) cards.Add(new Card("Move", Key.M, () => SetMode(InputMode.Move), "hud/move", 0, Tip: "Walk there without stopping to fight"));
+            if (mobile) cards.Add(new Card("Move", Key.M, () => SetMode(InputMode.Move), "hud/move", 0, Tip: "Move to a location without stopping to fight"));
             cards.Add(new Card("Stop", Key.S, () => Order(CommandType.Stop, MyUnits()), "hud/stop", 1));
-            if (mine.Any(e => e.Def.Armed || e.Def.Heal > Fix.Zero)) cards.Add(new Card("Attack", Key.A, () => SetMode(InputMode.Attack), "hud/attack", 2, Tip: "Attack a target, or move and attack every enemy on the way"));
+            if (mine.Any(e => e.Def.Armed || e.Def.Heal > Fix.Zero)) cards.Add(new Card("Attack", Key.A, () => SetMode(InputMode.Attack), "hud/attack", 2, Tip: "Attack a target, or move and fight every enemy on the way"));
             if (workers)
             {
-                cards.Add(new Card("Gather", Key.G, () => SetMode(InputMode.Gather), "hud/gather", 4, Tip: "Harvest Penlight or Kirameki"));
+                cards.Add(new Card("Harvest", Key.G, () => SetMode(InputMode.Gather), "hud/gather", 4, Tip: "Target Penlight or a building on a Kirameki Spring"));
                 cards.Add(new Card("Basic buildings", Key.B, () => { _advanced = false; SetMode(InputMode.BuildMenu); }, "hud/build", 6));
                 cards.Add(new Card("Advanced buildings", Key.V, () => { _advanced = true; SetMode(InputMode.BuildMenu); }, "hud/build2", 7));
             }
             else
             {
-                if (mobile) cards.Add(new Card("Patrol", Key.P, () => SetMode(InputMode.Patrol), "hud/patrol", 3, Tip: "Walk back and forth and attack every enemy on the way"));
-                cards.Add(new Card("Hold position", Key.H, () => Order(CommandType.Hold, MyUnits()), "hud/hold", 4, Tip: "Stay here and attack only what comes into range"));
+                if (mobile) cards.Add(new Card("Patrol", Key.P, () => SetMode(InputMode.Patrol), "hud/patrol", 3, Tip: "Select two points. The units move back and forth between them and fight every enemy on the way"));
+                cards.Add(new Card("Hold position", Key.H, () => Order(CommandType.Hold, MyUnits()), "hud/hold", 4, Tip: "Stay in place and attack only enemies in range"));
             }
         }
         if (mine.Any(e => Sim.Seats(e) > 0))
-            cards.Add(new Card("Unload", Key.D, () => SetMode(InputMode.Unload), "hud/unload", 8, mine.Any(e => Sim.CargoUsed(e) > 0), "Empty: select units, then right click the transport to board"));
+            cards.Add(new Card("Unload", Key.D, () => SetMode(InputMode.Unload), "hud/unload", 8, mine.Any(e => Sim.CargoUsed(e) > 0), "Empty: select ground units, then right click the transport to load them"));
         // What it fights with has to be made first.
         if (mine.Find(e => !e.Phantom && e.Def.Launches >= 0) is { } carrier)
         {
             EntityDef d = main.Data.Entities[carrier.Def.Launches];
             Entity[] same = [.. mine.Where(e => !e.Phantom && e.Def == carrier.Def)];
             string full = same.Select(e => Missing(d, e)).FirstOrDefault(m => m == "", Missing(d, carrier));
-            string tip = $"{(d.IsShot ? "Runs to a target on the ground and bursts there" : "Flies out to attack, comes back to recover")}\nTime: {Seconds(d.BuildTicks)}";
-            cards.Add(Show(d, -1, () => { if (Afford(d)) Train(d); }, full, tip) with { Text = (d.IsShot ? "Bake a " : "Raise a ") + d.Name });
+            cards.Add(Show(d, -1, () => { if (Afford(d)) Train(d); }, full, $"{d.Tip}\nTime: {Seconds(d.BuildTicks)}") with { Text = (d.IsShot ? "Bake " : "Raise ") + d.Name });
             if (mine.Any(e => e.TrainQueue.Count > 0))
-                cards.Add(new Card("Cancel", Key.Escape, () => { if (Selected().Where(e => Mine(e) && e.TrainQueue.Count > 0).MaxBy(e => e.TrainQueue.Count) is { } busy) Order(CommandType.CancelTrain, [busy.Id]); }, "hud/cancel", 8, Tip: "Takes the last one out of the queue"));
+                cards.Add(new Card("Cancel", Key.Escape, () => { if (Selected().Where(e => Mine(e) && e.TrainQueue.Count > 0).MaxBy(e => e.TrainQueue.Count) is { } busy) Order(CommandType.CancelTrain, [busy.Id]); }, "hud/cancel", 8, Tip: "Removes the last one from the queue for a full refund"));
         }
         Abilities(cards, mine, workers);
         foreach (int t in mine.SelectMany(e => e.Def.UpgradesTo).Distinct())
         {
             EntityDef d = main.Data.Entities[t];
-            cards.Add(Show(d, -1, () => { if (Afford(d)) Order(d, mine.Where(e => e.Def.UpgradesTo.Contains(t) && e.MorphTo == 0)); }, Missing(d), "Evolve the selected units") with { Key = cards.Any(c => c.Key == Key.Z) ? Key.C : Key.Z });
+            cards.Add(Show(d, -1, () => { if (Afford(d)) Order(d, mine.Where(e => e.Def.UpgradesTo.Contains(t) && e.MorphTo == 0)); }, Missing(d), $"{d.Tip}\nTime: {Seconds(d.BuildTicks)}") with { Key = cards.Any(c => c.Key == Key.Z) ? Key.C : Key.Z });
         }
     }
 
@@ -590,12 +647,12 @@ public partial class PlayerControl(Main main) : Control
         EntityDef[] defs = main.Data.Entities;
         Entity first = mine[0];
         void Cancel(CommandType type, string tip) => cards.Add(new Card("Cancel", Key.Escape, () => Order(type, [first.Id]), "hud/cancel", 8, Tip: tip));
-        if (!first.Complete) { Cancel(CommandType.CancelBuild, first.Dug ? "It was free, so nothing comes back" : "Returns 75% of the price"); return; }
+        if (!first.Complete) { Cancel(CommandType.CancelBuild, first.Dug ? "Dug for free: no refund" : "Refunds 75% of the cost"); return; }
         if (first.Aloft)
         {
-            cards.Add(new Card("Move", Key.M, () => SetMode(InputMode.Move), "hud/move", 0, Tip: "Fly there and stay in the air"));
+            cards.Add(new Card("Move", Key.M, () => SetMode(InputMode.Move), "hud/move", 0, Tip: "Fly to a location and stay in the air"));
             cards.Add(new Card("Stop", Key.S, () => Order(CommandType.Stop, MyUnits()), "hud/stop", 1));
-            cards.Add(new Card("Land", Key.L, () => SetMode(InputMode.Place, defs[first.Def.Lands], CommandType.Land), "hud/land", 8, Tip: first.Def.Lands == Sim.FactionOf(main.Human).Hq ? "Choose a free place. Not too close to Penlight" : "Choose a free place. Next to an add-on of its kind it can use that one"));
+            cards.Add(new Card("Land", Key.L, () => SetMode(InputMode.Place, defs[first.Def.Lands], CommandType.Land), "hud/land", 8, Tip: first.Def.Lands == Sim.FactionOf(main.Human).Hq ? "Land on free ground, not too close to Penlight" : "Land on free ground. Next to a matching add-on it can use that one"));
             return;
         }
 
@@ -605,24 +662,24 @@ public partial class PlayerControl(Main main) : Control
             return;
         }
         if (first.Def.Larvae)
-            cards.Add(new Card("Select hatchlings", Key.None, () => SetMode(InputMode.Larvae), "hud/larva", 0, first.Larvae > 0 || mine.Any(e => e.Larvae > 0), "Every unit grows out of a hatchling. A new one appears every 14 s, up to 3"));
-        if (first.MorphTo != 0) { Cancel(CommandType.CancelBuild, "Returns 75% of the price"); return; }
-        if (first.Research != 0) { Cancel(CommandType.CancelResearch, "Returns the full price"); return; }
+            cards.Add(new Card("Select hatchlings", Key.None, () => SetMode(InputMode.Larvae), "hud/larva", 0, first.Larvae > 0 || mine.Any(e => e.Larvae > 0), "Every Advent unit hatches from one of these. A new hatchling appears every 14 s, up to 3"));
+        if (first.MorphTo != 0) { Cancel(CommandType.CancelBuild, "Refunds 75% of the cost"); return; }
+        if (first.Research != 0) { Cancel(CommandType.CancelResearch, "Refunds the full cost"); return; }
 
         if (!first.Def.Larvae) Trains(0);
         if (first.Def.Trains.Any(t => !defs[t].IsMissile))
-            cards.Add(new Card("Set rally point", Key.None, () => SetMode(InputMode.Rally), "hud/rally", first.Def.Larvae ? 1 : 5, Tip: first.Def.IsHq ? "On Penlight or a refinery: new workers go and work there. Elsewhere: new units go there. On the building itself: none. Right click does the same" : "New units go there. Right click does the same"));
+            cards.Add(new Card("Set rally point", Key.None, () => SetMode(InputMode.Rally), "hud/rally", first.Def.Larvae ? 1 : 5, Tip: first.Def.IsHq ? "New units go there. On Penlight, new workers start harvesting at once. Right click does the same, and a right click on the building clears it" : "New units go there. Right click does the same, and a right click on the building clears it"));
         Researches(first.Def.Larvae ? 2 : 0);
         int below = 6;
         foreach (int t in first.Def.UpgradesTo) Improve(defs[t], Missing(defs[t]));
         if (Sim.AddonOn(first) == null)
-            foreach (int t in first.Def.Addons) Improve(defs[t], Missing(defs[t]) is { Length: > 0 } m ? m : Sim.CanAddOn(first, defs[t]) ? "" : "Needs a free 2x2 space to the right of the building");
-        if (first.TrainQueue.Count > 0) Cancel(CommandType.CancelTrain, "Takes the last one out of the queue");
+            foreach (int t in first.Def.Addons) Improve(defs[t], Missing(defs[t]) is { Length: > 0 } m ? m : Sim.CanAddOn(first, defs[t]) ? "" : "Needs 2x2 cells of free ground on its right side");
+        if (first.TrainQueue.Count > 0) Cancel(CommandType.CancelTrain, "Removes the last one from the queue for a full refund");
         Abilities(cards, mine, false, 0);
-        if (Sim.CanDig(first)) cards.Add(new Card("Dig the other end", Key.D, () => SetMode(InputMode.Place, first.Def, CommandType.Dig), "hud/dig", 0, Tip: $"Free, anywhere on Gloom\nTime: {Seconds(first.Def.BuildTicks)}"));
+        if (Sim.CanDig(first)) cards.Add(new Card("Dig the exit", Key.D, () => SetMode(InputMode.Place, first.Def, CommandType.Dig), "hud/dig", 0, Tip: $"Free, anywhere on Gloom\nTime: {Seconds(first.Def.BuildTicks)}"));
         if (first.Def.Lifts >= 0 && first.TrainQueue.Count == 0)
-            cards.Add(new Card("Lift off", Key.L, () => Order(CommandType.Lift, [.. mine.Where(Sim.CanLift).Select(e => e.Id)]), "hud/lift", 8, Sim.CanLift(first), (first.Shift > 0 ? "Wait until it is down\n" : Sim.CanLift(first) ? "" : "Wait until the add-on is ready\n") + "Four Chattinis carry it to another place. In the air it does no work. Add-ons stay behind"));
-        if (first.Def.Cargo > 0) cards.Add(new Card("Unload all", Key.D, () => Order(CommandType.Unload, [first.Id]), "hud/unload", 0, Sim.CargoUsed(first) > 0, "Empty: select Otomos, then right click here to enter"));
+            cards.Add(new Card("Lift off", Key.L, () => Order(CommandType.Lift, [.. mine.Where(Sim.CanLift).Select(e => e.Id)]), "hud/lift", 8, Sim.CanLift(first), (first.Shift > 0 ? "Still landing\n" : Sim.CanLift(first) ? "" : "Add-on under construction\n") + "Four Chattini come and airlift the building. It cannot work in the air, and its add-on stays behind"));
+        if (first.Def.Cargo > 0) cards.Add(new Card("Unload all", Key.D, () => Order(CommandType.Unload, [first.Id]), "hud/unload", 0, Sim.CargoUsed(first) > 0, "Empty: select Otomos, then right click the building to send them in"));
 
         void Trains(int slot)
         {
@@ -631,13 +688,13 @@ public partial class PlayerControl(Main main) : Control
                 EntityDef d = defs[t];
                 string supply = d.SupplyHalves * d.Count % 2 == 0 ? $"{d.SupplyHalves * d.Count / 2}" : $"{d.SupplyHalves * d.Count / 2}.5";
                 string gives = d.ProvidesHalves > 0 ? $"Provides {d.ProvidesHalves / 2} supply" : $"Supply: {supply}";
-                cards.Add(Show(d, slot++, () => { if (Afford(d)) Train(d); }, Missing(d, first), $"{gives}   Time: {Seconds(d.BuildTicks)}"));
+                cards.Add(Show(d, slot++, () => { if (Afford(d)) Train(d); }, Missing(d, first), $"{d.Tip}\n{gives}   Time: {Seconds(d.BuildTicks)}"));
             }
         }
 
         void Improve(EntityDef d, string missing) => cards.Add(Show(d, below++, () =>
         {
-            if (first.TrainQueue.Count > 0 && !first.Def.Larvae) main.Hud.Refuse("Busy: wait until the work here is done or cancel it");
+            if (first.TrainQueue.Count > 0 && !first.Def.Larvae) main.Hud.Refuse("This building is busy: wait, or cancel its current work");
             else if (Afford(d)) Order(d, [first]);
         }, missing, $"Time: {Seconds(d.BuildTicks)}\n{Purpose(d)}"));
 
@@ -650,7 +707,7 @@ public partial class PlayerControl(Main main) : Control
                 int level = p.Levels[id], place = slot++;
                 if (level >= u.Levels) continue;
                 int needs = Sim.ResearchNeeds(main.Human, u);
-                string missing = first.Unpowered ? Idle(first.Def) : p.Researching[id] ? "Another building is working on it" : needs >= 0 ? $"Requires {defs[needs].Name}" : "";
+                string missing = first.Unpowered ? Idle(first.Def) : p.Researching[id] ? "Already being researched in another building" : needs >= 0 ? $"Requires {defs[needs].Name}" : "";
                 (string icon, string badge) = IconOf(u);
                 cards.Add(new Card(u.Levels > 1 ? $"{u.Name} {level + 1}" : u.Name, Key.None, () =>
                 {
@@ -699,20 +756,20 @@ public partial class PlayerControl(Main main) : Control
             if (who.All(On))
             {
                 bool cloak = a.Kind == AbilityKind.Cloak;
-                cards.Add(new Card(cloak ? "Decloak" : "Unburrow", key, () => { foreach (AbilityDef x in all) Send(x, who, off: true); }, cloak ? "hud/decloak" : "hud/unburrow", place, Tip: cloak ? "Become visible and save energy" : "Come out of the ground"));
+                cards.Add(new Card(cloak ? "Decloak" : "Unburrow", key, () => { foreach (AbilityDef x in all) Send(x, who, off: true); }, cloak ? "hud/decloak" : "hud/unburrow", place, Tip: cloak ? "Become visible and stop using energy" : "Come out of the ground"));
                 continue;
             }
             bool merge = a.Kind == AbilityKind.Merge;
             bool ready = who.Count(e => all.Any(x => Sim.Ready(e, x))) >= (merge ? 2 : 1);
             string why = ready ? "" : a.Kind switch
             {
-                AbilityKind.Nuke when Sim.LoadedSilo(main.Human) == null => "No Final Verdict is ready: it is made in a Verdict Silo\n",
+                AbilityKind.Nuke when Sim.LoadedSilo(main.Human) == null => "No Final Verdict is armed. Arm one in a Verdict Silo\n",
                 AbilityKind.Mine => "No mines left\n",
                 AbilityKind.Stim => "Not enough health\n",
-                AbilityKind.Merge => "Select two of them first\n",
+                AbilityKind.Merge => "Select at least two of them\n",
                 _ when who.All(e => e.Unpowered) => Idle(who[0].Def) + "\n",
                 _ when a.Energy > Fix.Zero && who.All(e => e.Energy < a.Energy) => "Not enough energy\n",
-                _ => "Not possible right now\n",
+                _ => "Not available right now\n",
             };
             string left = ready && a.Kind == AbilityKind.Mine ? $"\nMines left: {who.Sum(e => e.Mines)}" : "";
             cards.Add(new Card(a.Name, key, () =>
@@ -720,7 +777,7 @@ public partial class PlayerControl(Main main) : Control
                 if (a.Target == AbilityTarget.None) { foreach (AbilityDef x in all) Send(x, who.Where(e => !On(e))); return; }
                 SetMode(InputMode.Cast);
                 _casting = all;
-                main.Hud.Say(a.Target == AbilityTarget.Point ? $"{a.Name}: choose a spot" : $"{a.Name}: {Wanted(a)}");
+
             }, IconOf(a), place, ready, why + a.Tip + left, Energy: energy));
         }
     }
@@ -733,13 +790,13 @@ public partial class PlayerControl(Main main) : Control
         List<Entity> able = [.. Selected().Where(e => Mine(e) && Sim.CanTrain(e, d) && (e.MorphTo == 0 || e.Def.Larvae))];
         if (able.Count == 0) return;
         Entity b = able[0].Def.Larvae ? able.MaxBy(e => e.Larvae)! : able[0].Def.Launches >= 0 ? able.MinBy(e => Sim.Stock(e) + e.TrainQueue.Count)! : able.MinBy(e => e.TrainQueue.Count)!;
-        if (b.Def.Larvae && b.Larvae == 0) { main.Hud.Refuse("No hatchlings left, wait a moment"); return; }
+        if (b.Def.Larvae && b.Larvae == 0) { main.Hud.Refuse("No hatchlings available"); return; }
         if (b.TrainQueue.Count >= (b.Def.Larvae ? GameSim.MaxEggs : GameSim.MaxQueue)) { main.Hud.Refuse("Queue is full"); return; }
         Player p = Sim.Players[main.Human];
         if (d.SupplyHalves > 0 && p.SupplyUsed + d.SupplyHalves * d.Count > p.SupplyCap)
         {
             EntityDef supply = main.Data.Entities[Sim.FactionOf(main.Human).Supply];
-            main.Hud.Refuse(p.SupplyCap >= GameSim.MaxSupplyHalves ? "Supply limit of 200 reached" : $"Not enough supply, {(supply.Kind == EntityKind.Unit ? "hatch" : "build")} another {supply.Name}");
+            main.Hud.Refuse(p.SupplyCap >= Sim.MaxSupplyHalves ? $"Supply limit of {Sim.MaxSupplyHalves / 2} reached" : $"Not enough supply: {(supply.Kind == EntityKind.Unit ? "hatch" : "build")} another {supply.Name}");
         }
         main.Send(new Command { Player = main.Human, Type = CommandType.Train, Units = [b.Id], Def = d.Index });
     }
@@ -750,8 +807,11 @@ public partial class PlayerControl(Main main) : Control
     {
         if (ev is not InputEventKey { Pressed: true, Echo: false } k) return;
         Key key = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
-        if (key == Key.F10 || main.Paused && key == Key.Escape) { main.Hud.TogglePause(); return; }
-        if (main.Paused) return;
+        bool menu = main.Paused || main.Online && main.Hud.OverlayShown;   // with others the battle goes on behind it
+        bool still = main.Hold.Kind == Game.Net.HoldKind.Paused;   // Esc leads to GO ON then, whatever is selected
+        if (key == Key.F10 || (menu || still) && key == Key.Escape) { main.Hud.TogglePause(); return; }
+        if (menu) return;
+        if (main.Online && key is Key.Enter or Key.KpEnter) { main.Hud.StartTalking(); return; }
         if (key == Key.F5) { main.Hud.QuickSave(); return; }
         if (key == Key.F1) { main.Hud.TogglePets(); return; }
         if (key == Key.F2) { if (Array.FindIndex(main.Data.Pets.Kinds, p => Sim.HasCall(main.Human, p.Index)) is >= 0 and var kind) StartCall(kind); return; }
@@ -779,9 +839,9 @@ public partial class PlayerControl(Main main) : Control
     public bool Fresh(int n) => _grouped[n] != 0 && Time.GetTicksMsec() - _grouped[n] < 700;
 
     /// <summary>The same as its number on the keyboard, with Shift too.</summary>
-    public void Call(int n) => Group(n, false, Input.IsKeyPressed(Key.Shift));
+    public void Call(int n) => Group(n, false, Input.IsKeyPressed(Key.Shift), Way.Picture);
 
-    private void Group(int n, bool assign, bool add)
+    private void Group(int n, bool assign, bool add, Way way = Way.Number)
     {
         if (assign || add)
         {
@@ -794,7 +854,7 @@ public partial class PlayerControl(Main main) : Control
         }
         _groups[n].RemoveAll(id => Sim.Get(id) is not { } e || !Mine(e));
         if (_groups[n].Count == 0) return;
-        Recalled++;
+        Used[(int)way]++;
         SetMode(InputMode.Normal);
         Selection.Clear();
         Selection.AddRange(_groups[n]);
@@ -819,7 +879,7 @@ public partial class PlayerControl(Main main) : Control
     {
         Looked[(int)Look.Home]++;
         Entity? hq = Sim.Entities.FirstOrDefault(e => e.Alive && e.Owner == main.Human && (e.Def.IsHq || e.Aloft && main.Data.Entities[e.Def.Lands].IsHq));
-        if (hq != null) main.World.Focus(main.World.At(hq.Pos) + (main.Hud?.Lesson?.Aside ?? Vector3.Zero));
+        if (hq != null) main.World.Focus(main.World.At(hq.Pos));
     }
 
     // ---- Per frame ----
@@ -829,10 +889,13 @@ public partial class PlayerControl(Main main) : Control
         Prune();
         if (Mode != InputMode.Normal && (Mode == InputMode.CallPet ? !Sim.HasCall(main.Human, _calling) : Mode is InputMode.Cast or InputMode.Rally or InputMode.Larvae || Mode == InputMode.Place && _there == CommandType.Dig ? !Selected().Any(Mine) : MyUnits().Length == 0)) SetMode(InputMode.Normal);
         Vector2 mouse = Pointer ?? GetViewport().GetMousePosition(), pan = Vector2.Zero;
-        if (Input.IsPhysicalKeyPressed(Key.Left)) pan.X--;
-        if (Input.IsPhysicalKeyPressed(Key.Right)) pan.X++;
-        if (Input.IsPhysicalKeyPressed(Key.Up)) pan.Y--;
-        if (Input.IsPhysicalKeyPressed(Key.Down)) pan.Y++;
+        if (main.Hud is not { Typing: true })
+        {
+            if (Input.IsPhysicalKeyPressed(Key.Left)) pan.X--;
+            if (Input.IsPhysicalKeyPressed(Key.Right)) pan.X++;
+            if (Input.IsPhysicalKeyPressed(Key.Up)) pan.Y--;
+            if (Input.IsPhysicalKeyPressed(Key.Down)) pan.Y++;
+        }
         bool keys = pan != Vector2.Zero;
         if (EdgeScroll && Settings.EdgeScroll && GetWindow().HasFocus() && !_dragging && !_middle && new Rect2(Vector2.Zero, Size).HasPoint(mouse))
         {
@@ -852,11 +915,23 @@ public partial class PlayerControl(Main main) : Control
             (int x, int y) = Site(main.World.GroundAt(mouse));
             main.World.ShowGhost(_placing, x, y, Sim.CanPlace(_placing!, main.Human, x, y));
         }
-        MouseDefaultCursorShape = _middle ? CursorShape.Drag : Targeting || Mode is InputMode.Cast or InputMode.Gather or InputMode.Unload ? CursorShape.Cross : CursorShape.Arrow;
+        MouseDefaultCursorShape = Cursors.ShapeOf(Pointing);
     }
 
     public void DrawMarkers(Batch markers, float dt)
     {
+        // The way of a patrol while its second point is being chosen
+        if (_patrolFrom is { } from)
+        {
+            main.World.Spread(from, 1.4f, PatrolBlue, 1);
+            if (Pointer != null || GetViewport().GuiGetHoveredControl() == this)
+            {
+                Vector3 to = main.World.GroundAt(Pointer ?? GetLocalMousePosition());
+                float way = new Vector2(to.X - from.X, to.Z - from.Z).Length();
+                for (float k = 1.4f; k < way - 1; k += 1.4f) main.World.Spread(from.Lerp(to, k / way), 0.35f, PatrolBlue with { A = 0.85f });
+                main.World.Spread(to, 1.4f, PatrolBlue with { A = way < 2 ? 0.3f : 0.9f }, 1);
+            }
+        }
         if (CastingOnGround && _casting[0].Radius > Fix.Zero && new Rect2(Vector2.Zero, Size).HasPoint(GetLocalMousePosition()))
         {
             float r = _casting[0].Radius.Raw / 65536f * 2.2f;

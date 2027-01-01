@@ -10,9 +10,12 @@ namespace Game.Sim;
 public sealed partial class Sim
 {
     // One tick is one frame of Brood War at its fastest speed and one cell is one of its tiles, so its numbers can be used as they are.
-    public const int TicksPerSecond = 24, MaxSupplyHalves = 400, MaxQueue = 5;
-    public const int MaxEntities = 8192;
-    private const int SlotBits = 13;
+    public const int TicksPerSecond = 24, MaxQueue = 5;
+    /// <summary>Room for everything on any map: 8 players with 1000 supply of the smallest units are 16000. Maps for 200 supply get a quarter of it.</summary>
+    public const int MaxEntities = 1 << SlotBits;
+    private const int SlotBits = 15;
+    /// <summary>The supply limit of this map.</summary>
+    public int MaxSupplyHalves => Map.MaxSupplyHalves;
     /// <summary>Cells along one edge of the map.</summary>
     private readonly int N;
     /// <summary>What every mineral patch and spring holds on the maps with endless resources.</summary>
@@ -25,7 +28,7 @@ public sealed partial class Sim
     public readonly GameData Data;
     public readonly MapData Map;
     public readonly Player[] Players;
-    public readonly Entity[] Entities = new Entity[MaxEntities];
+    public readonly Entity[] Entities;
     public int SlotCount { get; private set; }
     public int Tick { get; private set; }
     /// <summary>-1 while playing, -2 for a draw.</summary>
@@ -37,7 +40,7 @@ public sealed partial class Sim
     public readonly int[] Occupancy;
     private int _mapVersion = 1;
     private readonly byte[] _level;
-    private readonly int[] _generation = new int[MaxEntities];
+    private readonly int[] _generation;
     private readonly FlowFields _flow;
 
     /// <summary>teams: a number for each player, those with the same number are allies. Without it everybody plays alone. pets: see Sim.Pets.cs.</summary>
@@ -47,7 +50,9 @@ public sealed partial class Sim
         Data = data; Map = map; Rng = new SimRng(seed);
         N = map.Size; B = N / Bucket;
         Occupancy = new int[N * N]; _level = new byte[N * N]; Creep = new bool[N * N]; _receding = new bool[N * N]; _bucketHead = new int[B * B];
-        for (int i = 0; i < MaxEntities; i++) Entities[i] = new Entity();
+        Entities = new Entity[map.Endless ? MaxEntities : MaxEntities / 4];
+        _generation = new int[Entities.Length]; _drift = new FixVec2[Entities.Length]; _bucketNext = new int[Entities.Length]; _damage = new Fix[Entities.Length]; _push = new FixVec2[Entities.Length];
+        for (int i = 0; i < Entities.Length; i++) Entities[i] = new Entity();
         for (int i = 0; i < N * N; i++) { Occupancy[i] = map.Wall[i] ? -1 : 0; _level[i] = (byte)MapData.Level(map.Height[i]); }
         _flow = new FlowFields(Occupancy, N, factions.Length);
         Players = new Player[factions.Length];
@@ -110,8 +115,8 @@ public sealed partial class Sim
     public Entity? Get(int id)
     {
         if (id <= 0) return null;
-        Entity e = Entities[id & (MaxEntities - 1)];
-        return e.Alive && e.Id == id ? e : null;
+        int slot = id & (MaxEntities - 1);
+        return slot < Entities.Length && Entities[slot] is { Alive: true } e && e.Id == id ? e : null;
     }
 
     public FactionDef FactionOf(int player) => Data.Factions[Players[player].Faction];
@@ -164,11 +169,12 @@ public sealed partial class Sim
     private Entity Create(EntityDef def, int owner, FixVec2 pos)
     {
         int slot = 0;
-        while (slot < MaxEntities && Entities[slot].Alive) slot++;
-        if (slot == MaxEntities) throw new InvalidOperationException("Entity limit reached");
+        while (slot < Entities.Length && Entities[slot].Alive) slot++;
+        if (slot == Entities.Length) throw new InvalidOperationException("Entity limit reached");
         if (slot >= SlotCount) SlotCount = slot + 1;
         _generation[slot]++;
         Entities[slot].Reset((_generation[slot] << SlotBits) | slot, slot, owner, def, pos);
+        if (Entities[slot].IsBuilding) _standing.Add(slot);
         return Entities[slot];
     }
 
@@ -412,7 +418,7 @@ public sealed partial class Sim
     private void Apply(Command c)
     {
         Player p = Players[c.Player];
-        if (c.Type == CommandType.Resign) { p.Resigned = true; return; }
+        if (c.Type is CommandType.Resign or CommandType.Leave) { p.Resigned = true; return; }
         if (c.Type == CommandType.CallPet) { Call(c.Player, c.Def, Clamp(c.Pos)); return; }
         if (c.Type == CommandType.Upgrade)
         {
@@ -477,7 +483,7 @@ public sealed partial class Sim
                     foreach (Entity e in _group) if (e != target) Give(e, new Order { Type = OrderType.Move, Target = target.Id, Goal = target.Pos, Slot = target.Pos }, c.Queued);
                     break;
                 }
-                GroupMove(pos, c.Type switch { CommandType.Move => OrderType.Move, CommandType.Patrol => OrderType.Patrol, _ => OrderType.AttackMove }, c.Queued);
+                GroupMove(pos, c.Type switch { CommandType.Move => OrderType.Move, CommandType.Patrol => OrderType.Patrol, _ => OrderType.AttackMove }, c.Queued, Clamp(c.To));
                 break;
             case CommandType.Attack:
                 if (target == null || !Attackable(c.Player, target) || !IsVisible(c.Player, target)) return;
@@ -700,28 +706,18 @@ public sealed partial class Sim
         else Begin(e, wasBuilding ? new Order { Type = OrderType.Gather, Target = refinery } : default);
     }
 
-    /// <summary>Gives each unit a place in a square block around the goal, keeping left units left and front units front.</summary>
-    private void GroupMove(FixVec2 goal, OrderType type, bool queued)
+    /// <summary>Gives each unit a place in a square block around the goal, keeping left units left and front units front.
+    /// Patrols keep the same block at their other point, so everybody shares one way there and one back.</summary>
+    private void GroupMove(FixVec2 goal, OrderType type, bool queued, FixVec2 other = default)
     {
-        if (!_group.TrueForAll(e => e.Def.Flying))
-        {
-            int open = NearestOpenCell(CellOf(goal));
-            if (open != CellOf(goal)) goal = CellCenter(open % N, open / N);
-        }
+        bool walks = !_group.TrueForAll(e => e.Def.Flying);
+        goal = Open(goal);
+        if (type == OrderType.Patrol) other = Open(other);
         int n = _group.Count, cols = (int)Fix.ISqrt((ulong)(n - 1)) + 1;
         Fix spacing = Fix.Zero;
         foreach (Entity e in _group) spacing = Fix.Max(spacing, e.Def.Radius);
         spacing = spacing * Fix.FromMilli(2200);
         Fix radius = spacing * Fix.FromInt(cols) * Half;
-        // A patrol walks back to where the group stood, so that everyone shares one way there as well.
-        FixVec2 home = default;
-        if (type == OrderType.Patrol)
-        {
-            foreach (Entity e in _group) home += e.Pos;
-            home = new FixVec2(home.X / Fix.FromInt(n), home.Y / Fix.FromInt(n));
-            int open = NearestOpenCell(CellOf(home));
-            if (open != CellOf(home) && !_group.TrueForAll(e => e.Def.Flying)) home = CellCenter(open % N, open / N);
-        }
         _group.Sort((a, b) => a.Pos.Y != b.Pos.Y ? a.Pos.Y.CompareTo(b.Pos.Y) : a.Id.CompareTo(b.Id));
         int rows = (n + cols - 1) / cols;
         for (int r = 0; r < rows; r++)
@@ -731,10 +727,23 @@ public sealed partial class Sim
             for (int k = 0; k < count; k++)
             {
                 var offset = new FixVec2(spacing * (Fix.FromInt(2 * k - count + 1) * Half), spacing * (Fix.FromInt(2 * r - rows + 1) * Half));
-                FixVec2 slot = Clamp(goal + offset);
-                if (!_group[start + k].Def.Flying && (Occupancy[CellOf(slot)] != 0 || !LineClear(goal, slot, 0))) slot = goal;
-                Give(_group[start + k], new Order { Type = type, Goal = goal, Slot = slot, GroupRadius = radius, Home = home, HomeSlot = _group[start + k].Pos }, queued);
+                Entity e = _group[start + k];
+                var order = new Order { Type = type, Goal = goal, Slot = Place(e, goal, offset), GroupRadius = radius };
+                if (type == OrderType.Patrol) (order.Home, order.HomeSlot) = (other, Place(e, other, offset));
+                Give(e, order, queued);
             }
+        }
+
+        FixVec2 Open(FixVec2 at)
+        {
+            if (!walks) return at;
+            int open = NearestOpenCell(CellOf(at));
+            return open == CellOf(at) ? at : CellCenter(open % N, open / N);
+        }
+        FixVec2 Place(Entity e, FixVec2 middle, FixVec2 offset)
+        {
+            FixVec2 slot = Clamp(middle + offset);
+            return !e.Def.Flying && (Occupancy[CellOf(slot)] != 0 || !LineClear(middle, slot, 0)) ? middle : slot;
         }
     }
 

@@ -4,15 +4,16 @@ For an introduction to the game see [README.md](../README.md). There are three f
 
 ## Structure
 
-- `src/Game.Sim`: all rules of the game, plain C# without Godot and without floating point. The same seed and the same orders give the same result on every machine, which later makes lockstep multiplayer possible.
-- `src/Game.Tests`: tests of the rules.
+- `src/Game.Sim`: all rules of the game, plain C# without Godot and without floating point. The same seed and the same orders give the same result on every machine, on which replays and matches with others rely.
+- `src/Game.Net`: playing in a network, plain C# without Godot, see Matches with others below. `Wire.cs`: the messages. `Link.cs`: a connection. `Room.cs`: the seats before a match. `LanHost.cs`: the table and the clock. `LanClient.cs`: one player at it. `Finder.cs`: finds open games.
+- `src/Game.Tests`: tests of the rules and, in `LanTests.cs`, of the network.
 - `src/Game.Bench`: measures speed and balance.
 - `godot`: picture, controls, interface. Open `godot/project.godot` with Godot 4.8 .NET.
 - `godot/data/game.json`: the numbers of units, buildings, abilities (`abilities`) and upgrades (`upgrades`), taken from Brood War. `Milli` = thousandths, 24 `Ticks` = 1 second (one tick is one frame of Brood War at its fastest speed), 1 cell = 1 tile of Brood War, `supplyHalves` = half supply. Sight is the one exception: `sight` is the number of Brood War, and `extraSight` at the top of the file (now 2) is added for every unit and building, because the camera shows more than in Brood War.
 - `godot/art/units`: the pixel pictures of the units in 8 directions, with frames for standing, walking (or flying), aiming and striking, and small pictures for the console (`_icon`, `_small`). `art-src/unit-models` makes these files, so do not edit them by hand.
 - `godot/art/buildings`: the pictures of buildings and resources, also made by `art-src/unit-models`: the frames of a loop, then 3 frames of construction.
 - `art-src/unit-models`: the 3D models. Units are in `Mascots.cs` (after the reference pictures), `MascotVariants.cs` (variants), `PromiseMascots.cs` and `PromiseMascots2.cs` (Promise); buildings in `Buildings.cs`, `TechBuildings.cs` and `PromiseBuildings.cs`. Change them, then run the command below. `Render.cs` turns 3D into pixels.
-- `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetHelpers.cs`: what their skills need besides (bubble, lost soul, arms, egg, Bloop without its bubble). `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. `Shape.Bubbles` are see-through and laid over the finished picture (Bloop). A pet that shoots (Geow, Bloop) has `muzzle` in its JSON file: where the shot leaves, for each direction. Open `pet-preview/index.html` in a browser to see them move.
+- `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetHelpers.cs`: what their skills need besides (bubble, lost soul, arms, egg, Bloop without its bubble). The arms of Takodachi always come out of a gate into the void that hangs in the air (`VoidGate`), never out of the ground: when it strikes, one gate opens under the target, the arms rise out of it and its halo shines white (`Kind.Veil`: the void in that gate is see-through, so that the target stays visible); every arm of its skills and of its gift has a gate of its own. `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. `Shape.Bubbles` are see-through and laid over the finished picture (Bloop). A pet that shoots (Geow, Bloop) has `muzzle` in its JSON file: where the shot leaves, for each direction. Open `pet-preview/index.html` in a browser to see them move.
 - `src/Game.Sim/Sim.Pets.cs`: the rules for pets, `Sim.Skills.cs`: the skills of the giants, see Pets below. `SimpleAi.Pets.cs` and `SimpleAi.Skills.cs`: how the computer hunts them and gets out of the way. The numbers are under `pets` in `game.json`.
 - `godot/scripts/PetView.cs`: pets, gift boxes and what a gift looks like on units. `SkillView.cs`: the signs on the ground (`shaders/spread.gdshader` draws them) and what a skill does to the picture. `PetBoard.cs`: the list behind `F1`. `PetTest.cs`: their part of the self-test. `godot/art/pets`: their pictures.
 - `godot/art/env`: pixel art of the landscape, drawn by `python art-src/make_environment_art.py`. Change colours or shapes in that file and run it again.
@@ -31,6 +32,7 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu. `Ui.Keys("Ctrl + 1")` and `Ui.Keys("A then @left")` make pictures of keys and of the mouse.
 - `godot/scripts/Settings.cs`: what the player can set, the page for it and the file it is kept in. `Score.cs`: the table at the end of a match; the numbers are counted in `Player.Done` (`Tally` in `src/Game.Sim/Entity.cs`). `Tutorial.cs`: the tasks of the tutorial, each with its text, what the arrow points at and when it is done.
 - `godot/scripts/Journal.cs`: the log of each run, see Log below. `Storm.cs`: random matches with random clicks and keys, to find errors of the picture and the console. `src/Game.Bench/Storm.cs` does the same for the rules alone, and `Monkey.cs` is the senseless player of both.
+- `godot/scripts/Lan.cs`: where the network meets the game. `LanPage.cs`: the list of open games and the room. `HudLan.cs`: names, chat, pause and the menu during a match with others. `LanTest.cs`: the test with two games, and random matches over the network.
 - `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
 - `godot/scripts/WorldView.cs`: everything on the map: units, buildings, shots, fog. `Audit.cs`: looks for flaws in the animation of units, see the commands below.
 - `godot/scripts/Terrain.cs`: builds the 3D landscape from a map and scatters the plants. It is only for the eye and does not touch the rules.
@@ -93,6 +95,8 @@ godot_console --path . -- --shot=picture.png --ticks=10 --parade=pets --gifts --
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=petfight --film=40 --focus=66,60   # every pet strikes at somebody
 godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=skill --boss=bloop --which=0 --film=121 --every=10 --focus=64,60 --zoom=-1 --pets   # one skill of a giant, every tenth frame
 godot_console --path . -- --stress                                 # frame rate with 800 units
+godot_console --path . -- --stress --full=8 --after=20             # the same on Encore, 8 players with 1000 supply each, 20 seconds later. Measure the exported game: this one runs its own scripts without optimization
+dotnet run --project ../src/Game.Bench -c Release -- hash          # a number for everything that happens in 5 matches. Has to stay the same when the rules only get faster
 godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
 godot_console --path . -- --shot=picture.png --faction=2 --versus=0 --ticks=9000 --fight=26          # picture of a battle, as soon as 26 units are fighting
@@ -107,9 +111,47 @@ godot_console --headless --path . --fixed-fps 60 -- --audit=14000 --faction=2 --
 
 The five self-tests do not get in each other's way and can run at the same time.
 
+Matches with others need two games. Start both lines at about the same time, each in a console of its own; what one does, the other waits for. The second pair plays random matches, ten times as fast as life, with more guests if `--guests` says so (each needs a seed of its own):
+
+```
+godot_console --headless --path . -- --selftest --lan=host
+godot_console --headless --path . -- --selftest --lan=join
+
+godot_console --headless --path . -- --storm=60 --lan=host --seed=1 --guests=1
+godot_console --headless --path . -- --storm=60 --lan=join --seed=100
+```
+
+`--menu=lan` and `--menu=room` with `--shot` make pictures of the two pages, `--lan` and `--lan=menu` of a match with a pause.
+
 ## Version
 
 The number is `config/version` in `godot/project.godot`; the main menu shows it as EARLY ACCESS. The game stays in Early Access until it is ready to be called version 1.
+
+## Matches with others
+
+- **The idea**: every computer works out the whole match by itself, and only orders travel (lockstep). A match of 8 with 1000 units needs no more than a match of 2 with 10: a few kilobytes a second for each player.
+- **The lobby** shows only who is there. The host adds computer players one by one (`LanHost.Add`) and takes them away with the X; everybody behind a free seat moves up. Whoever comes in, person or computer, joins the team with fewer players (`Room.NextTeam`), and a new computer player is as strong as the one before it.
+- **The host** is the clock. Orders of all players go to it, and 24 times a second it sends one packet to everybody: the number of the tick and all orders that belong to it. A game may only work out a tick when its packet is there. An order therefore takes one way to the host and back, one or two ticks in a home network. The host's own player is treated like everybody else (`Pipe`).
+- **Slow computers**: every player reports how far it is. When somebody is more than 14 ticks behind, the clock goes slower; from 40 ticks on it waits and says for whom, for at most 45 seconds.
+- **Leaving**: the host puts a `Leave` order into the match, so all computers replace the player in the same tick. In a duel the match is lost, otherwise a computer player (Normal) takes over. When the host is gone, every other game goes on by itself with computer players for all the others.
+- **Out of sync**: once a second all computers report a number for the state of their match (`Sim.Hash`). If two of them differ, the match ends, the replay is kept, and each computer writes `out of sync ... .txt` with the state of the last seconds into its log folder. Compare the files of two players: the first line that differs shows where to look.
+- **Finding games**: the page asks the whole network once a second (UDP broadcast), and hosts answer to the one who asked. Connections are TCP. Both use the first free port from 47700 to 47704 on the computer of the host; nobody else needs a hole in the firewall.
+- **Firewall**: Windows asks at the first HOST GAME, once for each place the game is started from. After a wrong answer it never asks again; the rule can be changed under "Allow an app through Windows Firewall". It has to cover the kind of the network (`Get-NetConnectionProfile`), and Windows takes many networks at home for public.
+- **Same rules**: a game can only be joined with the same rules number, which is also in saved games and replays, and the same `Wire.Protocol`. Raise `Protocol` when a message changes.
+- **What comes in is not trusted**: every message has a limit for its length and for each list in it, the player of an order is set by the host, and the rules check every order as they do for the player at this computer. Whoever sends nonsense is sent away.
+- **Names** have no accents, because the pixel font has none; they are taken off while somebody types. The field is empty until the player enters a name; without one the host calls them Player, Player 2 and so on. The name of the Windows user is never used, because it might be the real one.
+
+## Texts
+
+All texts in the game are English and follow these rules. Names and descriptions are in `game.json` (`name`, `tip`, for the skills of giants also `counter`), everything else stands where it is shown.
+
+- **Voice**: that of the interface of a strategy game: short, direct, with the words of the genre, no jokes and no cheering. The mascots are in the names and in what units do ("Slow baker. Its Fresh Buns run to ground units ..."), not in the grammar of messages.
+- **Say what the player needs**: numbers instead of "more" or "farther", and the time a thing lasts. The numbers in `tip` are written by hand: change them together with the values next to them.
+- **Forms**: an upgrade says what it adds ("+2 sight for Brat Pilots") or what somebody learns ("Pages learn Sticky Ink: slows units ..."). An ability says what it does ("Drains ..."). A unit says what it is for, and what it cannot do. Tooltips and labels have no full stop at the end, messages of several sentences and the tutorial do.
+- **One name for each thing**: select (units), target (for an ability), minimap, camera, control group or group number, rally point, ground units and air units, friendly units, main building, cost, refund, lobby, host, build (version). Stunned, hidden, burrowed, cloaked. Pets are beaten, buildings destroyed, units fall. Giant pets have skills, units have abilities.
+- **Words with a box** (`Words.cs`) are found by their spelling: Splash with a capital letter, "needs power", "no power", "gives power", Lookout, Hidden.
+- **Never** names of StarCraft, and not the two damage types of Brood War: a weapon says "Best against large units".
+- Tests quote some texts: look for the old one in `SelfTest.cs`, `PetTest.cs`, `LanTest.cs` and `LanTests.cs` when you change it. A change in `game.json`, even of a text, changes the number of the rules, so older saved games and replays cannot be opened and players in a network need the same build.
 
 ## Settings
 
@@ -117,13 +159,13 @@ SETTINGS in the main menu or while paused. Every change works at once and is kep
 
 - **Sound**: off, 25, 50, 75 or 100.
 - **Screen**: full screen, or a window of a size that fits on the screen. `F11` or `Alt` + `Enter` switches between the two at any time. In full screen the mouse cannot leave the game, so that the edges work with a second monitor too.
-- **View speed**: how fast the arrow keys and the edges move the view.
-- **Edge scroll**: whether the mouse moves the view at the edge of the screen. In a window it is easier to hold the mouse wheel down and drag.
-- **Word help**: whether tooltips come with boxes that explain the words in them.
+- **Camera speed**: how fast the arrow keys and the edges move the camera.
+- **Edge scroll**: whether the mouse moves the camera at the edge of the screen. In a window it is easier to hold the mouse wheel down and drag.
+- **Keyword tips**: whether tooltips come with boxes that explain the words in them.
 
 ## Tutorial
 
-TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 15 tasks, one after another, and an arrow points at the right place; SKIP goes on without doing it. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 17 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
 
 ## End of a match
 
@@ -142,7 +184,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - **Loading**: LOAD in the main menu, or `Esc` > LOAD GAME. The match goes on exactly where it was saved, with groups, camera and everything explored.
 - **Replays**: every match of at least 20 seconds is recorded, those between computer players too. The last 50 are kept. Watch them under REPLAYS in the main menu, or with WATCH REPLAY right after a match.
 - In a replay: click on the time line to jump to any moment, choose 1X to 8X, press `Space` to hold or go on. The whole map and everybody's resources are visible.
-- The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem- Pet Party`, folders `saves` and `replays` (the button OPEN FOLDER goes there).
+- The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem- Pet Party`, folders `saves` and `replays` (the button OPEN FOLDER goes there). The folder has the former name of this version, so that nobody loses anything and version 0.9 keeps its own; `custom_user_dir_name` in `project.godot` says which one it is.
 - Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened.
 
 ## Pets
@@ -187,7 +229,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 | | Updraft | blows units away and flies for 4 s | units that shoot at flyers |
 | | Phoenix Egg (last) | out of health it is an egg (600 health) for 8 s, then back with 25 % | break the egg |
 | **Takodachi** | Grasping Arms | holds 3 units for 2.5 s, 4 damage a second | leave the circles, cut the arms (80 health) |
-| | Ink Cloud | 6 s: units inside shoot only 2 cells far | step out |
+| | Ink Fog | 6 s: units inside shoot only 2 cells far | step out |
 | | Ring of Arms | keeps ground units in for 5 s | cut down one arm; flyers pass |
 | | Ancient Call (last) | sleeps, unhurt, while 4 big arms fight for it, at most 6 s | cut down all four: it sees stars for 3 s |
 | **Death-sensei** | Reaper's Sweep | the half circle in front, 5 cells: 25 damage | get behind it |
@@ -222,7 +264,7 @@ Chosen on the first page of PLAY (and of WATCH AI VS AI).
 | Duet | 2 | 128x128 | 10 | Ladder map for 1v1 with three lanes of attack |
 | Quartet | 4 | 192x192 | 20 | A corner for each and a hill in the middle with ramps on all four sides |
 | Grand Live | 8 | 256x256 | 28 | After the idea of The Hunters: 4 corners and 4 edges, and always a base to fight over between two neighbours |
-| Encore | 8 | 256x256 | 28 | Like Grand Live, but every Penlight patch and every spring holds 50,000 (after the idea of Big Game Hunters) |
+| Encore | 8 | 256x256 | 28 | Like Grand Live, but every Penlight patch and every spring holds 50,000 (after the idea of Big Game Hunters), and the supply limit is 1000 for everybody instead of 200 (`MapData.MaxSupplyHalves`) |
 
 Every map has 3 levels of ground: the main base is on the highest, the natural expansion on the middle one, the centre on the lowest. Ramps are the only way up or down, and nobody sees up from below.
 
@@ -231,13 +273,13 @@ On the larger maps 2, 4, 6 or all places can be filled, under one of two rules:
 - **Free for all**: everybody against everybody.
 - **Two teams**: half against half. Allies start next to each other, share what they see, heal and help each other, and cannot hit each other. The whole team wins or loses.
 
-Starting places are random in every match. You are always blue; everybody else has a colour of their own, shown at the upper right. Whoever has lost all buildings is out, and their units disappear. If you are out first, WATCH THE REST lets you see the end.
+Starting places are random in every match. You are always blue; everybody else has a colour of their own, shown at the upper right. Whoever has lost all buildings is out, and their units disappear. If you are out first, KEEP WATCHING lets you see the end.
 
 ## Computer opponents
 
-The faction of the opponents (Advent, Justice, Promise or random) and their level are chosen after the map. When two players have the same faction, units and buildings get an outline in the colour of their owner.
+The factions of the computer players (Advent, Justice, Promise or random) and their level are chosen after the map. Where there are several, each has a button in the colour it will have in the match: a click goes on to the next faction, a right click back. ALL OPPONENTS gives all opponents the same one and leaves allies alone. In `Setup`, `Others` holds the faction for each player by number. When two players have the same faction, units and buildings get an outline in the colour of their owner.
 
-- **Easy**: few workers, an army of at most 18 supply, first attack after minute 8, no abilities.
+- **Easy**: few workers and no abilities. From minute 5 on, one or two of its cheapest units come every two minutes, fight for 7 seconds and go home. The first real attack comes after minute 15 with 6 supply, every later one is 3 supply larger (18 at most) and at least 4 minutes later, and its army is never larger than that. Its units are as strong as everybody else's, so what a beginner learns about them stays true on the other levels.
 - **Normal**: slower reactions than Hard, an army of at most 45 supply, first attack after minute 7.
 - **Hard**: plays as well as it can and does not cheat with resources.
 - **Insane**: like Hard, with 50% more from every trip to a mine.
@@ -297,7 +339,7 @@ The worker builds the first end of an Escape Tunnel. That one digs the second en
 
 The Hall of Justice has room for one of two add-ons: Searchlight Tower (Comsat Station, needs an Otomo Academy) or Verdict Silo (Nuclear Silo, needs a Covert Office).
 
-**Buildings that fly:** four Chattinis carry the Hall of Justice (in the air: Circuit Court), Training Ground, Design Office, Gremlin Workshop, Chattini Airfield and Research Institute to another place on ropes. As in Brood War:
+**Buildings that fly:** four Chattini carry the Hall of Justice (in the air: Circuit Court), Training Ground, Design Office, Gremlin Workshop, Chattini Airfield and Research Institute to another place on ropes. As in Brood War:
 
 - Only a building without work can take off. In the air it does nothing but move, slowly, and only weapons against flyers can hit it.
 - An add-on stays behind and does nothing alone. Any building of its kind that lands on its left can use it.
@@ -460,12 +502,14 @@ There are only effects so far, no music and no voices. The mascots make short no
 - Left click selects, twice everybody of that kind on the screen. Hold the left button and drag for a box. `Shift` adds to the selection.
 - To move the view: hold the mouse wheel down and drag the ground (best in a window), the arrow keys, the edge of the screen, or a click on the minimap. Turn the wheel to zoom.
 
-The command card has 9 buttons as in StarCraft, with the key in the corner of each. Point at a button to see its price and what it does. Words with a meaning of their own (Penlight, Supply, Lookout, ...) are explained in boxes next to it, as on a playing card; WORD HELP in the settings turns that off. The numbers at the upper right explain themselves the same way.
+The command card has 9 buttons as in StarCraft, with the key in the corner of each. Point at a button to see its price and what it does. Words with a meaning of their own (Penlight, Supply, Lookout, ...) are explained in boxes next to it, as on a playing card; KEYWORD TIPS in the settings turns that off. The numbers at the upper right explain themselves the same way.
 
 - Units: `M` move, `S` stop, `A` attack, `P` patrol, `H` hold position. Workers: `G` gather, `R` repair (Justice), `B` basic buildings, `V` advanced buildings.
 - Buttons for training, building and research use the key at their place on the keyboard: `Q W E` / `A S D` / `Z X C`.
 - Advent: select The Cell, press `Q` for its hatchlings, then choose a unit.
 - Abilities: press the key on the button, then left click on the target or on the minimap.
+- While an order waits for its click, a line above the console says what to select, and the mouse pointer shows the order: one picture each for move, attack, patrol, harvest, build, unload, rally, abilities and abilities that help your own side. The pictures are in `Cursors.cs`, drawn with letters; the texts are in `PlayerControl.Prompt`.
+- Patrol: `P`, then two clicks. The units go to the first point and then walk back and forth between the two, not to where they stood before. A blue line shows the way while the second point is chosen. The minimap works too.
 - `Esc`: gives up choosing a target, goes back in a menu, or cancels what is in progress and returns the price. With nothing to cancel it pauses. `F10` always pauses.
 - Right click on a unit, building or mine: a ring blinks around the target (red for enemies, green for your own, yellow for resources). Right click on one of your own units to follow it.
 - Rally point: select a building that trains units and right click on the map; a dashed line leads there. New workers **do not start mining by themselves**. With the main building selected, right click on Penlight or on a refinery and they will (yellow line). The Cell keeps two points: a mine for workers, the ground for fighters. Right click on the building itself to remove the rally point.
@@ -473,7 +517,7 @@ The command card has 9 buttons as in StarCraft, with the key in the corner of ea
 - Justice: `L` lets a building without work take off, and `L` again chooses where it lands. In the air it follows a right click like a unit.
 - Advent: select an Escape Tunnel, press `D` and choose a place on Gloom for the other end. Right click on either end with ground units to go through.
 - Right click on your own transport or bunker to go inside. Justice workers: right click on a damaged building or machine of yours to repair it.
-- `F5`: quick save. `F11`: full screen on and off.
+- `F5`: quick save. `F11`: full screen on and off. `Enter`: writes to the others in a match over the network.
 - `Ctrl` + number: set a group. `Shift` + number: add the selected units to it. Number: select the group, twice to jump there. Every group has a picture above the minimap: the kind of unit in it that takes up the most supply, and how many units it has. A click does the same as the number, `Shift` + click adds the group to the selection.
 - Under attack, the minimap shows a ping: red for buildings, orange for workers, yellow for fighters. `Space` jumps to the latest alarm, again for the one before; without an alarm it goes to the main base. `Backspace` always goes to the main base.
 - New units, finished buildings and finished upgrades send a round wave over the minimap and the ground: green for units, blue for buildings, purple for upgrades. The bigger the unit, the wider and longer the wave.

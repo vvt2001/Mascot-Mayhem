@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
-/// <summary>Glow ignores light. Ink is for near-black mascots: its lit side and inner edges get lighter, so the volume stays readable.</summary>
-public enum Kind { Normal, Glow, Ink, Metal }
+/// <summary>Glow ignores light, and so does Veil, which is see-through in the game. Ink is for near-black mascots: its lit side and inner edges get lighter, so the volume stays readable.</summary>
+public enum Kind { Normal, Glow, Ink, Metal, Veil }
 
 public readonly record struct Mat(int Rgb, Kind Kind = Kind.Normal);
 
@@ -151,6 +151,18 @@ public sealed class Shape
             float s = cbx < 0 && cay < 0 ? -1 : 1;
             return s * MathF.Sqrt(MathF.Min(cax * cax + cay * cay, cbx * cbx + cby * cby));
         }, p => paint(Vector3.Dot(p - a, axis) / len));
+    }
+
+    /// <summary>A flat round plate that faces up. Paint gets the position divided by the radius, so the edge is at length 1.</summary>
+    public void Plate(float x, float y, float z, float r, float half, Func<Vector3, Mat> paint)
+    {
+        Vector3 c = V(x, y, z);
+        Add(c, MathF.Sqrt(r * r + half * half), p =>
+        {
+            Vector3 q = p - c;
+            float out_ = MathF.Sqrt(q.X * q.X + q.Z * q.Z) - r, high = MathF.Abs(q.Y) - half, a = MathF.Max(out_, 0), b = MathF.Max(high, 0);
+            return MathF.Min(MathF.Max(out_, high), 0) + MathF.Sqrt(a * a + b * b);
+        }, p => paint((p - c) / r));
     }
 
     public void Box(float x, float y, float z, float hx, float hy, float hz, float round, Mat m) => Box(x, y, z, hx, hy, hz, round, _ => m);

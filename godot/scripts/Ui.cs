@@ -34,6 +34,8 @@ public static class Ui
     public static readonly Vector3[] SideRims = Array.ConvertAll(Sides, c => c.SrgbToLinear() is var l ? new Vector3(l.R, l.G, l.B) : default);
     private static readonly Color[] FactionColors = [new("c3a8ff"), new("ff9a80"), new("7fe6e0")];
     public static Color FactionColor(int faction) => FactionColors[faction];
+    private static readonly string[] FactionNames = ["ADVENT", "JUSTICE", "PROMISE"];
+    public static string FactionName(int faction) => faction < 0 ? "RANDOM" : FactionNames[faction];
 
     private static Theme? _theme;
     public static Theme Theme => _theme ??= MakeTheme();
@@ -89,6 +91,22 @@ public static class Ui
         return l;
     }
 
+    /// <summary>The text in lines that are no wider than that. By hand, because pages have to know their size before they are shown.</summary>
+    public static string Broken(string text, float width)
+    {
+        string all = "", line = "";
+        foreach (string word in text.Split(' '))
+        {
+            if (line != "" && Wide($"{line} {word}") > width) { all += line + "\n"; line = word; }
+            else line = line == "" ? word : $"{line} {word}";
+            // Somebody leaning on a key writes words that are longer than a line
+            while (line.Length > 1 && Wide(line) > width) { int n = line.Length - 1; while (n > 1 && Wide(line[..n]) > width) n--; all += line[..n] + "\n"; line = line[n..]; }
+        }
+        return all + line;
+
+        static float Wide(string s) => Theme.DefaultFont.GetStringSize(s, HorizontalAlignment.Left, -1, LetterSize).X;
+    }
+
     public static PanelContainer Panel(string frame, int padding = 12) => Panel(new PanelContainer(), frame, padding);
     public static T Panel<T>(T p, string frame, int padding) where T : PanelContainer
     {
@@ -111,10 +129,21 @@ public static class Ui
         b.AddChild(light);
         b.FocusEntered += () => { light.Visible = true; Sound.Play("hover", 0.6f, 30); };
         b.FocusExited += () => light.Visible = false;
-        b.MouseEntered += () => b.GrabFocus();
+        b.MouseEntered += () => { if (b.GetViewport().GuiGetFocusOwner() is not LineEdit { Editable: true }) b.GrabFocus(); };   // somebody is writing: the mouse may rest anywhere
         b.Pressed += () => { Sound.Play("click"); run(); };
         return b;
     }
+
+    /// <summary>Shows one of several choices. A click goes on to the next one, a right click back to the one before.</summary>
+    public static Button Turner(int width, Action<int> turn)
+    {
+        var b = new Button { CustomMinimumSize = new Vector2(width, 20), ClipText = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+        b.Pressed += () => { Sound.Play("click"); turn(1); };
+        b.GuiInput += ev => { if (ev is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } && !b.Disabled) { Sound.Play("click"); turn(-1); } };
+        return b;
+    }
+
+    public static int Next(int from, int by, int all) => ((from + by) % all + all) % all;
 
     /// <summary>One of several choices; the chosen one stays pressed.</summary>
     public static Button Option(string text, ButtonGroup group, bool chosen, int width, Action choose)

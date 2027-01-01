@@ -42,6 +42,8 @@ public sealed partial class MapData
     public readonly List<(int X, int Y)[]> Lanes = [];
     /// <summary>Resources are so rich that they last for the whole match.</summary>
     public bool Endless { get; private set; }
+    /// <summary>How much supply a player can have at most, in halves: 200 as in Brood War, and 1000 where the resources never run out.</summary>
+    public int MaxSupplyHalves => Endless ? 2000 : 400;
 
     private MapData(int size, int folds)
     {

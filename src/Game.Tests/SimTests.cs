@@ -844,6 +844,48 @@ public partial class SimTests
     }
 
     [Fact]
+    public void An_easy_ai_sends_ones_and_twos_before_its_first_attack() =>
+        Assert.Multiple([.. Enumerable.Range(0, 6).Select(n => (Action)(() => EasyRaids(n % 3, 4 + n, n > 2)))]);
+
+    /// <summary>Against somebody who only harvests, with or without three Riflemen at home: nobody before minute 5, never more than two until minute 15, and workers are left then.</summary>
+    private static void EasyRaids(int faction, int seed, bool guarded)
+    {
+        S s = new(Data, MapData.CreateLadder(), [1, faction], (ulong)seed);
+        SimpleAi ai = new(1, AiLevel.Easy);
+        var c = new List<Command>();
+        Entity hall = Own(s, 0).First(e => e.Def.IsHq);
+        int first = 0, most = 0, raids = 0, army = 0, wave = 0, big = 0, kept = 0, end = 0;
+        bool near = false;
+        int Close() => Own(s, 1).Count(e => e.IsUnit && !e.Def.IsWorker && e.Def.Armed && (e.Pos - hall.Pos).LengthSquared < Fix.FromInt(24 * 24));
+        while (s.Winner == -1 && s.Tick < 60 * 60 * S.TicksPerSecond)
+        {
+            c.Clear();
+            if (s.Tick % 48 == 0 && hall.Alive && hall.TrainQueue.Count == 0 && Own(s, 0).Count(e => e.Def.IsWorker) < 9 && s.Players[0].Minerals >= 50)
+                c.Add(new Command { Player = 0, Type = CommandType.Train, Units = [hall.Id], Def = hall.Def.Trains.First(t => Data.Entities[t].IsWorker) });
+            ai.Think(s, c);
+            s.Step(c);
+            if (guarded && s.Tick == 4 * 60 * S.TicksPerSecond) for (int i = 0; i < 3; i++) s.SpawnNear(Def("otomo_marine"), 0, hall.Pos);
+            if (s.Tick % 24 != 0) continue;
+            int there = Close(), minute = s.Tick / (60 * S.TicksPerSecond);
+            if (minute < 15)
+            {
+                if (there > 0 && first == 0) first = s.Tick / S.TicksPerSecond;
+                if (there > 0 && !near) raids++;
+                most = Math.Max(most, there);
+                if (minute == 9) army = Own(s, 1).Where(e => e.IsUnit && !e.Def.IsWorker).Sum(e => e.Def.SupplyHalves);
+                kept = Own(s, 0).Count(e => e.Def.IsWorker);
+            }
+            else if (there > 2 && wave == 0) wave = s.Tick / S.TicksPerSecond;
+            if (wave > 0 && s.Tick / S.TicksPerSecond < wave + 60) big = Math.Max(big, there);
+            near = there > 0;
+            end = s.Tick / S.TicksPerSecond;
+        }
+        string all = $"{Data.Factions[faction].Id} against {(guarded ? "three Riflemen" : "nobody")}: first {first / 60}:{first % 60:00}, at most {most}, {raids} raids, army at 10 min {army / 2f}, workers left {kept}, attack {wave / 60}:{wave % 60:00} with {big}, over {end / 60}:{end % 60:00} won by {s.Winner}";
+        Assert.True(first >= 5 * 60 && most <= 2 && raids >= 3 && army <= 16 && kept >= (guarded ? 8 : 2) && wave >= 15 * 60 && big <= 14 && s.Winner == 1, all);
+        Console.WriteLine(all);
+    }
+
+    [Fact]
     public void An_easy_ai_stays_small_and_leaves_time_to_settle_in()
     {
         S s = new(Data, MapData.CreateLadder(), [0, 0], 4);   // the same faction on both sides
@@ -854,8 +896,9 @@ public partial class SimTests
             c.Clear();
             ai.Think(s, c);
             s.Step(c);
-            Assert.DoesNotContain(s.Events, e => e.Type == SimEventType.Attack && e.Owner == 1 && s.Get(e.Target) is { IsBuilding: true });
+            if (s.Tick < 5 * 60 * S.TicksPerSecond) Assert.DoesNotContain(s.Events, e => e.Type == SimEventType.Attack && e.Owner == 1);
         }
+        Assert.Contains(Own(s, 0), e => e.Def.IsHq);
         Assert.InRange(Own(s, 1).Count(e => e.Def.IsWorker), 8, 16);
     }
 

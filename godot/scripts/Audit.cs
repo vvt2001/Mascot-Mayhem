@@ -21,6 +21,7 @@ public sealed class Audit(GameSim sim)
         public Vector2 Last;
         public float Height;
         public bool Aimed;
+        public int Away;   // looks in a row, 0.2 s apart, in which it stood with its back to an enemy
     }
 
     private readonly Track[] _tracks = new Track[GameSim.MaxEntities];
@@ -78,6 +79,11 @@ public sealed class Audit(GameSim sim)
             if (still == Window && !e.Def.Flying && way.Length() > 0.35f) Found("slides", e);
             if (t.Frames - t.TurnedAt > Window && way.Length() > 0.25f && t.Pose != Pose.Act && !faces && Off(way, direction) > 60) Found(mines ? "goes backwards (at work)" : "goes backwards", e);
         }
+        if (t.Frames % 12 == 0)
+        {
+            t.Away = pose == Pose.Still && e.Target == 0 && e.Order.Type is OrderType.None or OrderType.Hold && Nearest(e) is { } other && Off(new Vector2((other.Pos - e.Pos).X.Raw, (other.Pos - e.Pos).Y.Raw), direction) > 90 ? t.Away + 1 : 0;
+            if (t.Away == 5) Found("stands with its back to an enemy", e);
+        }
         _path[e.Slot, now] = here;
         _poses[e.Slot, now] = (byte)pose;
         t.Frames++;
@@ -92,6 +98,8 @@ public sealed class Audit(GameSim sim)
         }
         else t.Aimed = false;
     }
+
+    private Entity? Nearest(Entity e) => sim.Entities.Where(o => o.Alive && o.IsUnit && !o.Inside && sim.Hostile(e.Owner, o.Owner) && (o.Pos - e.Pos).LengthSquared < Fix.FromInt(64) && sim.IsVisible(e.Owner, o)).MinBy(o => (o.Pos - e.Pos).LengthSquared.Raw);
 
     public void Report()
     {

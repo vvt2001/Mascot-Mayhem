@@ -7,9 +7,9 @@ using GameSim = Game.Sim.Sim;
 
 namespace HoloRts;
 
-/// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Teams: the first half of the players against the second.
-/// Tutorial: see Tutorial. Pets: sleeping pets on the map that leave gifts, see Sim.Pets.</summary>
-public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false, bool Pets = false)
+/// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Others: the faction or Random for each player by number, instead of Theirs. Teams: the first half of the players against the second.
+/// Tutorial: see Tutorial. Pets: sleeping pets on the map that leave gifts, see Sim.Pets. Lan: with others in the network. Seat: which player sits here. Names: of the people, by player.</summary>
+public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false, bool Pets = false, bool Lan = false, int Seat = 0, string[]? Names = null, int[]? Others = null)
 {
     public const int Random = -1;
 }
@@ -66,37 +66,44 @@ public partial class Main : Node3D
         });
         Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
         Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") && !_args.ContainsKey("storm");
-        if (_args.ContainsKey("selftest")) Archive.Root = _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("pets") ? "user://selftest-pets" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
-        else Archive.Root = _args.GetValueOrDefault("archive", _args.ContainsKey("storm") ? "user://selftest-storm" : "user://");   // --archive=folder: with files to show in a picture
+        if (_args.ContainsKey("selftest")) Archive.Root = _args.TryGetValue("lan", out string? part) ? $"user://selftest-lan-{part}" : _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("pets") ? "user://selftest-pets" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
+        else Archive.Root = _args.GetValueOrDefault("archive", _args.ContainsKey("storm") ? "user://selftest-storm" + _args.GetValueOrDefault("lan", "") + _args.GetValueOrDefault("seed", "") : "user://");   // --archive=folder: with files to show in a picture
         if (!Settings.OwnsWindow || _args.ContainsKey("selftest")) Settings.Path = _args.ContainsKey("selftest") ? Archive.Root + "/settings.cfg" : "user://measuring.cfg";   // there is none, so everything is as in a new game
         Settings.Load();
         AddChild(new Sound(this));
+        Cursors.Fit(GetWindow());
+        GetWindow().SizeChanged += () => Cursors.Fit(GetWindow());
         ThemeDB.GetDefaultTheme().MergeWith(theme);   // a window theme would not get past the plain nodes in between
         int faction = int.Parse(_args.GetValueOrDefault("faction", "0"));
         if (_args.TryGetValue("level", out string? level)) Level = Enum.Parse<AiLevel>(level, true);
         Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") || _args.ContainsKey("archive");
         if (Archive.Enabled) Journal.Open();
         if (_args.TryGetValue("crash", out string? how)) Crash(how);
-        if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window"))) { ShowMenu(); _ = new SelfTest(this).Run(); }
+        if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window") || _args.ContainsKey("lan"))) { ShowMenu(); _ = new SelfTest(this).Run(_args.GetValueOrDefault("lan", "")); }
         else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false, Pets: _args.ContainsKey("pets"))); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
         else if (_args.TryGetValue("load", out string? file)) LoadGame(Archive.Read(file));   // --load=file: a save that somebody has sent
         else if (_args.ContainsKey("audit")) _ = Watch(faction);
+        else if (_args.TryGetValue("storm", out string? time) && _args.TryGetValue("lan", out string? side)) { ShowMenu(); _ = new LanStorm(this).Run(int.Parse(time), int.Parse(_args.GetValueOrDefault("seed", "1")), side == "host", int.Parse(_args.GetValueOrDefault("guests", "1"))); }
         else if (_args.TryGetValue("storm", out string? seconds)) _ = new Storm(this).Run(int.Parse(seconds), int.Parse(_args.GetValueOrDefault("seed", "1")));
         else ShowMenu();
     }
 
-    /// <summary>page: see Menu.Open.</summary>
+    /// <summary>page: see Menu.Open. Whoever still sits at a table comes back to its room.</summary>
     public void ShowMenu(string page = "")
     {
+        bool gone = Lan is { Open: false } || Online && Sim.Winner == -1 && Lan!.Apart < 0;
         Leave();
+        if (gone) LeaveTable();
+        if (Lan != null) { Lan.Finish(); page = "room"; }
         ClearMatch();
         // Any two factions meet behind the menu
         int all = Data.Factions.Length, left = _args.ContainsKey("shot") ? int.Parse(_args.GetValueOrDefault("faction", "0")) : (int)(GD.Randi() % all), right = (left + 1 + (_args.ContainsKey("shot") ? 0 : (int)(GD.Randi() % (all - 1)))) % all;
         var show = new Setup(left, right, true);
         Show(new Match(Data, Begin(show, false)), show, true);
         _backdrop = new Backdrop(this);
+        World.Lines = true;
         var menu = new Menu(this);
         _match.AddChild(menu);
         if (page != "") menu.Open(page);
@@ -134,19 +141,31 @@ public partial class Main : Node3D
     private MatchStart Begin(Setup s, bool computers)
     {
         int n = Math.Min(s.Players, MapData.PlayersOn(s.Map)), half = n / 2;
-        bool teams = s.Teams && n > 2, still = _args.ContainsKey("shot") || _args.ContainsKey("audit");
+        bool still = _args.ContainsKey("shot") || _args.ContainsKey("audit");
+        int[]? teams = TeamsOf(n, s.Teams);
         int Any(int p) => still ? p % Data.Factions.Length : (int)(GD.Randi() % Data.Factions.Length);
-        int[] factions = [.. Enumerable.Range(0, n).Select(p => p == 0 ? s.Mine : s.Theirs == Setup.Random || teams && p < half ? Any(p) : s.Theirs)];
+        int Wanted(int p) => p == 0 ? s.Mine : s.Others != null ? s.Others[p] : teams != null && p < half ? Setup.Random : s.Theirs;
+        int[] factions = [.. Enumerable.Range(0, n).Select(p => Wanted(p) is var f && f == Setup.Random ? Any(p) : f)];
         int level = (int)(s.Demo ? AiLevel.Hard : Level);
-        return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams ? [.. Enumerable.Range(0, n).Select(p => p / half)] : null,
+        return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams,
             [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)], s.Pets && !s.Tutorial);
     }
 
-    /// <summary>Blue is always the player's own colour; allies get the cool ones, enemies start with red.</summary>
-    public static int[] SidesOf(MatchStart s)
+    /// <summary>The team of each of n players, or null when everybody is alone.</summary>
+    public static int[]? TeamsOf(int n, bool teams) => teams && n > 2 ? [.. Enumerable.Range(0, n).Select(p => p / (n / 2))] : null;
+
+    /// <summary>Blue is always the player's own colour; allies get the cool ones, enemies start with red. Teams may be of any size.</summary>
+    public static int[] SidesOf(MatchStart s, int own = 0)
     {
-        Queue<int> cool = new([7, 6, 5]), warm = new(s.Teams != null ? [1, 2, 3, 4] : [1, 3, 6, 5, 2, 7, 4]);
-        return [.. Enumerable.Range(0, s.Factions.Length).Select(p => p == 0 ? 0 : s.Teams != null && s.Teams[p] == s.Teams[0] ? cool.Dequeue() : warm.Dequeue())];
+        List<int> left = [1, 2, 3, 4, 5, 6, 7];
+        return [.. Enumerable.Range(0, s.Factions.Length).Select(p =>
+        {
+            if (p == own) return 0;
+            int[] liked = s.Teams == null ? [1, 3, 6, 5, 2, 7, 4] : s.Teams[p] == s.Teams[own] ? [7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7];
+            int side = liked.First(left.Contains);
+            left.Remove(side);
+            return side;
+        })];
     }
 
     /// <summary>The nodes that show a match. The menu needs only the picture, not the HUD.</summary>
@@ -156,10 +175,10 @@ public partial class Main : Node3D
         Match.Recording = !pictureOnly;
         _from = Sim.Tick;
         Demo = s.Demo;
-        Human = 0;
+        Human = Math.Clamp(s.Seat, 0, match.Start.Factions.Length - 1);
         if (!pictureOnly) _last = s;
         Mirror = match.Start.Factions.Distinct().Count() < match.Start.Factions.Length;
-        _sides = SidesOf(match.Start);
+        _sides = SidesOf(match.Start, Human);
         _commands.Clear();
         _time = 0;
         var ui = new CanvasLayer();
@@ -178,8 +197,11 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         Journal.Alive();
+        Journal.Doing = "the network";
+        PumpLan(delta);
         Journal.Doing = "the picture";
         if (_jump is { IsCompleted: true }) Arrive();
+        if (Online) { LanTicks(delta); return; }
         if (!Running || Paused || Held || _jump != null) return;
         // After a hitch, slow down instead of trying to catch up without limit.
         int speed = Pace;
@@ -189,24 +211,29 @@ public partial class Main : Node3D
     }
 
     /// <summary>How fast the world moves on screen: 0 while it is held or over, more than 1 in a replay that runs faster.</summary>
-    public int Pace => Paused || Held || _jump != null || !Running && (Sim.Winner != -1 || Replay != null) ? 0 : Replay != null ? Speed : 1;
+    public int Pace => Paused || Held || _jump != null || !Running && (Sim.Winner != -1 || Replay != null) || Hold.Kind != Game.Net.HoldKind.None ? 0 : Replay != null ? Speed : 1;
 
     public void TickOnce()
     {
         Journal.Doing = _backdrop != null ? "the battle behind the menu" : "the rules";
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool online = Online;
+        List<Command> orders = online ? Lan!.Turns.Dequeue().Orders : _commands;   // the player's own ones come back from the host in time
         try
         {
-            _backdrop?.Think(_commands);
-            Hud?.Lesson?.Rival(_commands);
-            Match.Tick(_commands);
+            _backdrop?.Think(orders);
+            Hud?.Lesson?.Rival(orders);
+            Match.Tick(orders);
         }
         catch (Exception e) { Break(e); return; }
-        if (_backdrop == null) Journal.Tick(Sim, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        long ruled = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_backdrop == null) Journal.Tick(Sim, System.Diagnostics.Stopwatch.GetElapsedTime(start, ruled).TotalMilliseconds);
         Journal.Doing = "the picture";
-        _commands.Clear();
         World.OnTick();
         Hud?.OnTick();
+        RulesTime += System.Diagnostics.Stopwatch.GetElapsedTime(start, ruled).TotalMilliseconds;
+        ShowTime += System.Diagnostics.Stopwatch.GetElapsedTime(ruled).TotalMilliseconds;
+        if (online) Report(orders); else _commands.Clear();
         if (Sim.Winner != -1 && Running)
         {
             Running = false;
@@ -229,6 +256,7 @@ public partial class Main : Node3D
         _commands.Clear();
         Broken = true;
         Running = false;
+        if (Online) LeaveTable();   // everybody else is as far as that, too
         Hud?.ShowBroken();
     }
 
@@ -259,7 +287,7 @@ public partial class Main : Node3D
     /// <summary>kind: "auto", "quick" or "save". Takes a few thousandths of a second; packing and writing go on in the background.</summary>
     public void SaveGame(string kind, string name = "")
     {
-        if (!Archive.Enabled || Replay != null || Sim.Winner != -1 || Broken) return;
+        if (!Archive.Enabled || Replay != null || Sim.Winner != -1 || Broken || _last.Lan) return;   // with others there is no going back
         Journal.Write($"  {Archive.Clock(Sim.Tick)}  saving ({kind})");
         using var view = new System.IO.MemoryStream();
         using (var w = new System.IO.BinaryWriter(view)) { World.Remember(w); Control.Remember(w); }
@@ -281,7 +309,12 @@ public partial class Main : Node3D
         Hud.Say("Game loaded");
     }
 
-    private static Setup SetupOf(MatchInfo i) => System.Text.Json.JsonSerializer.Deserialize<Setup>(i.Setup) ?? new Setup(i.Start.Factions[0], Setup.Random, i.Watched, i.Start.Map, i.Start.Factions.Length, i.Start.Teams != null);
+    public static Setup SetupOf(MatchInfo i)
+    {
+        Setup? kept = null;
+        try { kept = System.Text.Json.JsonSerializer.Deserialize<Setup>(i.Setup); } catch (System.Text.Json.JsonException) { }
+        return kept ?? new Setup(i.Start.Factions[0], Setup.Random, i.Watched, i.Start.Map, i.Start.Factions.Length, i.Start.Teams != null);
+    }
 
     /// <summary>The player turns away from a match: keep what is worth keeping.</summary>
     private void Leave()
@@ -309,10 +342,10 @@ public partial class Main : Node3D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationWMCloseRequest && Match != null) { Leave(); Archive.Flush(); }
+        if (what == NotificationWMCloseRequest && Match != null) { Leave(); LeaveTable(); Archive.Flush(); }
     }
 
-    public override void _ExitTree() { EndReplay(); Archive.Flush(); Journal.Close(); }
+    public override void _ExitTree() { EndReplay(); LeaveTable(); Archive.Flush(); Journal.Close(); }
 
     // ---- Replays ----
 
@@ -411,6 +444,7 @@ public partial class Main : Node3D
             return;
         }
         Match.Computers = [];
+        if (_args.ContainsKey("full")) { await FullArmies(); return; }
         int[] ids = new int[800];
         for (int i = 0; i < 800; i++)
         {
@@ -425,21 +459,57 @@ public partial class Main : Node3D
         await Measure();
     }
 
+    /// <summary>--stress --full=8: that many players with as many units as Encore allows, all on their way to the middle. --after=20: measured
+    /// that many seconds later, where they fight.</summary>
+    private async System.Threading.Tasks.Task FullArmies()
+    {
+        string[][] kinds = [["ruffian", "pebble", "jailbird"], ["otomo_marine", "grem", "rosarian"], ["brat", "sapling", "brat_pilot"]];
+        int players = int.Parse(_args["full"]);
+        StartMatch(new Setup(0, Setup.Random, true, MapKind.Encore, players));
+        Match.Computers = [];
+        for (int p = 0; p < players; p++)
+        {
+            (int bx, int by) = Sim.Map.Bases[Sim.Players[p].Start];
+            var army = new List<int>();
+            for (int used = 0, i = 0; used < Sim.MaxSupplyHalves - 20; i++)
+            {
+                EntityDef d = Data.Entities.First(e => e.Id == kinds[p % 3][i % 3]);
+                army.Add(Sim.SpawnNear(d, p, GameSim.CellCenter(Mathf.Clamp(bx - 15 + i % 34, 4, 250), Mathf.Clamp(by - 12 + i / 34 % 28, 4, 250))).Id);
+                used += d.SupplyHalves;
+            }
+            _commands.Add(new Command { Player = p, Type = CommandType.AttackMove, Units = [.. army], Pos = GameSim.CellCenter(128, 128) });
+        }
+        World.Zoom(3);
+        World.Focus(World.At(Sim.Entities.First(e => e.Alive && e.IsUnit && e.Owner == 0).Pos));
+        for (ulong until = Time.GetTicksMsec() + ulong.Parse(_args.GetValueOrDefault("after", "0")) * 1000; Time.GetTicksMsec() < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_args.ContainsKey("after") && Sim.Entities.Where(e => e.Alive && e.IsUnit && e.Windup > 0).OrderBy(e => e.Id).FirstOrDefault() is { } fighter) World.Focus(World.At(fighter.Pos));
+        await Measure();
+    }
+
+    /// <summary>For Stress: milliseconds spent on the rules, and on what the picture and the sound make of every tick.</summary>
+    private double RulesTime, ShowTime;
+
     private async System.Threading.Tasks.Task Measure()
     {
+        var times = new List<double>();
         for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AudioEffectRecord? tape = _args.ContainsKey("listen") ? Sound.Record() : null;
         ulong start = Time.GetTicksUsec(), last = start, worst = 0;
+        int from = Sim.Tick;
+        (RulesTime, ShowTime, World.DrawTime) = (0, 0, 0);
         int frames = 0, units = Sim.Entities.Count(e => e.Alive && e.IsUnit);
         while (last - start < 5_000_000)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             ulong now = Time.GetTicksUsec();
             worst = Math.Max(worst, now - last);
+            times.Add((now - last) / 1000.0);
             last = now;
             frames++;
         }
-        GD.Print($"STRESS {units} units: avg {frames * 1e6 / (last - start):F0} fps, worst frame {worst / 1000.0:F1} ms, {Sim.Entities.Count(e => e.Alive && e.IsUnit)} left");
+        times.Sort();
+        double speed = (Sim.Tick - from) * TickTime * 1e6 / (last - start);
+        GD.Print($"STRESS {units} units: avg {frames * 1e6 / (last - start):F0} fps, 1 frame in 20 takes more than {times[times.Count * 95 / 100]:F1} ms, worst frame {worst / 1000.0:F1} ms, game speed {speed:P0}, {Sim.Entities.Count(e => e.Alive && e.IsUnit)} left; rules {RulesTime / (Sim.Tick - from):F1} ms and their picture {ShowTime / (Sim.Tick - from):F1} ms a tick, drawing {World.DrawTime / frames:F1} ms a frame");
         tape?.GetRecording()?.SaveToWav(_args["listen"]);
         if (_args.TryGetValue("stress", out string? path) && path != "1") GetViewport().GetTexture().GetImage().SavePng(path);
         GetTree().Quit();
@@ -698,9 +768,30 @@ public partial class Main : Node3D
     {
         if (_args.TryGetValue("menu", out string? page))
         {
+            if (page == "room")
+            {
+                HostGame(MapKind.Encore, true, true);
+                for (int i = 1; i < 7; i++) Table!.Set(i, Game.Net.SeatKind.Computer, i % 4 - 1, i % 2, i % 4);
+                foreach (string text in (string[])["Hello everybody", "One more computer player, or shall we wait for somebody who is a little late?"]) Lan!.Say(text);
+                for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
             ShowMenu();
             _match.GetChildren().OfType<Menu>().First().Open(page);
             for (int i = 0; i < 90; i++) TickOnce();
+        }
+        // --lan=menu: a match with others, although only computer players are there. Without "menu" the menu stays closed
+        else if (_args.TryGetValue("lan", out string? opened))
+        {
+            HostGame(MapKind.Quartet, true, true);
+            for (int i = 1; i < 4; i++) Table!.Set(i, Game.Net.SeatKind.Computer, i - 1, i / 2, i);
+            for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Table!.Begin(5);
+            while (!Online || Sim.Tick < 60) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Lan!.Say("Good luck everybody, and may the bigger army win");
+            Lan.Pause(true);
+            for (int i = 0; i < 20; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (opened == "menu") Hud.TogglePause();
+            for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
         // --tutorial=6: one of its tasks, after some time that nobody has used
         else if (_args.TryGetValue("tutorial", out string? task))

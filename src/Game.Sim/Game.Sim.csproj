@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <!-- .NET turns this on only for a configuration called Release. Godot builds with Debug and ExportRelease. -->
+    <Optimize>true</Optimize>
     <RootNamespace>Game.Sim</RootNamespace>
   </PropertyGroup>
   <!-- Saves and replays only fit the rules they were made with, so the build carries a number for its own source. See MatchFile.Rules. -->

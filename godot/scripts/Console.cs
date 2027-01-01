@@ -226,7 +226,7 @@ public partial class Console(Main main) : Control
             DrawRect(new Rect2(at.End - new Vector2(Wide($"{crew.Length}") + 5, 12), Wide($"{crew.Length}") + 3, 10), new Color(Ui.Ink, 0.75f));
             Write($"{crew.Length}", at.Position.X, at.End.Y - 12, Text, 28, HorizontalAlignment.Right);
             _buttons.Add((at, () => main.Control.Call(n)));
-            if (hot) Point(new Tip($"Group {n}", string.Join("\n", crew.GroupBy(e => e.Def).OrderByDescending(g => g.Count() * g.Key.SupplyHalves).Select(g => $"{g.Count()} {g.Key.Name}")) + "\nClick: choose them. Click twice: look there", $"{n}"), new Vector2(at.Position.X + 180, at.Position.Y - 3));
+            if (hot) Point(new Tip($"Group {n}", string.Join("\n", crew.GroupBy(e => e.Def).OrderByDescending(g => g.Count() * g.Key.SupplyHalves).Select(g => $"{g.Count()} {g.Key.Name}")) + "\nClick: select them. Double click: go to them", $"{n}"), new Vector2(at.Position.X + 180, at.Position.Y - 3));
         }
     }
 
@@ -373,7 +373,7 @@ public partial class Console(Main main) : Control
     {
         EntityDef[] defs = main.Data.Entities;
         if (!e.Complete) return new Job(main.Data.Factions[e.Def.Faction].WarpsIn ? "Arriving" : "Under construction", PictureOf(e.Def, "small"), "", "", Part(e.Progress, e.Def.BuildTicks));
-        if (e.Forming) return new Job("Becoming one", PictureOf(e.Def, "small"), "", "", Part(e.Def.BuildTicks - e.Shift, e.Def.BuildTicks));
+        if (e.Forming) return new Job("Merging", PictureOf(e.Def, "small"), "", "", Part(e.Def.BuildTicks - e.Shift, e.Def.BuildTicks));
         if (e.MorphTo != 0) return new Job(e.IsUnit ? "Evolving" : "Upgrading", PictureOf(defs[e.MorphTo], "small"), "", defs[e.MorphTo].Name, Part(e.MorphProgress, defs[e.MorphTo].BuildTicks));
         if (e.Research != 0)
         {
@@ -428,17 +428,17 @@ public partial class Console(Main main) : Control
         var boxes = new List<(string Icon, string Note, Tip Tip)>
         {
             ("hud/hold", $"{(e.Def.ArmorUpgrade < 0 ? "" : p.Levels[e.Def.ArmorUpgrade])}", new Tip(e.Def.ArmorUpgrade < 0 ? "Armor" : main.Data.Upgrades[e.Def.ArmorUpgrade].Name,
-                $"Armor: {armor}{Plus(more)}\nSize: {e.Def.Size}{(e.Def.Flying ? ", flying" : "")}{Nature(e.Def)}")),
+                $"Armor: {armor}{Plus(more)}\nSize: {e.Def.Size}{(e.Def.Flying ? ", air unit" : "")}{Nature(e.Def)}")),
         };
         if (e.Def.MaxShield > Fix.Zero && Array.Find(main.Data.Upgrades, u => u.Shields) is { } halo)
-            boxes.Add(("hud/halo", $"{now.ShieldLevel}", new Tip(halo.Name, $"Shield: {e.Def.MaxShield.Raw >> 16}\nEvery hit does {now.ShieldLevel} less to it\nTakes damage before health does,\nand comes back by itself")));
+            boxes.Add(("hud/halo", $"{now.ShieldLevel}", new Tip(halo.Name, $"Shield: {e.Def.MaxShield.Raw >> 16}\nTakes {now.ShieldLevel} less damage per hit\nAbsorbs damage before health does,\nand recharges by itself")));
         if (e.Def.Launches >= 0 && main.Data.Entities[e.Def.Launches] is { Weapon: { } theirs } craft)
-            Weapon(theirs, craft.IsShot ? "Fresh Buns run to the target\nand hit ground units" : theirs == craft.AirWeapon ? "Its Pups hit ground and air" : "Its Pups hit ground units", "");
-        else if (e.Def.Weapon != null && e.Def.Weapon == e.Def.AirWeapon) Weapon(e.Def.Weapon, "Hits ground and air", "");
+            Weapon(theirs, craft.IsShot ? "Fresh Buns run to the target\nand hit ground units" : theirs == craft.AirWeapon ? "Its Pups hit ground and air units" : "Its Pups hit ground units", "");
+        else if (e.Def.Weapon != null && e.Def.Weapon == e.Def.AirWeapon) Weapon(e.Def.Weapon, "Hits ground and air units", "");
         else
         {
             Weapon(e.Def.Weapon, "Hits ground units", e.Def.AirWeapon == null ? "" : "G");
-            Weapon(e.Def.AirWeapon, "Hits flyers", e.Def.Weapon == null ? "" : "A");
+            Weapon(e.Def.AirWeapon, "Hits air units", e.Def.Weapon == null ? "" : "A");
         }
         float left = Mathf.Round(x + (width - boxes.Count * 36 + 6) / 2);
         for (int i = 0; i < boxes.Count; i++)
@@ -456,22 +456,22 @@ public partial class Console(Main main) : Control
             int level = w.Upgrade < 0 ? 0 : p.Levels[w.Upgrade];
             long extra = (w.PerLevel * Fix.FromInt(level)).Raw >> 16;
             string s = $"Damage: {w.Damage.Raw / 65536}{Plus(extra)}{(w.Hits > 1 ? $" x{w.Hits}" : "")}\n{hits}\n{Against(w.Type)}";
-            s += e.Def.Launches >= 0 ? $"Range: {Sim.RangeOf(e, e.Def.Weapon!).Raw / 65536f:0.#}" : w.Range > Fix.One ? $"Range: {Sim.RangeOf(e, w).Raw / 65536f:0.#}{(w.MinRange > Fix.Zero ? $", at least {w.MinRange.Raw / 65536f:0.#}" : "")}" : "Melee";
-            if (w.Splash.Length > 0) s += w.FriendlyFire ? "\nSplash, also hits friends" : "\nSplash";
+            s += e.Def.Launches >= 0 ? $"Range: {Sim.RangeOf(e, e.Def.Weapon!).Raw / 65536f:0.#}" : w.Range > Fix.One ? $"Range: {Sim.RangeOf(e, w).Raw / 65536f:0.#}{(w.MinRange > Fix.Zero ? $", minimum {w.MinRange.Raw / 65536f:0.#}" : "")}" : "Melee";
+            if (w.Splash.Length > 0) s += w.FriendlyFire ? "\nSplash, hurts friendly units too" : "\nSplash";
             if (w.Bounces > 0) s += $"\nBounces {w.Bounces} times";
-            if (e.Def.AttacksBurrowed) s += "\nOnly while burrowed";
+            if (e.Def.AttacksBurrowed) s += "\nAttacks only while burrowed";
             boxes.Add(("hud/attack", mark + (w.Upgrade < 0 ? "" : $"{level}"), new Tip(w.Upgrade < 0 ? "Weapon" : main.Data.Upgrades[w.Upgrade].Name, s)));
         }
     }
 
     /// <summary>What Repair and Handcuffs, or healing and Toxic Beam, work on.</summary>
-    private static string Nature(EntityDef d) => d.Kind == EntityKind.Building ? "" : d.Tags.HasFlag(Tags.Organic) ? d.Tags.HasFlag(Tags.Mechanical) ? "\nMascot with a machine" : "\nMascot" : "\nMachine";
+    private static string Nature(EntityDef d) => d.Kind == EntityKind.Building ? "" : d.Tags.HasFlag(Tags.Organic) ? d.Tags.HasFlag(Tags.Mechanical) ? "\nMascot and machine" : "\nMascot" : "\nMachine";
 
     /// <summary>Some hits do less to targets of the wrong size.</summary>
     private static string Against(DamageType type) => type switch
     {
-        DamageType.Explosive => "Made for big targets:\n50% to small, 75% to medium\n",
-        DamageType.Concussive => "Made for small targets:\n50% to medium, 25% to large\n",
+        DamageType.Explosive => "Best against large units:\n50% damage to small, 75% to medium\n",
+        DamageType.Concussive => "Best against small units:\n50% damage to medium, 25% to large\n",
         _ => "",
     };
 
@@ -495,14 +495,14 @@ public partial class Console(Main main) : Control
     /// <summary>The few lines of text under the name.</summary>
     private IEnumerable<string> Status(Entity e, bool own)
     {
-        if (e.Def.IsGeyser) { yield return $"Build a {string.Join(" or ", main.Data.Factions.Select(f => main.Data.Entities[f.Refinery].Name))} on top to harvest it"; yield break; }
-        if (e.IsResource) { yield return "Choose workers and right click here to harvest it"; yield break; }
+        if (e.Def.IsGeyser) { yield return $"Build {Words.A(main.Data.Entities[Sim.FactionOf(main.Human).Refinery].Name)} on it to harvest Kirameki"; yield break; }
+        if (e.IsResource) { yield return "Select workers and right click it to harvest"; yield break; }
         if (e.Def.IsPet && e.Mother != 0)
         {
             // Somebody who helps a giant
             if (Sim.Get(e.Mother) is not { } boss || Sim.KindOf(boss) is not (>= 0 and var whose)) yield break;
             PetDef leader = main.Data.Pets.Kinds[whose];
-            yield return $"Helps {leader.Name} for {e.Life / GameSim.TicksPerSecond + 1} s";
+            yield return $"Fights for {leader.Name}, {e.Life / GameSim.TicksPerSecond + 1} s left";
             if (Array.Find(leader.Skills, s => s.Unit == e.Def.Index && (s.Kind is SkillKind.Ring) == (e.Holds == 0 && Array.Exists(leader.Skills, o => o.Unit == e.Def.Index && o.Kind == SkillKind.Ring))) is { } trick) yield return $"{trick.Name}: {trick.Counter}";
             yield break;
         }
@@ -514,37 +514,37 @@ public partial class Console(Main main) : Control
                 yield return skill.Counter;
                 yield break;
             }
-            yield return e.Stun > 0 ? $"Dazed for {e.Stun / GameSim.TicksPerSecond + 1} s: strike now" : e.Bare > 0 ? $"Without its bubble for {e.Bare / GameSim.TicksPerSecond + 1} s: takes more damage" : e.Anger > 0 ? "Awake and angry" : "Asleep: hurts nobody who leaves it alone";
+            yield return e.Stun > 0 ? $"Stunned for {e.Stun / GameSim.TicksPerSecond + 1} s: strike now" : e.Bare > 0 ? $"No bubble for {e.Bare / GameSim.TicksPerSecond + 1} s: takes more damage" : e.Anger > 0 ? "Awake: fights the side that attacked it" : "Asleep: fights only when attacked";
             yield return $"{pet.Gift}: {pet.Tip}";
-            yield return "Beat it to get its box. No single hit takes more than " + (main.Data.Pets.MostBlow.Raw >> 16);
+            yield return $"Beat it for its box. {main.Data.Pets.MostBlow.Raw >> 16} damage per hit at most";
             yield break;
         }
-        if (!own && Sim.Players.Length > 2) yield return $"{Ui.SideNames[main.SideOf(e.Owner)]}, {(Sim.Allied(main.Human, e.Owner) ? "your ally" : "enemy")}";
+        if (!own && Sim.Players.Length > 2) yield return $"{main.NameOf(e.Owner)}, {(Sim.Allied(main.Human, e.Owner) ? "your ally" : "enemy")}";
         if (Effects(e, own) is { Length: > 0 } effects) yield return effects;
         if (e.Unpowered && e.Complete) { string why = main.Control.Idle(e.Def); int cut = why.IndexOf(':'); yield return why[..cut]; if (own) yield return char.ToUpper(why[cut + 2]) + why[(cut + 3)..]; }
         if (own && e.Complete && e.Def.ProvidesHalves > 0)
         {
             Player p = Sim.Players[e.Owner];
             yield return $"Supply provided: {e.Def.ProvidesHalves / 2}";
-            yield return $"Total: {Half(p.SupplyUsed)}/{Half(p.SupplyCap)}, max {GameSim.MaxSupplyHalves / 2}";
+            yield return $"Total: {Half(p.SupplyUsed)}/{Half(p.SupplyCap)}, max {Sim.MaxSupplyHalves / 2}";
         }
         if (own && e.Def.Larvae && e.Complete) yield return $"Hatchlings: {e.Larvae}/{GameSim.MaxLarvae}";
         if (e.Def.IsRefinery && e.Complete)
         {
-            yield return e.Amount == 0 ? "Depleted: only 2 per trip" : $"Kirameki: {e.Amount}";
+            yield return e.Amount == 0 ? "Depleted: workers bring back only 2 per trip" : $"Kirameki: {e.Amount}";
             if (own) yield return $"Workers: {Sim.Entities.Count(w => w.Alive && w.Order.Type == OrderType.Gather && w.Order.Target == e.Id)}/{GameSim.RefineryWorkers}";
         }
-        if (own && e.Aloft) yield return e.Order.Type == OrderType.Land ? "On its way to land" : "In the air: no work until it lands";
+        if (own && e.Aloft) yield return e.Order.Type == OrderType.Land ? "Landing" : "In the air: cannot work until it lands";
         if (own && e.Def.IsTunnel && e.Complete)
-            yield return Sim.CanDig(e) ? "Only one end so far: dig the other one" : Sim.Get(e.Exit) is { Complete: true } ? "Right click here with ground units: they come out at the other end" : "The other end is not ready yet";
-        if (own && e.Loaded) yield return "Final Verdict ready";
+            yield return Sim.CanDig(e) ? "No exit yet: dig one anywhere on Gloom" : Sim.Get(e.Exit) is { Complete: true } ? "Right click it with ground units to send them to the other end" : "The exit is still being dug";
+        if (own && e.Loaded) yield return "Final Verdict armed";
         if (own && e.Mines > 0) yield return $"Mines: {e.Mines}";
         if (own && !e.Phantom && e.Def.Launches >= 0) yield return $"{(main.Data.Entities[e.Def.Launches].IsShot ? "Fresh Buns" : "Pups")}: {Sim.Stock(e)}/{Sim.StatsOf(e).Hangar}";
-        if (own && e.Def.GivesPower && e.Complete) yield return "Gives power to buildings close by";
-        if (own && e.Def.IsBattery && e.Complete) yield return "Right click with units to refill their shields";
-        if (e.Def.Veils) yield return "Hides everyone around it";
-        if (e.Def.Detector) yield return e.Blind ? "Lookout, but blinded" : "Lookout: sees hidden units";
-        if (e.IsUnit && e.Def.Heal > Fix.Zero) yield return "Winds up hurt mascots";
+        if (own && e.Def.GivesPower && e.Complete) yield return "Gives power to buildings nearby";
+        if (own && e.Def.IsBattery && e.Complete) yield return "Right click it with units to refill their shields";
+        if (e.Def.Veils) yield return "Friendly units around it are hidden";
+        if (e.Def.Detector) yield return e.Blind ? "Lookout: blinded" : "Lookout: reveals hidden units";
+        if (e.IsUnit && e.Def.Heal > Fix.Zero) yield return "Heals hurt mascots by winding them up";
     }
 
     /// <summary>What it is going through right now.</summary>
@@ -552,17 +552,17 @@ public partial class Console(Main main) : Control
     {
         var list = new List<string>();
         void Add(bool on, string text) { if (on) list.Add(text); }
-        string For(int ticks) => $" {ticks / GameSim.TicksPerSecond + 1}s";
+        string For(int ticks) => $" {ticks / GameSim.TicksPerSecond + 1} s";
         Add(Sim.Burns(e), own ? "On fire: repair it before it burns down" : "On fire"); Add(e.Burrowed, "Burrowed"); Add(e.Cloaked, "Cloaked"); Add(e.Blind && !e.Def.Detector, "Blinded");
         Add(e.Def.AlwaysCloaked, "Always hidden"); Add(e.Veiled && !e.Cloaked && !e.Def.AlwaysCloaked && own, "Hidden by a Timekeeper");
-        if (e.Held != 0) Add(true, (e.Stasis > 0 ? "In a bubble: shoot it to let it out" : "Held by an arm: cut it down") + For(Sim.Get(e.Held)?.Life ?? 0));
-        else { Add(e.Stasis > 0, "Stopped in time" + For(e.Stasis)); Add(e.Stun > 0, "Asleep" + For(e.Stun)); }
-        Add(e.Shoved > 0, e.Afraid ? "Scared: runs away" : "Swept away"); Add(e.IsUnit && Sim.Omens.Count > 0 && Sim.Inked(e) != null, "In the ink: cannot shoot far");
-        foreach (Omen o in Sim.Omens) if (o.Target == e.Id && o.Warn > 0) Add(true, $"Deadline: {Sim.SkillOf(o).Percent}% of its health" + For(o.Warn));
+        if (e.Held != 0) Add(true, (e.Stasis > 0 ? "In a bubble: break it" : "Held by an arm: destroy it") + For(Sim.Get(e.Held)?.Life ?? 0));
+        else { Add(e.Stasis > 0, "Frozen in time" + For(e.Stasis)); Add(e.Stun > 0, "Stunned" + For(e.Stun)); }
+        Add(e.Shoved > 0, e.Afraid ? "Fleeing" : "Pushed back"); Add(e.IsUnit && Sim.Omens.Count > 0 && Sim.Inked(e) != null, "In Ink Fog: short range");
+        foreach (Omen o in Sim.Omens) if (o.Target == e.Id && o.Warn > 0) Add(true, $"Deadline: loses {Sim.SkillOf(o).Percent}% health in" + For(o.Warn));
         Add(own && e.IsUnit && e.Container == 0 && Sim.Webbed(e), "Bad Roll: cannot attack");
-        Add(e.Stim > 0, "Energized" + For(e.Stim)); Add(e.Lockdown > 0, "Handcuffed" + For(e.Lockdown)); Add(e.Ensnare > 0, "Sticky" + For(e.Ensnare));
-        Add(e.Plague > 0, "Cursed" + For(e.Plague)); Add(e.Irradiate > 0, "Toxic" + For(e.Irradiate)); Add(e.Acid > 0, $"Shocked x{e.Acid}");
-        Add(e.Matrix > Fix.Zero, $"Barrier {e.Matrix.Raw >> 16}"); Add((e.Parasites & 1 << main.Human) != 0, "Bookmarked"); Add(e.Life > 0 && (!e.Phantom || own), (e.Phantom ? "Copy, fades in" : "Fades in") + For(e.Life));
+        Add(e.Stim > 0, "Energy Drink" + For(e.Stim)); Add(e.Lockdown > 0, "Handcuffed" + For(e.Lockdown)); Add(e.Ensnare > 0, "Sticky" + For(e.Ensnare));
+        Add(e.Plague > 0, "Cursed" + For(e.Plague)); Add(e.Irradiate > 0, "Toxic" + For(e.Irradiate)); Add(e.Acid > 0, $"Shocked x{e.Acid}: less armor, slower attacks");
+        Add(e.Matrix > Fix.Zero, $"Barrier {e.Matrix.Raw >> 16}"); Add((e.Parasites & 1 << main.Human) != 0, "Bookmarked"); Add(e.Life > 0 && (!e.Phantom || own), (e.Phantom ? "Copy, expires in" : "Expires in") + For(e.Life));
         return string.Join("  ", list);
     }
 

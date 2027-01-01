@@ -9,7 +9,7 @@ namespace HoloRts;
 
 public partial class Hud(Main main) : Control
 {
-    private Label _penlight = null!, _kirameki = null!, _supply = null!, _clock = null!, _message = null!;
+    private Label _penlight = null!, _kirameki = null!, _supply = null!, _clock = null!, _message = null!, _prompt = null!;
     private Console _console = null!;
     private PixelLayer _overlay = null!;
     private Label _overlayTitle = null!, _overlayText = null!;
@@ -58,7 +58,7 @@ public partial class Hud(Main main) : Control
         top.AddChild(bar);
         Known("Penlight", Icon("penlight"), _penlight = Number(34));
         Known("Kirameki", Icon("kirameki"), _kirameki = Number(34));
-        Known("Supply", Icon("supply"), _supply = Number(46));
+        Known("Supply", Icon("supply"), _supply = Number(60));
         bar.AddChild(_clock = Number(28));
         void Known(string word, params Control[] parts) { foreach (Control c in parts) bar.AddChild(c); Purse.Add((word, parts)); }
         top.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 2);
@@ -82,12 +82,20 @@ public partial class Hud(Main main) : Control
 
         if (main.Learning) layer.Root.AddChild(Lesson = new Tutorial(main));
 
-        layer.Root.AddChild(_message = Ui.Text("", 1, Ui.Gold));
-        _message.AddThemeColorOverride("font_outline_color", Ui.Ink);
-        _message.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
-        _message.GrowHorizontal = GrowDirection.Both;
-        _message.GrowVertical = GrowDirection.Begin;   // two lines reach up, not into the console
-        _message.OffsetTop = -146; _message.OffsetBottom = -134;
+        layer.Root.AddChild(_message = Words(Ui.Gold));
+        layer.Root.AddChild(_prompt = Words(Colors.White));
+        Lift(_prompt, 0);
+        Lift(_message, 0);
+        static Label Words(Color c)
+        {
+            Label l = Ui.Text("", 1, c);
+            l.AddThemeColorOverride("font_outline_color", Ui.Ink);
+            l.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom);
+            l.GrowHorizontal = GrowDirection.Both;
+            l.GrowVertical = GrowDirection.Begin;   // two lines reach up, not into the console
+            return l;
+        }
+        AddLan(layer.Root);
 
         AddChild(_overlay = new PixelLayer { Layer = 5, Visible = false });
         _overlay.Root.AddChild(Ui.Cover(new ColorRect { Color = new Color("0d0a1ec0") }));
@@ -108,14 +116,15 @@ public partial class Hud(Main main) : Control
         _choices.AddThemeConstantOverride("h_separation", 6);
         _choices.AddThemeConstantOverride("v_separation", 6);
         _choices.AddChild(_resume = Ui.Button("RESUME", TogglePause));
-        _choices.AddChild(_watch = Ui.Button("WATCH THE REST", Watch));
+        _choices.AddChild(_halt = Ui.Button("PAUSE FOR ALL", Halt));
+        _choices.AddChild(_watch = Ui.Button("KEEP WATCHING", Watch));
         _choices.AddChild(_again = Ui.Button("PLAY AGAIN", Again));
         _choices.AddChild(_replay = Ui.Button("WATCH REPLAY", main.WatchLast));
-        _choices.AddChild(_look = Ui.Button("LOOK AROUND", () => _overlay.Visible = false));
+        _choices.AddChild(_look = Ui.Button("VIEW MAP", () => _overlay.Visible = false));
         _choices.AddChild(_save = Ui.Button("SAVE GAME", () => OpenPage(_savePage)));
         _choices.AddChild(_load = Ui.Button("LOAD GAME", () => OpenPage(_loadPage)));
         _choices.AddChild(_settings = Ui.Button("SETTINGS", () => OpenPage(_settingsPage)));
-        _choices.AddChild(Ui.Button("MAIN MENU", main.ShowMenu));
+        _choices.AddChild(_leave = Ui.Button("MAIN MENU", LeaveMatch));
         _missiles = Missiles();
         OnTick();
     }
@@ -124,6 +133,19 @@ public partial class Hud(Main main) : Control
     {
         Texture = GD.Load<Texture2D>($"res://art/hud/res_{name}.png"), StretchMode = TextureRect.StretchModeEnum.KeepCentered, MouseFilter = MouseFilterEnum.Ignore,
     };
+
+    private static void Lift(Label l, int by) => (l.OffsetTop, l.OffsetBottom) = (-146 - by, -134 - by);
+
+    /// <summary>What the next click is for, as long as an order waits for it. Messages go above it meanwhile.</summary>
+    public string Prompt => _prompt.Text;
+
+    private void ShowPrompt()
+    {
+        string now = main.Control?.Prompt ?? "";
+        if (now == _prompt.Text) return;
+        _prompt.Text = now;
+        Lift(_message, now == "" ? 0 : 13);
+    }
 
     public void Say(string text, float seconds = 2.5f)
     {
@@ -147,7 +169,7 @@ public partial class Hud(Main main) : Control
         VBoxContainer box = Ui.Column(6);
         panel.AddChild(box);
         box.AddChild(Ui.Text("SAVE GAME", 2, Ui.Gold));
-        box.AddChild(Ui.Text("Give it a name", 1, Ui.Dim));
+        box.AddChild(Ui.Text("Name your save", 1, Ui.Dim));
         box.AddChild(_saveName = new LineEdit { CustomMinimumSize = new Vector2(230, 24), MaxLength = 28, Alignment = HorizontalAlignment.Center, SelectAllOnFocus = true });
         _saveName.TextSubmitted += _ => SaveNow();
         box.AddChild(Ui.Button("SAVE", SaveNow));
@@ -171,7 +193,7 @@ public partial class Hud(Main main) : Control
     private void Back()
     {
         OpenPage(_pausePage);
-        if (_resume.Visible) _resume.GrabFocus(); else _again.GrabFocus();
+        (_resume.Visible ? _resume : _again.Visible ? _again : _leave).GrabFocus();
     }
 
     private void SaveNow()
@@ -187,15 +209,17 @@ public partial class Hud(Main main) : Control
     public void QuickSave()
     {
         if (main.Replay != null || main.Sim.Winner != -1) return;
+        if (main.Online) { Refuse("Multiplayer matches cannot be saved"); return; }
         main.SaveGame("quick");
         Archive.Flush();
         Sound.Play("click");
-        Say(Archive.Problem != "" ? Archive.Problem : "Quick save done", 3);
+        Say(Archive.Problem != "" ? Archive.Problem : "Quick save complete", 3);
     }
 
     private void Again()
     {
         if (main.Replay != null) { ShowOverlay(false, false, "", Ui.Gold); main.JumpTo(0); }
+        else if (main.Online) main.ShowMenu();   // which is the room, as long as there is one
         else if (!Passed) main.PlayAgain();
         else { Main.Level = AiLevel.Easy; main.ShowMenu("maps"); }
     }
@@ -208,6 +232,7 @@ public partial class Hud(Main main) : Control
         if (_overlay.Visible && !_pausePage.Visible) { Back(); return; }
         if (_over) { _overlay.Visible = !_overlay.Visible; return; }   // the same menu again, after a look around
         if (main.Sim.Winner != -1 || _watch.Visible && _overlay.Visible) return;
+        if (main.Online) { ToggleMenu(); return; }
         main.Paused = !main.Paused;
         ShowOverlay(main.Paused, false, "PAUSED", Ui.Gold);
     }
@@ -218,21 +243,21 @@ public partial class Hud(Main main) : Control
         bool won = main.Sim.Allied(main.Human, w), many = main.Sim.Players.Length > 2, team = w >= 0 && main.Sim.Players.Count(p => main.Sim.Allied(p.Id, w)) > 1;
         Sound.Play(won || main.Demo || w < 0 ? "victory" : "defeat");
         if (w < 0) ShowOverlay(true, true, "DRAW", Ui.Gold);
-        else if (Passed) ShowOverlay(true, true, "WELL DONE!", Ui.Gold);
+        else if (Passed) ShowOverlay(true, true, "TUTORIAL COMPLETE", Ui.Gold);
         else if (!main.Demo) ShowOverlay(true, true, won ? "VICTORY!" : "DEFEAT", won ? Ui.Gold : new Color("ff7a6b"));
         else if (!many) ShowOverlay(true, true, $"{main.Sim.FactionOf(w).Name.ToUpperInvariant()} WINS", Ui.FactionColor(main.Sim.Players[w].Faction));
         else if (team) ShowOverlay(true, true, $"TEAM {(won ? 1 : 2)} WINS", Ui.Gold);
-        else ShowOverlay(true, true, $"{Ui.SideNames[main.SideOf(w)].ToUpperInvariant()} WINS", Ui.Sides[main.SideOf(w)]);
+        else ShowOverlay(true, true, $"{main.NameOf(w).ToUpperInvariant()} WINS", Ui.Sides[main.SideOf(w)]);
     }
 
     /// <summary>A replay of a match that was left early has nothing more to show.</summary>
-    public void ShowEnd() => ShowOverlay(true, true, "THE END", Ui.Gold);
+    public void ShowEnd() => ShowOverlay(true, true, "END OF REPLAY", Ui.Gold);
 
     /// <summary>The rules failed. The last automatic save is from before that.</summary>
     public void ShowBroken()
     {
         ShowOverlay(true, true, "SOMETHING WENT WRONG", new Color("ff7a6b"));
-        _overlayText.Text = "An error in the game stopped this match. An automatic save from before may still work.\nThe reason is in the log: SETTINGS, LOG FOLDER";
+        _overlayText.Text = "An error stopped this match. Try the last automatic save under LOAD GAME.\nDetails are in the log: SETTINGS, LOG FOLDER";
         _score.Visible = _look.Visible = _replay.Visible = false;
         _choices.Columns = 1;
         _load.Visible = _settings.Visible = true;
@@ -242,7 +267,7 @@ public partial class Hud(Main main) : Control
     private void Lost()
     {
         Sound.Play("defeat");
-        main.Paused = true;
+        main.Paused = !main.Online;   // the others do not wait for that
         ShowOverlay(true, true, "DEFEAT", new Color("ff7a6b"), true);
     }
 
@@ -259,10 +284,10 @@ public partial class Hud(Main main) : Control
     {
         if (main.Sim.Players.Length < 3 || main.Sim.Winner != -1) return;
         FactionDef f = main.Sim.FactionOf(e.Owner);
-        if (main.Demo || !main.Sim.Allied(main.Human, e.Owner)) Announce("learned", $"{Ui.SideNames[main.SideOf(e.Owner)]} ({f.Name}) has been eliminated", 5);
+        if (main.Demo || !main.Sim.Allied(main.Human, e.Owner)) Announce("learned", $"{main.NameOf(e.Owner)} ({f.Name}) has been eliminated", 5);
         else if (main.Sim.Players.All(p => p.Defeated || !main.Sim.Allied(main.Human, p.Id))) Lost();
-        else if (e.Owner == main.Human) Announce("alarm", "You have lost every building. Your allies fight on!", 6);
-        else Announce("alarm", $"Your ally {Ui.SideNames[main.SideOf(e.Owner)]} has been eliminated", 5);
+        else if (e.Owner == main.Human) Announce("alarm", "All your buildings are destroyed. Your allies fight on!", 6);
+        else Announce("alarm", $"Your ally {main.NameOf(e.Owner)} has been eliminated", 5);
     }
 
     private void ShowOverlay(bool show, bool over, string title, Color color, bool goesOn = false)
@@ -272,7 +297,7 @@ public partial class Hud(Main main) : Control
         _overlayTitle.Text = title;
         _overlayTitle.AddThemeColorOverride("font_color", color);
         bool replay = main.Replay != null;
-        _overlayText.Text = over ? Passed ? "That is all you need for a real match. The level is set to EASY for the first one." : $"Match time {_clock.Text}" : replay ? "F10 or Esc: back to the replay" : "F10 or Esc: back to the battle";
+        _overlayText.Text = over ? Passed ? "You are ready for a real match. The difficulty is set to EASY for your first one." : $"Match time {_clock.Text}" : replay ? "F10 or Esc: resume the replay" : "F10 or Esc: resume the match";
         _resume.Visible = !over;
         _again.Visible = over;
         _again.Text = replay ? "WATCH AGAIN" : Passed ? "PLAY A REAL MATCH" : "PLAY AGAIN";
@@ -284,8 +309,10 @@ public partial class Hud(Main main) : Control
         _replay.Visible = over && !goesOn && !replay && main.HasReplay;
         _save.Visible = !over && !replay && Archive.Enabled;
         _load.Visible = !over && !replay;
+        _resume.Text = "RESUME";
+        LanButtons(over, goesOn);
         OpenPage(_pausePage);
-        if (show) (goesOn ? _watch : over ? _again : _resume).GrabFocus();
+        if (show) (goesOn ? _watch : !over ? _resume : _again.Visible ? _again : _leave).GrabFocus();
     }
 
     // ---- News ----
@@ -351,7 +378,7 @@ public partial class Hud(Main main) : Control
             Entity victim = main.Sim.Entities[e.Target & main.Sim.Entities.Length - 1];   // keeps its data until the slot is used again
             if (victim.Id != e.Target || victim.Def.IsMine || victim.Def.IsLaunched) continue;
             if (victim.Owner == main.Human) Raise(victim.Def, victim.Pos);
-            else if (victim.IsBuilding && main.Sim.Allied(main.Human, victim.Owner)) Raise(victim.Def, victim.Pos, Ui.SideNames[main.SideOf(victim.Owner)]);
+            else if (victim.IsBuilding && main.Sim.Allied(main.Human, victim.Owner)) Raise(victim.Def, victim.Pos, main.NameOf(victim.Owner));
         }
 
         void Raise(EntityDef d, FixVec2 at, string ally = "")
@@ -414,12 +441,12 @@ public partial class Hud(Main main) : Control
                 Report(e.To, new Color("d29bff"), main.Data.Upgrades[e.What].Levels > 1 ? 0.5f + 0.15f * p.Levels[e.What] : 0.75f);
                 Announce("learned", $"Research complete: {main.Data.Upgrades[e.What].Name}{(main.Data.Upgrades[e.What].Levels > 1 ? $" {p.Levels[e.What]}" : "")}", 2.5f);
             }
-            else if (e.Type == SimEventType.NukeLaunched) Announce("siren", mine ? "Final Verdict on its way: the Phantom must hold still" : "WARNING: a Final Verdict is coming down!", 6);
-            else if (e.Type == SimEventType.Taken && mine) Announce("alarm", e.Def.Kind == EntityKind.Building ? "One of your Halls has been corrupted!" : $"Your {e.Def.Name} has changed sides!", 5);
+            else if (e.Type == SimEventType.NukeLaunched) Announce("siren", mine ? "Final Verdict launched. Keep the Otomo Phantom still!" : "WARNING: Final Verdict incoming!", 6);
+            else if (e.Type == SimEventType.Taken && mine) Announce("alarm", e.Def.Kind == EntityKind.Building ? "Your Hall of Justice has been corrupted!" : $"The enemy has taken control of your {e.Def.Name}!", 5);
         }
         if (!main.Demo) WatchAttacks();
         int ready = Missiles();
-        if (ready != _missiles) { if (ready > _missiles && !main.Demo) Announce("learned", "Final Verdict ready", 2.5f); _missiles = ready; }
+        if (ready != _missiles) { if (ready > _missiles && !main.Demo) Announce("learned", "Final Verdict armed", 2.5f); _missiles = ready; }
     }
 
     /// <summary>Giants and the gifts of the other side matter to everybody, small pets only to those next to them.</summary>
@@ -436,32 +463,32 @@ public partial class Hud(Main main) : Control
             return;
         }
         bool ours = e.Owner >= 0 && main.Sim.Allied(main.Human, e.Owner);
-        string who = e.Owner >= 0 ? main.Sim.Players.Length > 2 ? Ui.SideNames[main.SideOf(e.Owner)] : "The enemy" : "";
+        string who = e.Owner >= 0 ? main.Sim.Players.Length > 2 || main.Named ? main.NameOf(e.Owner) : "The enemy" : "";
         var gold = new Color("ffcf52");
         switch (e.Type)
         {
             case SimEventType.PetNear:
                 Report(e.To, gold, 1);
-                Announce("chime", $"{p.Name}, a giant, will be here in {main.Data.Pets.Notice / GameSim.TicksPerSecond} s", 5);
+                Announce("chime", $"Giant pet approaching: {p.Name} arrives in {main.Data.Pets.Notice / GameSim.TicksPerSecond} s", 5);
                 break;
             case SimEventType.PetCame when p.Giant:
                 Report(e.To, gold, 1);
-                Announce("chime", $"{p.Name} is here. Beat it to get {p.Gift}", 5);
+                Announce("chime", $"{p.Name} has arrived. Beat it to claim {p.Gift}", 5);
                 break;
             case SimEventType.PetCame when main.Sim.Camps.Exists(c => c.Pet == e.Entity && c.Side == main.Sim.Players[main.Human].Start):
                 Report(e.To, gold, 0.5f);
-                Say($"{p.Name} sleeps near your base", 2.5f);
+                Say($"{p.Name} is asleep near your base", 2.5f);
                 Sound.Play("chime", 0.5f);
                 break;
             case SimEventType.PetBeaten when p.Giant:
                 Report(e.To, gold, 1);
-                Announce("chime", ours ? $"{p.Name} is beaten. Stand at its box to open it" : $"{who} has beaten {p.Name}. Its box is still closed", 5);
+                Announce("chime", ours ? $"{p.Name} is beaten. Stand at its box for {main.Data.Pets.BoxOpens / GameSim.TicksPerSecond} s to open it" : $"{who} has beaten {p.Name}. You can still claim its box!", 5);
                 break;
-            case SimEventType.PetBeaten when ours: Say($"{p.Name} is beaten. Fetch its box", 2.5f); break;
-            case SimEventType.GiftTaken when ours: Announce("learned", $"You have {p.Gift}{(p.Effect.Call >= 0 ? ", F2 to use it" : "")}\n{p.Tip}", 6); break;
-            case SimEventType.GiftTaken when p.Giant || main.Sim.Players.Length == 2: Announce(p.Giant ? "alarm" : "ping", $"{who} got {p.Gift}\n{p.Tip}", p.Giant ? 6 : 4); break;
-            case SimEventType.GiftLost when p.Giant: Say($"Nobody wanted the box of {p.Name}", 3); break;
-            case SimEventType.GiftOver when e.Owner == main.Human: Say($"{p.Gift} is over", 2.5f); break;
+            case SimEventType.PetBeaten when ours: Say($"{p.Name} is beaten. Pick up its box", 2.5f); break;
+            case SimEventType.GiftTaken when ours: Announce("learned", $"Gift claimed: {p.Gift}{(p.Effect.Call >= 0 ? " (F2 to use it)" : "")}\n{p.Tip}", 6); break;
+            case SimEventType.GiftTaken when p.Giant || main.Sim.Players.Length == 2: Announce(p.Giant ? "alarm" : "ping", $"{who} claimed {p.Gift}\n{p.Tip}", p.Giant ? 6 : 4); break;
+            case SimEventType.GiftLost when p.Giant: Say($"Nobody claimed {p.Name}'s box", 3); break;
+            case SimEventType.GiftOver when e.Owner == main.Human: Say($"{p.Gift} has expired", 2.5f); break;
             case SimEventType.Called when !ours: Announce("siren", $"{who} calls the Ancient One!", 5); break;
         }
     }
@@ -480,6 +507,8 @@ public partial class Hud(Main main) : Control
     {
         _messageTime -= (float)delta;
         if (_messageTime <= 0) _message.Text = "";
+        ShowPrompt();
+        LanFrame();
     }
 }
 
@@ -553,6 +582,8 @@ public partial class Minimap(Main main) : Control
     public override void _Process(double delta)
     {
         QueueRedraw();
+        // An order can be given here too, and the mouse shows it.
+        MouseDefaultCursorShape = Cursors.ShapeOf(main.Control.Targeting ? main.Control.Pointing : Pointer.Arrow);
         if (main.Sim.Tick - _tick < 5) return;
         _tick = main.Sim.Tick;
         byte[] vision = main.Sim.Players[main.Human].Vision;

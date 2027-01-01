@@ -61,9 +61,9 @@ public sealed class Storm(Main main)
             main.TickOnce();
             main.Running = false;
             if (t % 5 != 0) continue;
-            if (dice.Next(4) == 0) Choose(dice);
+            if (dice.Next(4) == 0) Choose(main, dice);
             if (dice.Next(10) == 0) main.World.Focus(new Vector3(dice.Next(main.Sim.Map.Size), 0, dice.Next(main.Sim.Map.Size)));
-            if (dice.Next(3) == 0) Touch(dice);
+            if (dice.Next(3) == 0) Touch(main, dice);
             await main.ToSignal(main.GetTree(), SceneTree.SignalName.ProcessFrame);
             if (main.Hud is { OverlayShown: true } && main.Sim.Winner == -1) { if (main.Paused) main.Hud.TogglePause(); if (main.Hud.OverlayShown) break; }
         }
@@ -71,17 +71,17 @@ public sealed class Storm(Main main)
     }
 
     /// <summary>All kinds of selections, of one's own and of others.</summary>
-    private void Choose(Random dice)
+    internal static void Choose(Main main, Random dice)
     {
-        Entity[] all = [.. main.Sim.Entities.Where(e => e.Alive && e.Container == 0 && (dice.Next(8) == 0 || e.Owner == 0))];
+        Entity[] all = [.. main.Sim.Entities.Where(e => e.Alive && e.Container == 0 && (dice.Next(8) == 0 || e.Owner == main.Human))];
         if (all.Length == 0) return;
         Entity one = all[dice.Next(all.Length)];
         main.Control.Selection.Clear();
-        main.Control.Selection.AddRange(one.Owner != 0 || dice.Next(3) == 0 ? [one.Id] : all.Where(e => e.Owner == 0 && (e.Def == one.Def || dice.Next(4) == 0)).Take(dice.Next(1, 25)).Select(e => e.Id));
+        main.Control.Selection.AddRange(one.Owner != main.Human || dice.Next(3) == 0 ? [one.Id] : all.Where(e => e.Owner == main.Human && (e.Def == one.Def || dice.Next(4) == 0)).Take(dice.Next(1, 25)).Select(e => e.Id));
         if (dice.Next(2) == 0) main.World.Focus(main.World.At(one.Pos));
     }
 
-    private void Touch(Random dice)
+    internal static void Touch(Main main, Random dice)
     {
         Viewport v = main.GetViewport();
         if (dice.Next(2) == 0)

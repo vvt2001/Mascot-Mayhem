@@ -101,16 +101,33 @@ public partial class WorldView
                 break;
             case SkillKind.Whirlpool: Lay(at, r, Water with { A = 0.5f * full }, Mark.Swirl, _clock * 3); break;
             case SkillKind.Ink: for (int k = 0; k < 9; k++) Drip(at, k, r * full); break;
-            case SkillKind.Arms: Trembles(at, r * 0.7f, 4, full); break;
-            case SkillKind.Call: Trembles(at, r * 0.8f, 6, full); break;
+            case SkillKind.Arms: Gate(at, 0.6f, full, Ours(pet)); break;
+            case SkillKind.Call: Gate(at, 1.35f, full, Ours(pet)); break;
             case SkillKind.Dig: Trembles(at, r * 0.8f, 10, full); break;
-            case SkillKind.Ring: for (int k = 0; k < s.Count; k++) Trembles(at + new Vector3(Mathf.Cos(k * Mathf.Tau / s.Count), 0, Mathf.Sin(k * Mathf.Tau / s.Count)) * r, 0.3f, 2, full); break;
+            case SkillKind.Ring: for (int k = 0; k < s.Count; k++) Gate(Around(at, r, k, s.Count), 0.6f, full, Ours(pet)); break;
             case SkillKind.Souls:
                 for (int k = 0; k < 2; k++) { float t = (_clock * 0.9f + k * 0.5f) % 1; Show("fire_blue", at + Vector3.Up * (0.3f + t * 1.1f) + ToCamera * 8, 0.5f + 0.6f * full, (int)(_clock * 12) + k, new Color(1.1f, 0.9f, 1.6f, full * (1 - t * 0.7f))); }
                 break;
             case SkillKind.Exam:
                 for (int k = 0; k < 10; k++) { float t = (_clock * 0.55f + k * 0.1f) % 1, a = k * 2.4f, d = r * 0.9f * Mathf.Sqrt((k + 0.5f) / 10); Show("paper", at + new Vector3(Mathf.Cos(a) * d + Mathf.Sin(_clock * 3 + k) * 0.3f, (1 - t) * 4 + 0.2f, Mathf.Sin(a) * d) + ToCamera * 9, 0.95f, (int)(_clock * 5 + k), Colors.White with { A = full * Mathf.Min(1, 4 * t) }); }
                 break;
+        }
+    }
+
+    private static Vector3 Around(Vector3 at, float r, int k, int of) => at + new Vector3(Mathf.Cos(k * Mathf.Tau / of), 0, Mathf.Sin(k * Mathf.Tau / of)) * r;
+
+    /// <summary>A gate into the void that opens in the air, because an arm of the Ancient One is about to reach through it. As flat as the gates in the pictures of the arms, which take its place.</summary>
+    private void Gate(Vector3 at, float r, float full, bool ours)
+    {
+        float wide = r * (0.2f + 0.8f * full) * (1 + 0.05f * Mathf.Sin(_clock * (9 + 8 * full) + at.X)), strong = ours ? 1 : 0.5f;
+        Vector3 along = new(wide * 2, 0, 0), across = new(0, 0, -wide * 1.3f);
+        _spread.Add(at, along * 1.1f, across * 1.1f, new Color(0.05f, 0.02f, 0.13f, 0.95f * strong), 0, 0.3f);
+        Lay(at, along, across, new Color(0.62f, 0.3f, 1.3f, 0.85f * strong), Mark.Swirl, _clock * 4, 0, 0.32f);
+        _spread.Add(at, along * 1.15f, across * 1.15f, Violet with { A = strong }, 1, 0.34f);
+        for (int k = 0; k < 2; k++)
+        {
+            float t = (_clock * 1.3f + k * 0.5f + at.X * 0.37f) % 1, a = k * 2.4f + at.Z;
+            Show("star", at + new Vector3(Mathf.Cos(a) * wide * 0.7f, 0.35f + t * (0.5f + r), Mathf.Sin(a) * wide * 0.4f) + ToCamera * 6, 0.35f + 0.2f * r, 0, Violet with { A = strong * full * (1 - t) });
         }
     }
 
@@ -299,8 +316,8 @@ public partial class WorldView
         else if (Sim.Get(e.Target) is { } foe && foe != e) Turn(i, foe.Pos - e.Pos, 26);
         else if (held != null) _direction[i] = 1;
 
-        // Out of the ground, and back into it at the end
-        int up = !ghost && (age < 0.36f || left < 0.3f) ? Rows + Mathf.Clamp((int)((age < 0.36f ? age / 0.36f : left / 0.3f) * 6), 0, 5) : -1;
+        // A bubble swells up, and an arm comes out of the gate that the sign has opened. At the end it slips back, and the gate shuts
+        int up = !ghost && (age < 0.36f || left < 0.3f) ? Rows + (age < 0.36f ? Mathf.Clamp(1 + (int)(age / 0.36f * 5), 1, 5) : Mathf.Clamp((int)(left / 0.3f * 6), 0, 5)) : -1;
         int row = held != null && up < 0 ? PetStrike + (int)(_clock * 5 + i) % 5 : up >= 0 ? up : PetFrame(e, moving);
         Vector3 p = held != null && Visible_(held) ? Stand(held, main.Alpha) : Stand(e, main.Alpha), flat = At(e.Pos) + Vector3.Up * (Sim.Map.Ramp[Sim.CellOf(e.Pos)] ? 0.25f : 0.05f);
         float scale = 1;
@@ -482,14 +499,21 @@ public partial class WorldView
                 Burst("plume", from + Vector3.Up, 16, 1.2f, 4, 0.9f, Colors.White, 1.2f);
                 for (int k = 0; k < 7; k++) Stay("fire", from + new Vector3((k - 3) * 0.55f, 0, 0), 1.7f - Mathf.Abs(k - 3) * 0.2f, 0.7f, Loop, Colors.White, 0, 3.2f - Mathf.Abs(k - 3) * 0.5f, k % 2 * 0.08f);
                 break;
-            case SkillKind.Arms: Clods(at, 1.4f, 6); break;
-            case SkillKind.Call: Clods(at, 2.4f, 10); break;
-            case SkillKind.Ring: for (int k = 0; k < s.Count; k++) Clods(at + new Vector3(Mathf.Cos(k * Mathf.Tau / s.Count), 0, Mathf.Sin(k * Mathf.Tau / s.Count)) * r, 0.9f, 3); break;
+            case SkillKind.Arms: Rift(at, 1.4f, 6); break;
+            case SkillKind.Call: Rift(at, 2.4f, 10); break;
+            case SkillKind.Ring: for (int k = 0; k < s.Count; k++) Rift(Around(at, r, k, s.Count), 0.9f, 3); break;
             case SkillKind.Ink: Cloud(at, r * 2.2f, 0.6f, new Color(0.15f, 0.08f, 0.3f, 0.95f)); Burst("ink", at, 12, 1.3f, r * 0.8f, 0.55f, new Color(0.4f, 0.3f, 0.65f), 0.4f); break;
         }
     }
 
-    private void Clods(Vector3 at, float far, int n) { Cloud(at, far * 1.6f, 0.4f, Dust); Burst("clod", at, n, 0.65f, far, 0.45f, new Color(1, 0.88f, 0.75f), 1.5f); }
+    /// <summary>Shreds of the void that fly around when an arm comes out of a gate, strikes or is cut off.</summary>
+    private void Rift(Vector3 at, float far, int n)
+    {
+        Cloud(at, far * 1.6f, 0.4f, new Color(0.26f, 0.11f, 0.52f, 0.85f));
+        Cloud(at, far * 0.8f, 0.28f, new Color(0.95f, 0.6f, 1.7f, 0.8f), 0.03f);
+        Burst("ink", at, n, 0.6f, far, 0.45f, new Color(0.5f, 0.3f, 0.95f), 0.4f);
+        Burst("star", at, n / 2 + 1, 0.55f, far * 0.75f, 0.5f, Violet);
+    }
 
     /// <summary>One of those who help is gone.</summary>
     private void HelperGone(SimEvent e)
@@ -499,7 +523,7 @@ public partial class WorldView
         {
             case "pet_bubble": Stay("bubble", at + Vector3.Up * 0.5f, 2.4f, 0.2f, 2, Colors.White); Burst("drop", at + Vector3.Up * 0.5f, 9, 0.8f, 1.5f, 0.45f, Colors.White, 0); break;
             case "pet_ghost": Cloud(at, 1.6f, 0.45f, new Color(0.7f, 0.75f, 1.5f, 0.8f)); Stay("fire_blue", at + Vector3.Up * 0.5f, 0.9f, 0.7f, Loop, new Color(1.1f, 0.95f, 1.5f), Mathf.Pi / 2, 1.8f); break;
-            default: Clods(at, e.Def.Id == "pet_big_arm" ? 2.4f : 1.2f, e.Def.Id == "pet_big_arm" ? 10 : 5); break;
+            default: Rift(at, e.Def.Id == "pet_big_arm" ? 2.4f : 1.2f, e.Def.Id == "pet_big_arm" ? 10 : 5); break;
         }
     }
 }

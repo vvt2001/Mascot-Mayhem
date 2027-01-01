@@ -38,7 +38,7 @@ public partial class Score(Main main) : Control
             DrawString(font, new Vector2(x, y + 8), text, align, width, 10, color);
         }
 
-        foreach ((int from, int to, string group) in new[] { (0, 3, "UNITS"), (3, 6, "BUILDINGS"), (6, 8, "GATHERED") })
+        foreach ((int from, int to, string group) in new[] { (0, 3, "UNITS"), (3, 6, "BUILDINGS"), (6, 8, "HARVESTED") })
         {
             DrawRect(new Rect2(At(from) + 4, 0, At(to - 1) + Wide - At(from) - 4, Size.Y), new Color(Ui.Ink, 0.45f));
             Write(group, At(from) + 4, 3, At(to - 1) + Wide - At(from) - 4, Ui.Gold, HorizontalAlignment.Center);
@@ -55,7 +55,8 @@ public partial class Score(Main main) : Control
             DrawRect(new Rect2(3, y + 1, 8, 8), side);
             string name = main.Sim.FactionOf(p.Id).Name;
             int level = main.Match.Start.Levels[p.Id];
-            Write(name, 16, y + 1, 60, Colors.White, HorizontalAlignment.Left);
+            bool named = !own && level < 0 && main.NameOf(p.Id) != Ui.SideNames[main.SideOf(p.Id)];
+            Write(named ? main.NameOf(p.Id) : name, 16, y + 1, 90, Colors.White, HorizontalAlignment.Left);
             Write(own ? "you" : level >= 0 ? $"{(AiLevel)level}".ToLowerInvariant() : "", 16, y + 1, Names - 20, Ui.Dim);
             int[] values = Values(p.Done);
             for (int i = 0; i < values.Length; i++) Write($"{values[i]}", At(i), y + 1, Wide - 4, values[i] == 0 ? Ui.Dim : Colors.White);

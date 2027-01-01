@@ -30,11 +30,24 @@ public partial class SimTests
     internal static int Hp(Entity e) => (int)(e.Hp.Raw >> 16);
 
     [Fact]
-    public void Patrol_walks_back_and_forth_and_fights_on_the_way()
+    public void Patrol_walks_back_and_forth_between_two_points_and_fights_on_the_way()
     {
         S s = Arena();
-        Entity a = Put(s, "otomo_marine", 0, 60, 60), b = Put(s, "otomo_marine", 0, 61, 60);
-        s.Step([new Command { Player = 0, Type = CommandType.Patrol, Units = [a.Id, b.Id], Pos = S.CellCenter(70, 60) }]);
+        // They come from somewhere else and do not go back there.
+        Entity a = Put(s, "otomo_marine", 0, 64, 54), b = Put(s, "otomo_marine", 0, 65, 54);
+        var log = new CommandLog();
+        log.Add(0, new Command { Player = 0, Type = CommandType.Patrol, Units = [a.Id, b.Id], Pos = S.CellCenter(70, 60), To = S.CellCenter(60, 60) });
+        // The order as a replay gives it back
+        using var file = new System.IO.MemoryStream();
+        log.Write(new System.IO.BinaryWriter(file));
+        file.Position = 0;
+        var again = new List<Command>();
+        CommandLog.Read(new System.IO.BinaryReader(file)).Take(0, again);
+        s.Step(again);
+        Assert.Equal(S.CellCenter(70, 60), a.Order.Goal);
+        for (int i = 0; i < 400 && a.Order.Goal.X > Fix.FromInt(65); i++) s.Step(None);
+        Assert.InRange((int)(a.Pos.X.Raw >> 16), 67, 72);
+        for (int i = 0; i < 400 && a.Order.Goal.X < Fix.FromInt(65); i++) s.Step(None);
         int turns = 0;
         bool east = true;
         for (int i = 0; i < 900; i++)

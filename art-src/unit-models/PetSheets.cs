@@ -34,7 +34,7 @@ public static class PetSheets
                         for (int x = 0; x < space; x++)
                         {
                             if (p[x, y] == 0) continue;
-                            if (x == 0 || y == 0 || x == space - 1 || y == space - 1) throw new Exception($"{pet.Id} does not fit in {space} pixels");
+                            if (x == 0 || y == 0 || x == space - 1 || y == space - 1) throw new Exception($"{pet.Id} does not fit in {space} pixels: picture {shown[r]} from side {sides[d]} reaches {x}, {y}");
                             left = Math.Max(left, space / 2 - x); right = Math.Max(right, x + 1 - space / 2);
                             up = Math.Max(up, space / 2 - y); down = Math.Max(down, y + 1 - space / 2);
                         }

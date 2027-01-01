@@ -250,16 +250,54 @@ public static partial class Mascots
         if (m.Hit > 0.75f) for (int i = 0; i < 6; i++) { float a = 0.35f + i * 0.24f; s.Ball(0.62f + MathF.Cos(a) * 1.02f, 0.62f + MathF.Sin(a) * 1.02f, 0.40f, 0.075f - i * 0.009f, Glow(0xc9a4ff)); }
     }
 
-    // ---- Takodachi. It has no arms of its own: those of the Ancient One come out of the ground when it is angry ----
+    // ---- Takodachi. It has no arms of its own: those of the Ancient One reach through gates into the void when it is angry, never out of the ground ----
 
-    /// <summary>An arm that starts at the ground. Its angle over the ground is given along the arm.</summary>
-    private static void AncientArm(Shape s, float around, float from, float length, Func<float, float> angle, float thick)
+    /// <summary>A gate into the void: a dark whirl full of stars in a burning rim. It faces up, hangs in the air, and wisps of the void drip from it.
+    /// Phase, in turns, moves the whirl; the last picture of a loop goes over into the first.</summary>
+    private static void VoidGate(Shape s, float r, float phase, bool clear = false)
+    {
+        Kind kind = clear ? Kind.Veil : Kind.Glow;
+        Mat deep = new(0x0e0722, kind), night = new(0x27124f, kind), whirl = new(0x50279c, kind), star = Glow(0xe9dcff), rim = Glow(0xb98cff), flare = Glow(0x7d45d6);
+        s.Plate(0, 0, 0, r, 0.02f, n =>
+        {
+            float far = MathF.Sqrt(n.X * n.X + n.Z * n.Z), turn = MathF.Atan2(n.Z, n.X) + phase * MathF.Tau / 3 - far * 3.6f, arm = MathF.Sin(turn * 3);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * 2.4f + phase * MathF.Tau / 3, d = 0.42f + i % 3 * 0.17f, x = n.X - MathF.Cos(a) * d, z = n.Z - MathF.Sin(a) * d;
+                if (x * x + z * z < 0.0035f) return star;
+            }
+            return far < 0.30f ? deep : arm > 0.45f ? whirl : arm > -0.35f ? night : deep;
+        });
+        s.Ring(V(0, 0, 0), V(0, 1, 0), r, 0.02f + r * 0.055f, rim);
+        for (int i = 0; i < 9; i++)
+        {
+            // Flames of the rim, all blown the same way around
+            float a = (i + phase) * MathF.Tau / 9, far = r * (1.20f + i % 3 * 0.05f);
+            s.Limb(V(MathF.Cos(a) * r, 0, MathF.Sin(a) * r), V(MathF.Cos(a + 0.45f) * far, r * 0.05f, MathF.Sin(a + 0.45f) * far), 0.02f + r * 0.06f, 0.01f, flare);
+        }
+        for (int i = 0; i < 5; i++)
+        {
+            float a = i * MathF.Tau / 5 + 0.6f, drop = r * (0.34f + 0.10f * MathF.Sin((phase + i * 0.37f) * MathF.Tau));
+            s.Tube(V(MathF.Cos(a) * r * 0.72f, -0.02f, MathF.Sin(a) * r * 0.72f), V(MathF.Cos(a) * r * 0.62f, -0.02f - drop, MathF.Sin(a) * r * 0.62f), 0.015f + r * 0.07f, 0.006f, flare);
+        }
+    }
+
+    /// <summary>A gate that hangs level over a spot of the ground and bobs a little. Open: 0 to 1. Returns how high the arms in it begin.</summary>
+    private static float HoveringGate(Shape s, float r, float high, float phase, float open = 1)
+    {
+        float y = high + 0.02f * MathF.Sin(phase * MathF.Tau);
+        s.In(Move(0, y, 0), () => VoidGate(s, r * open, phase));
+        return y - 0.03f;
+    }
+
+    /// <summary>An arm that starts in a gate at the given height. Its angle over the ground is given along the arm.</summary>
+    private static void AncientArm(Shape s, float around, float from, float up, float length, Func<float, float> angle, float thick)
     {
         Mat dark = M(0x4b2f6b), light = M(0x7c55a6), rune = M(0xc98de8), sucker = M(0xe09a58);
         const int parts = 9;
         s.In(Turn(0, -around, 0), () =>
         {
-            Vector3 p = V(from, -0.05f, 0);
+            Vector3 p = V(from, up, 0);
             for (int i = 0; i < parts; i++)
             {
                 float t = i / (float)parts, a = angle(t) * MathF.PI / 180, r = thick * (1 - t * 0.78f), next = thick * (1 - (t + 1f / parts) * 0.78f);
@@ -274,21 +312,15 @@ public static partial class Mascots
         });
     }
 
-    /// <summary>What Takodachi calls up: one arm of the Ancient One that has broken through the ground. It rears back and slams down in front of it.</summary>
+    /// <summary>What Takodachi calls up: one arm of the Ancient One, out of a gate of its own. It rears back and slams down in front of it.</summary>
     private static void AncientTentacle(Shape s, Pose pose, int _)
     {
-        Mat earth = M(0x6b4a34), clod = M(0x8a6444), rune = Glow(0xb98cff);
         float sway = pose.Breath ? 9 : pose.Step >= 0 ? 9 * MathF.Sin(pose.Step * MathF.PI / 2) : 0;
-        for (int i = 0; i < 9; i++)
-        {
-            float a = i * MathF.Tau / 9 + 0.3f, r = 0.36f + i % 3 * 0.05f;
-            s.Egg(MathF.Cos(a) * r, 0.04f, MathF.Sin(a) * r, 0.13f, 0.09f + i % 2 * 0.05f, 0.12f, i % 2 == 0 ? earth : clod);
-        }
-        s.Ring(V(0, 0.05f, 0), V(0, 1, 0), 0.30f, 0.045f, rune);
-        AncientArm(s, 0, 0, pose.Fire ? 1.95f : 1.80f, t => pose.Fire ? 118 - 205 * t * (1.25f - 0.6f * t) : pose.Windup ? 92 + 62 * t + 40 * t * t : 84 + sway * t + (34 - sway) * t * t - 150 * t * t * t * t, 0.23f);
+        float up = HoveringGate(s, 0.42f, 0.24f, pose.Breath ? 0.5f : pose.Step >= 0 ? pose.Step / 4f : 0);
+        AncientArm(s, 0, 0, up, pose.Fire ? 2.05f : 1.70f, t => pose.Fire ? 118 - 290 * t * (1.25f - 0.6f * t) : pose.Windup ? 92 + 62 * t + 40 * t * t : 84 + sway * t + (34 - sway) * t * t - 150 * t * t * t * t, 0.23f);
         // Two small ones beside it
-        for (int side = -1; side <= 1; side += 2) AncientArm(s, side * 118, 0.20f, 0.62f, t => 70 + sway * side * t + 60 * t * t, 0.09f);
-        if (pose.Fire) for (int i = -2; i <= 2; i++) s.Gem(1.30f - MathF.Abs(i) * 0.08f, 0.12f, i * 0.17f, 0.08f, 0.17f, 0.08f, _ => Glow(0xd9a2ff));
+        for (int side = -1; side <= 1; side += 2) AncientArm(s, side * 118, 0.22f, up, 0.56f, t => 70 + sway * side * t + 60 * t * t, 0.09f);
+        if (pose.Fire) for (int i = -2; i <= 2; i++) s.Gem(1.20f - MathF.Abs(i) * 0.08f, 0.12f, i * 0.17f, 0.08f, 0.17f, 0.08f, _ => Glow(0xd9a2ff));
         s.Muzzle = V(1.30f, 0.20f, 0);
     }
 
@@ -318,9 +350,9 @@ public static partial class Mascots
 
     private static void Takodachi(Shape s, Motion m)
     {
-        Mat skin = M(0x8f7f9e), low = M(0x7a6b8b), light = M(0xb3a5c2), halo = Glow(0xffb45e), tick = Glow(0xffb060);
+        Mat skin = M(0x8f7f9e), low = M(0x7a6b8b), light = M(0xb3a5c2), halo = Glow(m.Act == Act.Attack ? 0xfff8ec : 0xffb45e), tick = Glow(0xffb060);
         float squash = 1 + m.Breath * 0.03f - m.Wind * 0.10f + m.Hit * 0.06f + (m.Hop - 0.5f) * (m.Act == Act.Walk ? 0.12f : 0);
-        if (m.Act == Act.Attack) TakenByArms(s, m);
+        if (m.Act == Act.Attack) ArmsOfTheVoid(s, m);
         s.In(Turn(m.Gait() * 6, 0, m.Wind * 12 - m.Hit * 9) * Move(-0.04f - m.Wind * 0.06f, 0.02f + m.Hop * 0.05f + m.Wind * 0.05f, 0), () =>
         {
             float top = 0.62f * squash;
@@ -343,26 +375,24 @@ public static partial class Mascots
                 s.Rope([V(0.575f, top - 0.03f, 0), V(0.57f, top - 0.075f, side * 0.05f), V(0.555f, top - 0.03f, side * 0.11f)], 0.026f, 0.022f, _ => FaceBlack);
                 for (int k = 0; k < 3; k++) s.Limb(V(0.505f - k * 0.025f, top - 0.05f, side * (0.28f + k * 0.055f)), V(0.515f - k * 0.025f, top - 0.11f, side * (0.28f + k * 0.055f)), 0.018f, 0.018f, tick);
             }
+            // The halo shines white while it strikes
             s.Ring(V(-0.02f, top + 0.66f + m.Sway(0.2f) * 0.03f + m.Wind * 0.08f, 0), V(0.10f, 1, 0), 0.30f, 0.05f, halo);
         });
     }
 
-    /// <summary>The arms break through the ground in a ring around the target, close over it like a hand, and sink back.</summary>
-    private static void TakenByArms(Shape s, Motion m)
+    /// <summary>A gate into the void opens under the target. The arms rise out of it in a ring, close over the target like a hand, and sink back.
+    /// The void in this gate is see-through, or a target behind it would not be seen.</summary>
+    private static void ArmsOfTheVoid(Shape s, Motion m)
     {
-        Mat earth = M(0x6b4a34), clod = M(0x8a6444), rune = Glow(0xb98cff), spark = Glow(0xd9a2ff);
-        float grown = m.T switch { < 0.1f => 0.42f, < 0.3f => 1, < 0.7f => 1, _ => 0.50f }, shut = m.T switch { < 0.3f => 0, < 0.5f => 1, < 0.7f => 0.92f, _ => 0.35f };
-        const float middle = 1.16f;
-        s.Ring(V(middle, 0.03f, 0), V(0, 1, 0), 0.50f + m.Wind * 0.06f, 0.035f, rune);
-        (float Around, float Length, float Thick)[] arms = [(28, 1.10f, 0.135f), (84, 1.35f, 0.15f), (138, 1.05f, 0.12f), (222, 1.05f, 0.12f), (276, 1.35f, 0.15f), (332, 1.10f, 0.135f)];
+        float open = m.T switch { < 0.1f => 0.70f, < 0.7f => 1, _ => 0.80f }, grown = m.T switch { < 0.1f => 0.42f, < 0.7f => 1, _ => 0.50f }, shut = m.T switch { < 0.3f => 0, < 0.5f => 1, < 0.7f => 0.92f, _ => 0.35f };
+        const float middle = 1.20f, high = 0.12f;
+        s.In(Move(middle, high, 0), () => VoidGate(s, 0.64f * open, m.T * 1.5f, true));
+        (float Around, float Length, float Thick)[] arms = [(28, 1.08f, 0.125f), (84, 1.32f, 0.14f), (138, 1.03f, 0.115f), (222, 1.03f, 0.115f), (276, 1.32f, 0.14f), (332, 1.08f, 0.125f)];
         foreach ((float around, float length, float thick) in arms)
+            // Rearing outwards with a curled tip, then down over the middle
             s.In(Turn(0, -around, 0) * Move(middle, 0, 0), () =>
-            {
-                for (int i = 0; i < 5; i++) { float a = i * MathF.Tau / 5 + around; s.Egg(0.52f + MathF.Cos(a) * 0.17f, 0.03f, MathF.Sin(a) * 0.17f, 0.10f, 0.05f + (i + (int)around) % 2 * 0.05f, 0.09f, i % 2 == 0 ? earth : clod); }
-                // Rearing outwards with a curled tip, then down over the middle
-                AncientArm(s, 0, 0.52f, length * grown, t => (72 + 46 * t * t * (1 - shut) - 34 * t * (1 - shut)) + shut * (18 + 128 * t), thick * (0.75f + 0.25f * grown));
-            });
-        if (m.Hit > 0.75f) for (int i = 0; i < 6; i++) { float a = i * MathF.Tau / 6 + 0.5f; s.Gem(middle + MathF.Cos(a) * 0.74f, 0.16f, MathF.Sin(a) * 0.74f, 0.07f, 0.17f, 0.07f, _ => spark); }
+                AncientArm(s, 0, 0.47f * open, high - 0.02f, length * grown, t => (72 + 46 * t * t * (1 - shut) - 34 * t * (1 - shut)) + shut * (18 + 128 * t), thick * (0.75f + 0.25f * grown)));
+        if (m.Hit > 0.75f) for (int i = 0; i < 6; i++) { float a = i * MathF.Tau / 6 + 0.5f; s.Gem(middle + MathF.Cos(a) * 0.80f, 0.20f, MathF.Sin(a) * 0.80f, 0.06f, 0.16f, 0.06f, _ => Glow(0xd9a2ff)); }
     }
 
     // ---- Kotori: a plump orange phoenix, eyes squeezed shut, with teal feathers ----

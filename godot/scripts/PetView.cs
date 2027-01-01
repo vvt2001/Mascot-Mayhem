@@ -106,6 +106,12 @@ public partial class WorldView
         int row = skill != null && Acts(e, skill) is >= 0 and var acts ? acts : PetFrame(e, moving || fly);
         PetPicture(sheet, p, skill?.Kind == SkillKind.Call && e.Stasis > 0 ? new Color(0.7f, 0.6f, 1.05f) : Tint(e), _direction[i], row, _hit[i] * 0.35f, !fly, 1, fly);
         float high = _petHeight[sheet];
+        if (e.Def.Id == "pet_takodachi" && row >= PetStrike)
+        {
+            // Its halo gives off a soft white light
+            Vector3 halo = p + Vector3.Up * (high - 0.35f) + ToCamera * 15;
+            for (int k = 0; k < 2; k++) _shots.Add(halo, new Vector3(3.4f - k * 1.3f, 0, 0), new Vector3(0, (2.2f - k * 0.8f) * Tall, 0), new Color(1.3f, 1.27f, 1.2f, 0.2f));
+        }
         if (e.Stun > 0) Dazed(p + Vector3.Up * (high + 0.1f), radius * 1.1f);
         DrawConditions(e, p + Vector3.Up * (high * 0.45f), radius * 2.6f);
         if (selected || e.Hp < e.Def.MaxHp) Bar(p + Vector3.Up * (high + 0.35f), radius * 2.8f, Ratio(e), HpColor(Ratio(e)));
@@ -174,7 +180,7 @@ public partial class WorldView
         }
     }
 
-    /// <summary>What an arm of the Ancient One shows of itself: it breaks through the ground, and goes back where it came from.</summary>
+    /// <summary>How much an arm of the Ancient One that somebody has called shows of itself: its gate opens and it grows out of it, and at the end both are gone again.</summary>
     private float Risen(Entity e) => e.Def.LifeTicks == 0 || e.Def.SpeedPerTick > Fix.Zero ? 1
         : Mathf.Clamp(Mathf.Min((e.Def.LifeTicks - e.Life + main.Alpha) / 9f, (e.Life - main.Alpha) / 12f), 0.06f, 1);
 
@@ -226,7 +232,9 @@ public partial class WorldView
             case SimEventType.Called when seen:
                 Cloud(at, 9, 0.9f, new Color(0.35f, 0.16f, 0.6f, 0.95f));
                 Cloud(at, 5, 0.5f, new Color(0.8f, 0.45f, 1.5f, 0.9f), 0.05f);
-                Burst("clod", at, 14, 0.8f, 3.4f, 0.55f, new Color(1, 0.85f, 0.7f), 1.5f);
+                Sweep(Mark.Swirl, At(e.To), Vector3.Right, 3.8f, 0, 6, 0.9f, Violet);
+                Burst("ink", at, 14, 0.9f, 3.4f, 0.55f, new Color(0.5f, 0.3f, 0.95f), 0.4f);
+                Burst("star", at, 9, 0.8f, 2.8f, 0.6f, Violet);
                 break;
         }
     }
@@ -236,7 +244,8 @@ public partial class WorldView
     {
         float toward = Mathf.Atan2(-(to.Z - from.Z) * ToCamera.Y + (to.Y - from.Y) / Tall, to.X - from.X);
         void Hit(string pic, float size, int frame, Color? c = null, float angle = 0, float life = 0.18f, float delay = 0) => Stay(pic, to, size, life, frame, c ?? Colors.White, angle, 0, delay);
-        if (e.Def.Radius > Fix.One && e.Def.Id != "pet_bloop")
+        if (e.Def.Id == "pet_takodachi") Rift(At(e.To) + Vector3.Up * 0.2f, 2.1f, 7);   // its arms come out of a gate, so no earth flies
+        else if (e.Def.Radius > Fix.One && e.Def.Id != "pet_bloop")
         {
             Vector3 ground = At(e.To) + Vector3.Up * 0.2f;
             Cloud(ground, 3.4f, 0.4f, new Color(0.85f, 0.75f, 0.6f, 0.75f));
@@ -254,7 +263,7 @@ public partial class WorldView
             case "pet_kotori":
             case "pet_kotori_air": Blast(to + Vector3.Down * 0.5f, 3, 0); Burst("fire", to, 6, 0.9f, 1.5f, 0.4f, Colors.White, 0); break;
             case "pet_ghost": Hit("fire_blue", 1, Loop, new Color(1.1f, 0.95f, 1.5f), Mathf.Pi / 2, 0.25f); break;
-            case "pet_big_arm": Clods(to, 1.5f, 6); break;
+            case "pet_big_arm": Rift(to, 1.5f, 6); break;
             case "pet_takodachi": Hit("ink", 2.2f, 0, new Color(0.8f, 0.5f, 1.4f), toward); Burst("ember", to, 5, 0.7f, 1.4f, 0.35f, new Color(0.9f, 0.6f, 1.6f)); break;
             case "pet_death_sensei": Hit("cut", 3.4f, Once, new Color(1.2f, 0.8f, 1.9f), toward); Hit("cut", 2.8f, Once, new Color(1.2f, 0.8f, 1.9f), toward + 1.7f, 0.18f, 0.06f); break;
             case "pet_nemu": Hit("star", 1.1f, 0, new Color(0.9f, 0.9f, 1.7f)); Hit("sleep", 0.9f, 0, null, 0, 0.35f); break;

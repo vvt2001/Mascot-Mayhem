@@ -112,9 +112,9 @@ public static class Archive
     public static string MapName(MapKind map) => map == MapKind.GrandLive ? "GRAND LIVE" : map.ToString().ToUpperInvariant();
 
     /// <summary>"ADVENT vs JUSTICE", or how many play and how.</summary>
-    public static string Sides(GameData data, MatchStart s) =>
+    public static string Sides(GameData data, MatchStart s, int own = 0) =>
         s.Factions.Length == 2 ? string.Join(" vs ", s.Factions.Select(f => data.Factions[f].Name.ToUpperInvariant()))
-        : s.Teams != null ? $"{data.Factions[s.Factions[0]].Name.ToUpperInvariant()}, {s.Factions.Length / 2} vs {s.Factions.Length / 2}" : $"{data.Factions[s.Factions[0]].Name.ToUpperInvariant()}, {s.Factions.Length} PLAYERS";
+        : s.Teams is { } t ? $"{data.Factions[s.Factions[own]].Name.ToUpperInvariant()}, {t.Count(x => x == t[own])} vs {t.Count(x => x != t[own])}" : $"{data.Factions[s.Factions[own]].Name.ToUpperInvariant()}, {s.Factions.Length} PLAYERS";
 
     public static string Result(GameData data, MatchInfo i)
     {
@@ -122,6 +122,6 @@ public static class Archive
         if (i.Winner == -1) return i.Kind == "replay" ? "NOT FINISHED" : "";
         if (!i.Watched) return i.Winner == i.Human || i.Start.Teams is { } t && t[i.Winner] == t[i.Human] ? "VICTORY" : "DEFEAT";
         if (i.Start.Factions.Length == 2) return $"{data.Factions[i.Start.Factions[i.Winner]].Name.ToUpperInvariant()} WINS";
-        return i.Start.Teams is { } teams ? $"TEAM {teams[i.Winner] + 1} WINS" : $"{Ui.SideNames[Main.SidesOf(i.Start)[i.Winner]].ToUpperInvariant()} WINS";
+        return i.Start.Teams is { } teams ? $"TEAM {teams[i.Winner] + 1} WINS" : $"{Ui.SideNames[Main.SidesOf(i.Start, i.Human)[i.Winner]].ToUpperInvariant()} WINS";
     }
 }

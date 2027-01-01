@@ -52,10 +52,11 @@ public partial class WorldView(Main main) : Node3D
     private readonly Vector2[] _shown = new Vector2[GameSim.MaxEntities], _off = new Vector2[GameSim.MaxEntities];
     /// <summary>How far a building was off the ground in the last frame.</summary>
     private readonly float[] _raised = new float[GameSim.MaxEntities];
-    /// <summary>The Chattinis who carry buildings.</summary>
+    /// <summary>The Chattini who carry buildings.</summary>
     private Batch _porter = null!;
     private UnitArt _porterArt = null!;
     private readonly int[] _slotId = new int[GameSim.MaxEntities], _direction = new int[GameSim.MaxEntities];
+    private readonly int[] _foe = new int[GameSim.MaxEntities], _looked = new int[GameSim.MaxEntities];   // the nearest enemy of somebody with nothing to do, and when it looked for one
     private readonly List<Shot> _live = [];
     private readonly List<Puff> _puffs = [];
     private readonly List<Claw> _claws = [];
@@ -613,7 +614,7 @@ public partial class WorldView(Main main) : Node3D
             case "ancient_arm":   // comes down like a tree
                 Mark("swing", 2.2f, 0.2f, Once, toward, 0, new Color(0.85f, 0.55f, 1.5f));
                 Flash(to, 1.8f, 0.28f, new Color(0.6f, 0.35f, 1.1f, 0.8f));
-                Scatter("clod", 4, 0.6f, 1.1f, 0.35f, 0, new Color(1, 0.85f, 0.75f));
+                Scatter("ink", 5, 0.6f, 1.1f, 0.35f, 0, new Color(0.5f, 0.3f, 0.95f), 0.4f);
                 break;
             default:
                 Flash(to, 0.7f, 0.14f, new Color(1, 1, 0.9f, 0.7f));
@@ -881,8 +882,12 @@ public partial class WorldView(Main main) : Node3D
 
     // ---- Per frame ----
 
+    /// <summary>For Main.Stress: milliseconds spent below.</summary>
+    public double DrawTime;
+
     public override void _Process(double delta)
     {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
         // Nobody walks on the spot while the match is held, and a replay that runs faster is drawn faster. What still flies when a match ends may land.
         float real = (float)delta, dt = real * main.Pace, effects = main.Paused || main.Held ? 0 : Mathf.Max(real, dt);
         if (_lastPort != PortSize) { _lastPort = PortSize; Pan(Vector2.Zero); }
@@ -933,6 +938,7 @@ public partial class WorldView(Main main) : Node3D
         foreach (Batch b in _staticBatches.Values) b.End();
         _larva.End(); _egg.End(); _mound.End(); _porter.End();
         foreach (Batch b in _boxes) b.End();
+        DrawTime += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
 
     private const int Folds = 64;
@@ -994,7 +1000,8 @@ public partial class WorldView(Main main) : Node3D
         _attack[i] = _hit[i] = _shell[i] = 0;
         _struck[i] = 100;
         (_born[i], _starry[i], _lift[i], _flew[i]) = (_clock, 0, 0, e.Def.Flying);
-        _direction[i] = e.Pos.X.Raw >> 16 < N / 2 ? 1 : 3;   // towards the middle, face to the camera
+        _direction[i] = Lines ? Across(e) : e.Pos.X.Raw >> 16 < N / 2 ? 1 : 3;   // towards the middle, face to the camera, until it sees an enemy
+        (_foe[i], _looked[i]) = (0, -100);
         _altitude[i] = e.Def.Flying ? AirFloor(At(e.Pos)) : At(e.Pos).Y;
         _raised[i] = e.IsBuilding ? Carried(e).Up : 0;
         (_pace[i], _drift[i], _walks[i], _stride[i], _keep[i], _rest[i]) = (default, default, false, i * 0.7f, 0, 0);
@@ -1006,6 +1013,39 @@ public partial class WorldView(Main main) : Node3D
     {
         float angle = Mathf.RadToDeg(Mathf.Atan2(to.Y.Raw, to.X.Raw));
         if (Mathf.Abs(Mathf.Wrap(angle - _direction[slot] * 45, -180, 180)) > margin) _direction[slot] = Mathf.PosMod(Mathf.RoundToInt(angle / 45), 8);
+    }
+
+    /// <summary>The direction a unit is drawn in, from right (0) and on with the clock.</summary>
+    public int Direction(Entity e) => _direction[e.Slot];
+
+    /// <summary>Two lines face each other, as behind the menu: the first player on the left, the second on the right. Whoever has nobody to fight looks straight across.</summary>
+    public bool Lines;
+    private static int Across(Entity e) => e.Owner == 0 ? 0 : 4;
+
+    /// <summary>Nothing to do, but an enemy close by: keeps its face to the nearest one.</summary>
+    private void Watches(Entity e)
+    {
+        int i = e.Slot;
+        if (Lines) { if (_keep[i] <= 0 && _direction[i] != Across(e)) (_direction[i], _keep[i]) = (Across(e), 0.35f); return; }
+        if (e.Owner < 0 || e.Burrowed || e.Order.Type is not (OrderType.None or OrderType.Hold)) return;
+        if (Sim.Tick < _looked[i] || Sim.Tick - _looked[i] >= 6)
+        {
+            _looked[i] = Sim.Tick;
+            long best = (long)e.Def.Sight * e.Def.Sight << 16;
+            _foe[i] = 0;
+            for (int k = 0; k < Sim.SlotCount; k++)
+            {
+                Entity o = Sim.Entities[k];
+                if (!o.Alive || !o.IsUnit || o.Inside || !Sim.Fights(e.Owner, o)) continue;
+                long far = (o.Pos - e.Pos).LengthSquared.Raw;
+                if (far >= best || !Visible_(o) || !Sim.IsVisible(e.Owner, o)) continue;   // it gives nobody away that the player does not see
+                (best, _foe[i]) = (far, o.Id);
+            }
+        }
+        if (_keep[i] > 0 || Sim.Get(_foe[i]) is not { } foe) return;
+        int before = _direction[i];
+        Turn(i, foe.Pos - e.Pos, 50);
+        if (_direction[i] != before) _keep[i] = 0.35f;
     }
 
     private static Vector2 Flat(FixVec2 p) => new(p.X.Raw / 65536f, p.Y.Raw / 65536f);
@@ -1339,6 +1379,7 @@ public partial class WorldView(Main main) : Node3D
         else if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 35);   // waits for its next blow, whoever may push it
         else if (fly && _drift[i].Length() > 0.06f * Usual(e)) Yield(i, _drift[i]);
         else if (_shuffles[i] && !Busy(e) && _off[i].Length() > 0.05f) Yield(i, -_off[i]);
+        else if (_calm[i] > 0.5f) Watches(e);   // not between two blows
         // Whoever has to go on does not finish the gesture
         _attack[i] = Mathf.Max(0, (wants ? Mathf.Min(_attack[i], 1) : _attack[i]) - dt * (wants ? 12 : 5));
         _hit[i] = Mathf.Max(0, _hit[i] - dt * 6);
@@ -1386,7 +1427,7 @@ public partial class WorldView(Main main) : Node3D
             DrawConditions(e, p + Vector3.Up * 0.4f, size * 1.4f);
             return;
         }
-        float w = art.W / ArtPixels, grown = Risen(e), h = art.H / ArtPixels * Tall * grown, below = art.Below / ArtPixels * Tall * grown;
+        float grown = Risen(e), w = art.W / ArtPixels * Mathf.Min(1, 0.3f + grown), h = art.H / ArtPixels * Tall * grown, below = art.Below / ArtPixels * Tall * grown;
         Vector3 at = Snap(p) + ToCamera * (fly ? 14 : below / ToCamera.Y + 0.1f) + Vector3.Up * (h / 2 - below);
         var right = new Vector3(w, 0, 0);
         var up = new Vector3(0, h, 0);

@@ -139,6 +139,7 @@ public static class Render
                         behind |= hits[ny * size + nx].Depth - hits[i].Depth > 0.22f && hits[ny * size + nx].Group != hits[i].Group;
                     }
                     picture[x, y] = Pack(Shade(hits[i].Mat, tone[i], behind), hits[i].Mat.Kind == Kind.Glow);
+                    if (hits[i].Mat.Kind == Kind.Veil) picture[x, y] = picture[x, y] & 0xffffff | 0xb4000000;
                 }
                 else
                 {
@@ -245,7 +246,7 @@ public static class Render
             shape.Distance(p + new Vector3(0, 0, e)) - shape.Distance(p - new Vector3(0, 0, e))));
         hit.Mat = shape.MatAt(p, out hit.Group);
         hit.Depth = far - t;
-        if (hit.Mat.Kind == Kind.Glow) { hit.Tone = 1; return true; }
+        if (hit.Mat.Kind is Kind.Glow or Kind.Veil) { hit.Tone = 1; return true; }
 
         float lit = Vector3.Dot(n, light);
         if (lit > 0)
@@ -266,7 +267,7 @@ public static class Render
     private static Vector3 Shade(Mat m, int tone, bool edge)
     {
         Vector3 c = Rgb(m.Rgb);
-        if (m.Kind == Kind.Glow) return c;
+        if (m.Kind is Kind.Glow or Kind.Veil) return c;
         if (m.Kind == Kind.Ink)
         {
             Vector3 lift = new(0.52f, 0.47f, 0.78f);

@@ -16,7 +16,7 @@ public sealed class CommandLog
     /// <summary>Keeps a copy, since the simulation goes on with the original.</summary>
     public void Add(int tick, Command c) => _all.Add((tick, new Command
     {
-        Player = c.Player, Type = c.Type, Units = [.. c.Units], Pos = c.Pos, Target = c.Target, Def = c.Def, CellX = c.CellX, CellY = c.CellY, Queued = c.Queued, Off = c.Off,
+        Player = c.Player, Type = c.Type, Units = [.. c.Units], Pos = c.Pos, To = c.To, Target = c.Target, Def = c.Def, CellX = c.CellX, CellY = c.CellY, Queued = c.Queued, Off = c.Off,
     }));
 
     /// <summary>The orders of one tick, in the order they were given.</summary>
@@ -39,6 +39,7 @@ public sealed class CommandLog
             last = tick;
             w.Write((byte)c.Player); w.Write((byte)c.Type); w.Write((byte)((c.Queued ? 1 : 0) | (c.Off ? 2 : 0)));
             w.Write(c.Pos.X.Raw); w.Write(c.Pos.Y.Raw);
+            if (c.Type == CommandType.Patrol) { w.Write(c.To.X.Raw); w.Write(c.To.Y.Raw); }
             foreach (int v in (int[])[c.Target, c.Def, c.CellX, c.CellY, c.Units.Length, .. c.Units]) w.Write7BitEncodedInt(v);
         }
     }
@@ -54,6 +55,7 @@ public sealed class CommandLog
             byte flags = r.ReadByte();
             c.Queued = (flags & 1) != 0; c.Off = (flags & 2) != 0;
             c.Pos = new FixVec2(Fix.FromRaw(r.ReadInt64()), Fix.FromRaw(r.ReadInt64()));
+            if (c.Type == CommandType.Patrol) c.To = new FixVec2(Fix.FromRaw(r.ReadInt64()), Fix.FromRaw(r.ReadInt64()));
             c.Target = r.Read7BitEncodedInt(); c.Def = r.Read7BitEncodedInt(); c.CellX = r.Read7BitEncodedInt(); c.CellY = r.Read7BitEncodedInt();
             c.Units = new int[r.Read7BitEncodedInt()];
             for (int k = 0; k < c.Units.Length; k++) c.Units[k] = r.Read7BitEncodedInt();
@@ -95,8 +97,20 @@ public sealed class Match
         _orders.Clear();
         if (Playing) Log.Take(Sim.Tick, _orders);
         else foreach (Command c in orders) { if (Recording) Log.Add(Sim.Tick, c); _orders.Add(c); }
+        _orders.RemoveAll(c => c.Type == CommandType.Leave && Replaced(c.Player));
         foreach (SimpleAi? ai in Computers) ai?.Think(Sim, _orders);
         Sim.Step(_orders);
+    }
+
+    /// <summary>Somebody who has left a match over the network. A side of its own that fights the only other side gives up with that. Everywhere else a computer
+    /// player takes over, so that neither the allies nor the balance between the others suffer. True if there is nothing more to do.</summary>
+    private bool Replaced(int player)
+    {
+        if ((uint)player >= Sim.Players.Length || Sim.Players[player].Defeated) return true;
+        Player[] alive = [.. Sim.Players.Where(p => !p.Defeated)];
+        if (alive.Count(p => p.Allies == Sim.Players[player].Allies) == 1 && alive.Select(p => p.Allies).Distinct().Count() <= 2) return false;
+        if (Computers.Length > player) Computers[player] ??= new SimpleAi(player, AiLevel.Normal);
+        return true;
     }
 
     private sealed class State { public Sim Sim = null!; public SimpleAi?[] Computers = []; }
