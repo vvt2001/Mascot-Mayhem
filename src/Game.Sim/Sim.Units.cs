@@ -144,7 +144,7 @@ public sealed partial class Sim
             if (--e.Shoved == 0) e.Afraid = false;
             return;
         }
-        if (e.Disabled) { e.Inside = e.Container != 0; return; }
+        if (e.Disabled) { e.Inside = e.Container != 0; e.Charge = 0; return; }
         if (Morph(e)) return;
         if (e.Def.IsPet) { Guard(e); return; }
         if (e.Def.IsShot) { Roll(e); return; }
@@ -450,12 +450,59 @@ public sealed partial class Sim
     {
         WeaponDef w = e.Def.WeaponAgainst(t.Def)!;
         Events.Add(new SimEvent { Type = SimEventType.Attack, Entity = e.Id, Target = t.Id, Owner = e.Owner, Def = e.Def, Air = t.Def.Flying, From = e.Pos, To = t.Pos });
+        if (w.Flight > 0)
+        {
+            Shells.Add(new Shell { Shooter = e.Id, Owner = e.Owner, Def = e.Def.Index, Target = t.Id, Left = w.Flight, From = e.Pos, At = t.Pos, Harmless = e.Phantom, Air = t.Def.Flying, Jumps = w.Bounces });
+            return;
+        }
         CallForHelp(t, Get(e.Mother) ?? e);
         if (w.Suicide) Vanish(e);
-        if (e.Phantom) return;
+        if (!e.Phantom) Blow(e, w, t);
+    }
+
+    /// <summary>A shell follows its target and comes down even when the shooter is gone by then. If the target gets away, it hits the place where it was last.</summary>
+    private void UpdateShells()
+    {
+        if (Shells.Count == 0) return;
+        int flying = Shells.Count;   // those that jump on join the end of the list
+        for (int i = 0; i < flying; i++)
+        {
+            Shell s = Shells[i];
+            WeaponDef w = (s.Air ? Data.Entities[s.Def].AirWeapon : Data.Entities[s.Def].Weapon)!;
+            Entity? t = Get(s.Target);
+            if (t == null || t.Inside || t.Def.Flying != s.Air || (t.Pos - s.At).LengthSquared > Fix.FromInt(4)) (t, s.Target) = (null, 0);   // in a transport, taken off or landed, or suddenly far away
+            else s.At = t.Pos;
+            s.Left--;
+            Shells[i] = s;
+            if (s.Left > 0) continue;
+            Events.Add(new SimEvent { Type = SimEventType.Impact, Entity = s.Shooter, Target = s.Target, Owner = s.Owner, Def = Data.Entities[s.Def], Air = s.Air, What = s.Bounced ? 1 : 0, From = s.From, To = s.At });
+            Entity? e = Get(s.Shooter);
+            if (e != null && e.Owner != s.Owner) e = null;
+            if (e != null && t != null && !s.Bounced) CallForHelp(t, Get(e.Mother) ?? e);
+            if (s.Harmless) continue;
+            if (e == null)   // somebody has to have fired it
+            {
+                e = new Entity();
+                e.Reset(s.Shooter, 0, s.Owner, Data.Entities[s.Def], s.From);
+                e.Alive = false;
+            }
+            bool stopped = false;
+            if (s.Bounced) { if (t != null) Strike(t, s.Power, w.Type, 1, Fix.One, s.Owner); }
+            else if (t != null) stopped = !Blow(e, w, t, s.From);
+            else if (w.Splash.Length > 0) Splash(e, w, s.At, null, s.Air);
+            if (s.Jumps > 0 && !stopped) Bounce(e, w, s, t);
+        }
+        Shells.RemoveAll(s => s.Left <= 0);
+    }
+
+    private void Blow(Entity e, WeaponDef w, Entity t) => Blow(e, w, t, e.Pos);
+
+    /// <summary>False if the shot did not get through.</summary>
+    private bool Blow(Entity e, WeaponDef w, Entity t, FixVec2 from)
+    {
         bool shot = w.Ranged && !w.Line, ground = !t.Def.Flying && t.IsUnit;
         // Uphill almost half of the shots miss, and no shot gets through an ink cloud.
-        if (shot && !e.Def.Flying && !t.Def.Flying && _level[CellOf(t.Pos)] > _level[CellOf(e.Pos)] && Rng.Next(256) >= 136) return;
+        if (shot && !e.Def.Flying && !t.Def.Flying && _level[CellOf(t.Pos)] > _level[CellOf(from)] && Rng.Next(256) >= 136) return false;
         bool blocked = w.Range > Fix.FromInt(2) && !w.Line && ground && InSwarm(t.Pos);
         if (!blocked) Strike(e, w, t, Fix.One);
         else if (w.Splash.Length > 0) Strike(e, w, t, Half);
@@ -463,47 +510,52 @@ public sealed partial class Sim
             foreach (Entity o in InArea(t.Pos, w.Acid))
                 if (Hostile(e.Owner, o.Owner) && o.Def.Flying) { o.Acid = Math.Min(MaxAcid, o.Acid + 1); o.AcidTime = AcidTicks; }
         if (w.Line) HitLine(e, t, w);
-        if (w.Bounces > 0 && !blocked) Bounce(e, t, w);
-        if (w.Splash.Length == 0) return;
+        if (w.Splash.Length > 0) Splash(e, w, t.Pos, t, t.Def.Flying);
+        return !blocked;
+    }
+
+    /// <summary>Everybody around a place except the one who was aimed at.</summary>
+    private void Splash(Entity e, WeaponDef w, FixVec2 at, Entity? t, bool air)
+    {
         Fix far = w.Splash[2];
-        int c = CellOf(t.Pos), bx = c % N / Bucket, by = c / N / Bucket, r = (int)(far.Raw >> Fix.Shift) / Bucket + 1;
+        int c = CellOf(at), bx = c % N / Bucket, by = c / N / Bucket, r = (int)(far.Raw >> Fix.Shift) / Bucket + 1;
         for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
             for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
                 for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
                 {
                     Entity o = Entities[i];
-                    if (!o.Alive || o == t || o == e || Allied(e.Owner, o.Owner) && !w.FriendlyFire || Bystander(e, o) || o.Inside || o.Def.Flying != t.Def.Flying) continue;
-                    Fix d = DistanceTo(t.Pos, o);
+                    if (!o.Alive || o == t || o == e || Allied(e.Owner, o.Owner) && !w.FriendlyFire || Bystander(e, o) || o.Inside || o.Def.Flying != air) continue;
+                    Fix d = DistanceTo(at, o);
                     if (d > far) continue;
                     Strike(e, w, o, d <= w.Splash[0] ? Fix.One : d <= w.Splash[1] ? Half : Quarter);
                 }
     }
 
-    /// <summary>Jumps from target to target, each time with a third of the damage.</summary>
-    private void Bounce(Entity e, Entity first, WeaponDef w)
+    /// <summary>How long a shot takes from one target to the next.</summary>
+    private const int BounceTicks = 4;
+
+    /// <summary>A shot jumps on to the next target, each time with a third of the damage. If the one before is gone by now, it goes on from that place.</summary>
+    private void Bounce(Entity e, WeaponDef w, Shell s, Entity? last)
     {
-        Entity last = first, before = first;
-        Fix power = PowerOf(e, w);
-        for (int k = 0; k < w.Bounces; k++)
+        Entity? next = null;
+        Fix best = Three;
+        int c = CellOf(s.At), bx = c % N / Bucket, by = c / N / Bucket, r = 3;
+        for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
+            for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
+                for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
+                {
+                    Entity o = Entities[i];
+                    if (!o.Alive || Allied(s.Owner, o.Owner) || Bystander(e, o) || o == last || o.Id == s.Last || o.Inside || !IsVisible(s.Owner, o)) continue;
+                    Fix d = last != null ? EdgeDistance(last, o) : DistanceTo(s.At, o);
+                    if (d < best || d == best && next != null && o.Id < next.Id) { best = d; next = o; }
+                }
+        if (next == null) return;
+        Shells.Add(new Shell
         {
-            power = power / Three;
-            Entity? next = null;
-            Fix best = Three;
-            int c = CellOf(last.Pos), bx = c % N / Bucket, by = c / N / Bucket, r = 3;
-            for (int y = Math.Max(0, by - r); y <= Math.Min(B - 1, by + r); y++)
-                for (int x = Math.Max(0, bx - r); x <= Math.Min(B - 1, bx + r); x++)
-                    for (int i = _bucketHead[y * B + x]; i >= 0; i = _bucketNext[i])
-                    {
-                        Entity o = Entities[i];
-                        if (!o.Alive || Allied(e.Owner, o.Owner) || Bystander(e, o) || o == last || o == before || o.Inside || !IsVisible(e.Owner, o)) continue;
-                        Fix d = EdgeDistance(last, o);
-                        if (d < best || d == best && next != null && o.Id < next.Id) { best = d; next = o; }
-                    }
-            if (next == null) return;
-            Strike(next, power, w.Type, 1, Fix.One, e.Owner);
-            Events.Add(new SimEvent { Type = SimEventType.Bounce, Entity = e.Id, Target = next.Id, Owner = e.Owner, Def = e.Def, Air = next.Def.Flying, From = last.Pos, To = next.Pos });
-            (before, last) = (last, next);
-        }
+            Shooter = s.Shooter, Owner = s.Owner, Def = s.Def, Target = next.Id, Left = BounceTicks, From = s.At, At = next.Pos, Air = next.Def.Flying,
+            Bounced = true, Power = (s.Bounced ? s.Power : PowerOf(e, w)) / Three, Jumps = s.Jumps - 1, Last = last?.Id ?? 0,
+        });
+        Events.Add(new SimEvent { Type = SimEventType.Bounce, Entity = s.Shooter, Target = next.Id, Owner = s.Owner, Def = Data.Entities[s.Def], Air = next.Def.Flying, From = s.At, To = next.Pos });
     }
 
     private void HitLine(Entity e, Entity t, WeaponDef w)
@@ -530,7 +582,7 @@ public sealed partial class Sim
         Fix dealt = Strike(t, PowerAgainst(e, w, t), w.Type, w.Hits, share, e.Owner);
         if (dealt == Fix.Zero || t.Owner == e.Owner) return;
         if (BoonOf(e).Leech is > 0 and var leech) e.Hp = Fix.Min(e.Def.MaxHp, e.Hp + Percent(dealt, leech));
-        if (BoonOf(t).Thorns is > 0 and var thorns && !w.Suicide && !t.Phantom && !Allied(e.Owner, t.Owner)) Burn(e, Percent(dealt, thorns), t.Owner);
+        if (BoonOf(t).Thorns is > 0 and var thorns && !w.Suicide && e.Alive && !t.Phantom && !Allied(e.Owner, t.Owner)) Burn(e, Percent(dealt, thorns), t.Owner);
     }
 
     /// <summary>One of the gifts makes units stronger against buildings.</summary>

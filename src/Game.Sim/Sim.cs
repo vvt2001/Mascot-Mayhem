@@ -147,6 +147,7 @@ public sealed partial class Sim
         Veil();
         Statuses();
         UpdateZones();
+        UpdateShells();
         WearOff();
         UpdatePets();
         UpdateSkills();
@@ -189,6 +190,19 @@ public sealed partial class Sim
         if (complete) SpreadCreepCompletely(e);
         else FeedCreep(e);
         return e;
+    }
+
+    /// <summary>What is under construction, or turning into something else, is ready at once. For the lessons.</summary>
+    public void FinishNow(Entity b)
+    {
+        if (b.MorphTo != 0) b.MorphProgress = Math.Max(b.MorphProgress, Data.Entities[b.MorphTo].BuildTicks - 1);
+        if (b.Complete) return;
+        b.Complete = true;
+        b.Progress = b.Def.BuildTicks;
+        b.Hp = b.Def.MaxHp;
+        b.Shield = b.Def.MaxShield;
+        SeedCreep(b);
+        Events.Add(new SimEvent { Type = SimEventType.BuildingDone, Entity = b.Id, Owner = b.Owner, Def = b.Def, From = b.Pos, To = b.Pos });
     }
 
     private void FillFootprint(Entity e, int value)
@@ -686,7 +700,7 @@ public sealed partial class Sim
     private static void Begin(Entity e, Order o)
     {
         e.Order = o;
-        e.Target = e.Foe = e.Windup = e.MineTimer = e.StuckCount = 0;
+        e.Target = e.Foe = e.Windup = e.MineTimer = e.StuckCount = e.Charge = 0;
         e.StuckPos = e.Pos;
         e.Inside = false;
     }
@@ -840,6 +854,7 @@ public sealed partial class Sim
         h.Add(Tick); h.Add((long)Rng.State); h.Add(Winner);
         foreach (Player p in Players) { h.Add(p.Handicap); h.Add(p.Minerals); h.Add(p.Gas); h.Add(p.SupplyUsed); h.Add(p.SupplyCap); foreach (int l in p.Levels) h.Add(l); }
         foreach (Zone z in Zones) { h.Add((long)z.Type); h.Add(z.Owner); h.Add(z.Left); h.Add(z.Pos); h.Add(z.Caller); }
+        foreach (Shell s in Shells) { h.Add(s.Shooter); h.Add(s.Target); h.Add(s.Owner); h.Add(s.Def); h.Add(s.Left); h.Add(s.From); h.Add(s.At); h.Add((s.Harmless ? 1 : 0) | (s.Air ? 2 : 0) | (s.Bounced ? 4 : 0)); h.Add(s.Power); h.Add(s.Jumps); h.Add(s.Last); }
         HashCreep(ref h);
         HashPets(ref h);
         for (int i = 0; i < SlotCount; i++)
@@ -854,7 +869,7 @@ public sealed partial class Sim
             h.Add(e.Energy); h.Add(e.Matrix); h.Add(e.Stim); h.Add(e.Lockdown); h.Add(e.Ensnare); h.Add(e.Plague); h.Add(e.Irradiate); h.Add(e.MatrixTime); h.Add(e.AcidTime); h.Add(e.Acid);
             h.Add(e.Shift); h.Add(e.Parasites); h.Add(e.Detected); h.Add(e.Mines); h.Add(e.Life); h.Add(e.Research); h.Add(e.ResearchProgress); h.Add(e.BillMinerals); h.Add(e.BillGas);
             h.Add((e.Cloaked ? 1 : 0) | (e.Burrowed ? 2 : 0) | (e.Blind ? 4 : 0) | (e.Loaded ? 8 : 0) | (e.Phantom ? 16 : 0) | (e.Veiled ? 32 : 0) | (e.Forming ? 64 : 0) | (e.Unpowered ? 128 : 0));
-            h.Add(e.Shield); h.Add(e.Stasis); h.Add(e.Stun); h.Add(e.Mother); h.Add(e.Pass); h.Add(e.Way); h.Add(e.Ammo);
+            h.Add(e.Shield); h.Add(e.Stasis); h.Add(e.Stun); h.Add(e.Charge); h.Add(e.Mother); h.Add(e.Pass); h.Add(e.Way); h.Add(e.Ammo);
             h.Add(e.Grudge); h.Add(e.Anger); h.Add(e.Shell); h.Add(e.Revived ? 1 : 0);
             HashSkills(ref h, e);
         }

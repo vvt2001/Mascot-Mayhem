@@ -59,13 +59,34 @@ public partial class Tutorial
 
     /// <summary>Somebody who has skipped the task before still gets what this one needs.</summary>
     private Entity Need(string id, int x, int y) => Ready1(id) ?? _stage.Raise(id, main.Human, x, y, false);
+    /// <summary>For whoever skips a task about a building: it stands at once, where the player has begun it, or else at this place.</summary>
+    private Action Stand(EntityDef d, int x, int y)
+    {
+        bool there = _step < _far || More(d) > 0;
+        return () =>
+        {
+            foreach (Entity w in Mine(e => e.Order.Type == OrderType.Build && e.Order.Target == 0 && e.Order.Def == d.Index)) _stage.Harvest([w]);
+            Entity[] begun = [.. Mine(e => e.Def == d && !e.Complete)];
+            foreach (Entity b in begun) _stage.Finish(b);
+            if (!there && begun.Length == 0) _stage.Raise(d.Id, main.Human, x, y, false);
+        };
+    }
+    /// <summary>The same for an add-on, or for what a building turns into.</summary>
+    private Action Improve(EntityDef at, EntityDef into) => () =>
+    {
+        if (Mine(e => e.Def == into && !e.Complete || e.MorphTo == into.Index).FirstOrDefault() is { } begun) { _stage.Finish(begun); return; }
+        if (Ready1(into.Id) != null || Mine(e => e.Def == at && e.Complete && !e.Aloft && (into.AddonOf < 0 || Sim.AddonOn(e) == null)).OrderBy(e => e.CellX).FirstOrDefault() is not { } b) return;
+        if (into.AddonOf >= 0) { _stage.AddOn(b, into.Id, main.Human); return; }
+        (b.MorphTo, b.MorphProgress) = (into.Index, 0);
+        _stage.Finish(b);
+    };
+    private Action? _given;
     private void Need2Cells() { if (Cells.Count() < 2) _stage.Raise("adv_hq", main.Human, 30, 96, false); foreach (Entity c in Cells) if (c.Complete) c.Larvae = GameSim.MaxLarvae; }
     /// <summary>An add-on that stands and has light for the whole trial.</summary>
     private void NeedLight()
     {
         if (Hall is not { } hall) return;
-        (int x, int y) = GameSim.AddonSite(hall);
-        Entity light = Sim.AddonOn(hall) is { Complete: true } there ? there : _stage.Raise("jus_comsat", main.Human, x, y, false);
+        Entity light = Ready1("jus_comsat") ?? _stage.AddOn(hall, "jus_comsat", main.Human);
         light.Energy = Fix.FromInt(200);
     }
 
@@ -78,6 +99,8 @@ public partial class Tutorial
 
     private Step[] Advent()
     {
+        Entity? Otomo() => Mine(e => e.Def.Id == "otomo_corrupt").FirstOrDefault();
+        int Otomos() => Mine(e => e.Def.Id == "adv_infested").Sum(e => e.TrainQueue.Count);
         EntityDef cell = Def("adv_hq"), ruffian = Def("ruffian"), worker = Def("novelite"), balloon = Def("novelite_balloon"), sprout = Def("adv_creep"), tentacle = Def("adv_sunken"), prison = Def("adv_lair");
         return
         [
@@ -89,10 +112,12 @@ public partial class Tutorial
             { Enter = () => { foreach (Entity c in Cells) c.Larvae = GameSim.MaxLarvae; } },
 
             new("Build a second The Cell", () => $"{Gold("Only The Cell hatches units.")} Other buildings unlock new kinds, but never add hatchlings. To make more units at once, build another The Cell. The Novelite {Gold("turns into the building")}, so you have one worker less.",
-                () => Build(cell, "Place it on free ground", 2), () => Cells.Count() >= 2, () => ToBuild(cell), Tip: "Most players build the second one at new Penlight, where it also serves as a new base."),
+                () => Build(cell, "Place it on free ground", 2), () => Cells.Count() >= 2, () => ToBuild(cell), Tip: "Most players build the second one at new Penlight, where it also serves as a new base.")
+            { Skipped = () => Stand(cell, 30, 96) },
 
             new("Gloom", () => $"The dark ground is Gloom. {Gold("Most Advent buildings need it")}; only The Cell and the Kirameki Well do not. A Crystal Sprout spreads it farther.",
-                () => Build(sprout, "Place it at the edge of the Gloom", _from.GetValueOrDefault(sprout.Index) + 1), () => More(sprout) > 0, () => ToBuild(sprout), Tip: "Other factions cannot build on Gloom."),
+                () => Build(sprout, "Place it at the edge of the Gloom", _from.GetValueOrDefault(sprout.Index) + 1), () => More(sprout) > 0, () => ToBuild(sprout), Tip: "Other factions cannot build on Gloom.")
+            { Skipped = () => Stand(sprout, 24, 97) },
 
             new("Replace your workers", () => $"Your buildings have used up workers. Hatch 2 Novelites, and a {Gold("Novelite Balloon")}: it adds 8 supply, and as a Lookout it reveals hidden enemies. Balloons have no weapon, so keep them over your base.",
                 () => More(worker) < 2 ? [.. Hatch(worker, 2), Hatch(balloon, 1)[2]] : [.. Hatch(balloon, 1)[..2], Hatch(worker, 2)[2], Hatch(balloon, 1)[2]],
@@ -101,7 +126,7 @@ public partial class Tutorial
 
             new("Towers", () => $"A Crystal Sprout cannot fight, but it can evolve. An {Gold("Abyss Tentacle")} hits ground units. An {Gold("Eye Tower")} hits air units and is a Lookout.",
                 () => Improve(sprout, tentacle, "Abyss Tentacle"), () => Ready1("adv_sunken") != null, () => ToImprove(sprout, tentacle), Tip: "The Eye Tower also needs a Forbidden Library.")
-            { Enter = () => { if (Ready1("adv_sunken") == null) Need("adv_creep", 24, 97); } },
+            { Skipped = () => Improve(sprout, tentacle), Enter = () => { if (Ready1("adv_sunken") == null) Need("adv_creep", 24, 97); } },
 
             new("Hatch from both", () => Cells.Count(e => e.Complete) < 2 ? "Your second The Cell is still growing. Use the hatchlings of the first one in the meantime." : $"You now have two of The Cell, and {Gold("twice the hatchlings")}. Select both, and the same key uses the hatchlings of both.",
                 () => Cells.Count(e => e.Complete) < 2 ? [new("", "Wait until it is finished")] : Hatch(ruffian, 4, 2), () => Cells.Count(e => e.Complete) >= 2 && Did("both", main.Control.Selected().Count(e => e.Def.Larvae) >= 2) && More(ruffian) >= 8,
@@ -118,7 +143,7 @@ public partial class Tutorial
 
             new("Evolve The Cell", () => $"Stronger units need a stronger The Cell. As a {Gold("Grand Prison")} it unlocks the Birdcage Tower for Jailbirds, and Spike Growth for Spiked Pebbles. It hatches units while it evolves.",
                 () => Improve(cell, prison, "Grand Prison"), () => Ready1("adv_lair") != null, () => ToImprove(cell, prison), Tip: "One Grand Prison is enough. Later it can evolve once more, into an Abyssal Prison.")
-            { Enter = () => { if (Ready1("adv_lair") == null) Need("adv_hq", 30, 96); } },
+            { Skipped = () => Improve(cell, prison), Enter = () => { if (Ready1("adv_lair") == null) Need("adv_hq", 30, 96); } },
 
             Try("Raid the workers", () => $"Jailbirds fly {Gold("over cliffs and walls")}. This enemy base has Firework Towers and Riflemen at its front. Without workers it cannot pay for anything.",
                 Trial.Raid(), () => [Walk, Note("Shift + @right", "Queue several moves"), Fight], "Defeat 8 of the 10 workers",
@@ -130,7 +155,20 @@ public partial class Tutorial
 
             Try("Corrupt a Hall", () => $"A Page can {Gold("take over a Hall of Justice")} that has less than half of its health. It costs no energy, but the Page has to fly right up to it. Your Ruffians can do the damage.",
                 Trial.Corrupt(), () => [Note("@left", "Select the Hall of Justice to see its health"), Note($"{KeyOf("infest")} then @left", "Page: Corrupt the Hall of Justice"), Fight, Note("S", "Stop attacking")], "Take over the Hall of Justice",
-                "Defeat the 3 Riflemen first, then attack the Hall with the Ruffians. Send a Page to it at the same time, and use Corrupt as soon as its health is below 750.", "The Corrupted Hall is yours. It trains Corrupted Otomos, who run into the enemy and burst for 500 Splash damage.", () => (_won ? 1 : 0, 1), "Do not wait too long: a building of Justice below one third of its health burns down."),
+                "Defeat the 3 Riflemen first, then attack the Hall with the Ruffians. Send a Page to it at the same time, and use Corrupt as soon as its health is below 750.", "The Corrupted Hall is yours. Now make use of it.", () => (_won ? 1 : 0, 1), "Do not wait too long: a building of Justice below one third of its health burns down."),
+
+            Try("Corrupted Otomos", () => $"The Corrupted Hall trains {Gold("Corrupted Otomos")}. They run into the enemy and {Gold("burst for 500 Splash damage")}, once. 2 Riflemen and 3 Otomo Medics stand close together in the west. Train a Corrupted Otomo and send it at them.",
+                Trial.Burst(), () =>
+                [
+                    new("@left", "Select the Corrupted Hall", _won || Otomo() != null || Otomos() > 0 || Chosen(e => e.Def.Id == "adv_infested")),
+                    new($"{PlayerControl.KeyAt(0)}", "Train a Corrupted Otomo", _won || Otomo() != null || Otomos() > 0),
+                    new("", "Wait until it is trained", _won || Otomo() != null),
+                    new("@left", "Select the Corrupted Otomo", _won || Chosen(e => e.Def.Id == "otomo_corrupt")),
+                    new("@right", "On one of them: run there and burst", _won),
+                ], "Defeat at least 3 of them with one burst",
+                "Right click the one in the middle. If the Riflemen shoot the Corrupted Otomo down on its way, train two and send both at once.", "One Corrupted Otomo is lost with its burst, but it takes a whole group with it.", () => (_won ? 1 : 0, 1), "The burst hurts your own units too, so keep them away.")
+                with { First = () => _won || _failed > 0 ? null : Otomo() is { } o ? Chosen(e => e.Def.Id == "otomo_corrupt") ? _stage.Left(Stage.Foe).FirstOrDefault() is { } foe ? Near(foe) : null : Near(o)
+                    : Otomos() > 0 || Mine(e => e.Def.Id == "adv_infested").FirstOrDefault() is not { } hall ? null : Chosen(e => e == hall) ? Button(c => c.Shows == "otomo_corrupt") : Near(hall) },
 
             Try("Ink Cloud", () => $"{Gold("Ranged attacks cannot hurt ground units under an Ink Cloud")}, but Ruffians still bite. Two Rose Bunkers full of Riflemen block the way.",
                 Trial.Ink(), () => [Note($"{KeyOf("swarm")} then @left", "Bookwyrm: Ink Cloud, 100 energy"), Fight], "Destroy both Rose Bunkers and everyone there",
@@ -140,7 +178,7 @@ public partial class Tutorial
                 Trial.LastAdvent(), () => [Note($"{KeyOf("swarm")} then @left", "Bookwyrm: Ink Cloud"), Note(KeyOf("burrow_spike"), "Spiked Pebble: burrow"), Fight], "Destroy the Hall of Justice",
                 "Put Ink Clouds on the two Rose Bunkers, and attack under them with all Ruffians and Pebbles at once.", "You are ready to play Advent in a real match."),
 
-            Page("Advent in a match", $"{Gold("First:")} Abyss Cave, Ruffians and a second The Cell. Then a Gem Mine for Pebbles, which also hit air units.\n{Gold("Good:")} many units from several sides, Spiked Pebbles on ramps, Jailbirds at the enemy's workers.\n{Gold("Avoid:")} unused hatchlings, and Ruffians against Otomo Flamers, who burn whole groups.\n{Gold("Later:")} Pages destroy one ground unit at once, and take over damaged Halls of Justice. Novelknights break through strong defenses.",
+            Page("Advent in a match", $"{Gold("First:")} Abyss Cave, Ruffians and a second The Cell. Then a Gem Mine for Pebbles, which also hit air units.\n{Gold("Good:")} many units from several sides, Spiked Pebbles on ramps, Jailbirds at the enemy's workers.\n{Gold("Avoid:")} unused hatchlings, and Ruffians against Otomo Flamers, who burn whole groups.\n{Gold("Later:")} Pages destroy one ground unit at once, and take over damaged Halls of Justice. Novelknights break through strong defenses.\n{Gold("Upgrades:")} the Forbidden Library for units on the ground, and the Birdcage Tower for those in the air.",
                 () => [], "Press FINISH to go back to the list of tutorials."),
         ];
     }
@@ -158,13 +196,10 @@ public partial class Tutorial
         bool Arming() => Silo() is { } s && (s.Loaded || s.TrainQueue.Count > 0);
         void ArmOne()
         {
-            if (Silo() is not { Complete: true } s)
-            {
-                Entity at = Spare() ?? _stage.Raise("jus_hq", main.Human, 31, 94, false);
-                (int x, int y) = GameSim.AddonSite(at);
-                s = _stage.Raise(silo.Id, main.Human, x, y, false);
-            }
+            Entity s = Silo() is { } there ? _stage.Finish(there) : _stage.AddOn(Spare() ?? _stage.Raise("jus_hq", main.Human, 31, 94, false), silo.Id, main.Human);
             s.TrainQueue.Clear();
+            s.TrainStarted = false;
+            s.TrainProgress = 0;
             s.Loaded = true;
         }
         bool Aloft() => Did("up", Mine(e => e.Aloft).Any());
@@ -175,7 +210,8 @@ public partial class Tutorial
                 () => [], Calm),
 
             new("Workers stay and build", () => $"An Otomo Worker {Gold("stays at the site")} until the building is finished. Protect it there. A Design Office has the upgrades for all Otomos.",
-                () => Build(office, "Place it on free ground", _from.GetValueOrDefault(office.Index) + 1), () => More(office) > 0, () => ToBuild(office), Tip: "If the worker falls, right click the site with another one."),
+                () => Build(office, "Place it on free ground", _from.GetValueOrDefault(office.Index) + 1), () => More(office) > 0, () => ToBuild(office), Tip: "If the worker falls, right click the site with another one.")
+            { Skipped = () => Stand(office, 20, 104) },
 
             new("Put out the fire", () => $"A building of Justice below one third of its health {Gold("burns")}, and the fire destroys it in the end. This {Burning?.Def.Name ?? ground.Name} is burning. Repair it.",
                 () =>
@@ -189,7 +225,7 @@ public partial class Tutorial
 
             new("Add-ons", () => $"Some buildings can build an add-on at their {Gold("right side")}. The Machine Annex lets the {shop.Name} train Rosarians, and has the upgrades for its machines. Always leave room for it.",
                 () => Improve(shop, annex, "Machine Annex"), () => Ready1("jus_machine") != null, () => ToImprove(shop, annex), Tip: "The building cannot train units until its add-on is finished.")
-            { Enter = () => Need("jus_factory", 32, 105) },
+            { Skipped = () => Improve(shop, annex), Enter = () => Need("jus_factory", 32, 105) },
 
             new("Move a building", () => $"Most buildings of Justice {Gold("can fly")}. Use it to move to new Penlight, to save a building, or to close a ramp.",
                 () =>
@@ -211,7 +247,7 @@ public partial class Tutorial
 
             Practice("Otomo Medics", () => $"Otomo Medics heal by themselves, and have two abilities. {Gold("Tune-Up")} removes all harmful effects from a unit. {Gold("Flash Photo")} blinds an enemy for good: a blinded Lookout no longer reveals hidden units.",
                 [new("restore", "otomo_medic", "otomo_marine", new($"{KeyOf("restore")} then @left", "On the Rifleman in Sticky Ink: Tune-Up")), new("flare", "otomo_medic", "novelite_balloon", new($"{KeyOf("flare")} then @left", "On the Novelite Balloon: Flash Photo"))],
-                () => { _stage.Learn(main.Human, "up_restore", "up_flare"); _stage.Give("otomo_medic", main.Human, 62, 49, 1, 200); _stage.Give("otomo_marine", main.Human, 62, 52)[0].Ensnare = 600; _stage.Give("novelite_balloon", Stage.Foe, 69, 49); },
+                () => { _stage.Learn(main.Human, "up_restore", "up_flare"); _stage.Give("otomo_medic", main.Human, 76, 86, 1, 200); _stage.Give("otomo_marine", main.Human, 76, 89)[0].Ensnare = 600; _stage.Give("novelite_balloon", Stage.Foe, 83, 86); },
                 "Both are upgrades at the Otomo Academy. Tune-Up costs 50 energy, Flash Photo 75. Here energy comes back at once."),
 
             Try("Artillery Mode", () => $"Six Abyss Tentacles guard this field, and they reach as far as a Rosarian. In {Gold("Artillery Mode")} a Rosarian reaches almost twice as far, but it cannot move.",
@@ -223,7 +259,8 @@ public partial class Tutorial
                 "Lay all 9 mines on the ramp, a few steps apart. Then move the Grems back, and attack whoever is left.", "The Ruffians ran close together, so each mine hit several of them.", Beaten, enter: () => _stage.Learn(main.Human, "up_mines")),
 
             new("Searchlight Tower", () => $"The {hall.Name} can have an add-on too. The Searchlight Tower lights up {Gold("any place on the map")} for 11 seconds, and reveals hidden enemies there.",
-                () => Improve(hall, light, "Searchlight Tower"), () => Ready1("jus_comsat") != null, () => ToImprove(hall, light), Tip: "It requires an Otomo Academy. Each use costs 50 energy."),
+                () => Improve(hall, light, "Searchlight Tower"), () => Ready1("jus_comsat") != null, () => ToImprove(hall, light), Tip: "It requires an Otomo Academy. Each use costs 50 energy.")
+            { Skipped = () => Improve(hall, light) },
 
             Try("Hidden enemies", () => $"Somewhere in the red circle, {Gold("Spiked Pebbles are burrowed")}. Your Riflemen cannot shoot what they cannot see. The Searchlight Tower in your base has energy for 4 uses.",
                 Trial.Hidden(), () => [Note("@left", "Select the Searchlight Tower"), Note($"{KeyOf("scan")} then @left", "Light up a place, also on the minimap"), Fight], "Defeat both Spiked Pebbles",
@@ -239,16 +276,17 @@ public partial class Tutorial
                     new("emp", "chattini_vessel", "brat", new($"{KeyOf("emp")} then @left", "On the Brats: Power Cut, their shields are gone")),
                     new("irradiate", "chattini_vessel", "ruffian", new($"{KeyOf("irradiate")} then @left", "On a Ruffian: Toxic Beam, hurts all beside it too")),
                 ],
-                () => { _stage.Learn(main.Human, "up_emp", "up_irradiate"); _stage.Give("chattini_vessel", main.Human, 64, 49, 1, 200); _stage.Give("otomo_marine", main.Human, 62, 52); _stage.Give("brat", Stage.Foe, 70, 46, 4); _stage.Give("ruffian", Stage.Foe, 70, 51, 6); },
-                "Barrier and Power Cut cost 100 energy, Toxic Beam 75. Keep your own units away from a target of the Toxic Beam."),
+                () => { _stage.Learn(main.Human, "up_emp", "up_irradiate"); _stage.Give("chattini_vessel", main.Human, 78, 86, 1, 200); _stage.Give("otomo_marine", main.Human, 76, 89); _stage.Give("brat", Stage.Foe, 84, 83, 4); _stage.Give("ruffian", Stage.Foe, 84, 88, 3); },
+                "Barrier and Power Cut cost 100 energy, Toxic Beam 75. Keep your own units away from a target of the Toxic Beam.",
+                () => new("", "Wait until the Toxic Beam has defeated them", !_stage.Left(Stage.Foe, "ruffian").Any(e => e.Irradiate > 0))),
 
-            Try("Otomo Phantoms", () => $"An Otomo Phantom can {Gold("hide")}, and its {Gold("Handcuffs")} disable a machine for 44 seconds. These 3 Rosarians are machines. They would defeat your Phantoms in the open.",
-                Trial.Cuffs(), () => [Note(KeyOf("cloak_ghost"), "Hide, 25 energy"), Note($"{KeyOf("lockdown")} then @left", "Handcuffs on a machine, 100 energy"), Walk], "Put Handcuffs on all 3 Rosarians",
-                "Select all 3 Otomo Phantoms and hide first. Then use Handcuffs on one Rosarian after the other: each time one Phantom does it.", "A machine in Handcuffs cannot move or attack, so a few Phantoms can stop the strongest machines.", () => (_stage.Lent.Count == 0 ? 0 : 3 - Trial.Free(_stage), 3), "Both are upgrades at the Covert Office. Otomo Phantoms also shoot farther than Riflemen.", () => _stage.Learn(main.Human, "up_ghost_cloak", "up_lockdown")),
+            Try("Otomo Phantoms", () => $"An Otomo Phantom can {Gold("hide")}, and {Gold("Impound")} disables a machine for 44 seconds. These 3 Rosarians are machines. Once all 3 are impounded, 8 Riflemen come to help you destroy them.",
+                Trial.Impound(), () => [Note(KeyOf("cloak_ghost"), "Hide, 25 energy"), Note($"{KeyOf("lockdown")} then @left", "Impound a machine, 100 energy"), new("", "Impound all 3 Rosarians", _won || _stage.Part > 0), Fight], "Destroy all 3 Rosarians",
+                "Select all 3 Otomo Phantoms and hide first. Then use Impound on one Rosarian after the other: each time one Phantom does it. When the Riflemen arrive, attack with them right away.", "An impounded machine cannot move or attack, so 8 Riflemen destroyed 3 Rosarians without a loss.", () => Gone("rosarian", 3, 3), "Both are upgrades at the Covert Office. Otomo Phantoms also shoot farther than Riflemen.", () => _stage.Learn(main.Human, "up_ghost_cloak", "up_lockdown")),
 
-            Practice("Chattini Battleships", () => $"The Chattini Battleship is the strongest machine of Justice. Its {Gold("Giga Cannon")} does 260 damage to one target, more than any other shot. Use it on large units and towers.",
+            Practice("Chattini Battleships", () => $"The Chattini Battleship is the strongest machine of Justice. Its {Gold("Giga Cannon")} does 260 damage to one target, more than any other shot. It {Gold("charges for 3 seconds")} first, and another order stops it. Use it on large units and towers.",
                 [new("yamato", "chattini_cruiser", "novelknight", new($"{KeyOf("yamato")} then @left", "On the Novelknight: Giga Cannon"))],
-                () => { _stage.Learn(main.Human, "up_yamato"); _stage.Give("chattini_cruiser", main.Human, 62, 49, 1, 200); _stage.Give("novelknight", Stage.Foe, 70, 49); },
+                () => { _stage.Learn(main.Human, "up_yamato"); _stage.Give("chattini_cruiser", main.Human, 76, 86, 1, 200); _stage.Give("novelknight", Stage.Foe, 84, 86); },
                 "It costs 150 energy, and is an upgrade at the Physics Lab."),
 
             new("The Verdict Silo", () => $"The {Gold("Final Verdict")} is the strongest weapon in the game. It needs a {Gold("Verdict Silo")}, an add-on of a {hall.Name}. This second Hall has room for it. Then arm one in the silo: {verdict.Cost} Penlight, {verdict.Gas} Kirameki and {verdict.SupplyHalves / 2} supply.",
@@ -265,6 +303,7 @@ public partial class Tutorial
                 () => Silo() is not { } s ? !Chosen(e => e == Spare()) ? Over(Spare()) : Button(c => c.Shows == silo.Id) : !s.Complete || Arming() ? null : !Chosen(e => e == s) ? Over(s) : Button(c => c.Shows == verdict.Id),
                 Tip: "In a match it needs a Research Institute with a Covert Office first. Each silo holds one Final Verdict.")
             {
+                Skipped = () => ArmOne,
                 Enter = () =>
                 {
                     if (Ready1("jus_covert") == null) { Entity lab = Need("jus_science", 38, 108); (int x, int y) = GameSim.AddonSite(lab); _stage.Raise("jus_covert", main.Human, x, y, false); }
@@ -283,7 +322,7 @@ public partial class Tutorial
                 Trial.LastJustice(), () => [Note(KeyOf("siege"), "Rosarian: Artillery Mode"), Note($"{KeyOf("mine")} then @left", "Grem: lay a mine"), Note($"{KeyOf("scan")} then @left", "Searchlight Tower: light up a place")], "Hold your base, then destroy The Cell",
                 "Move in short steps: Rosarians into Artillery Mode, Riflemen in front of them, and light up the ground before you enter it.", "You are ready to play Justice in a real match.", enter: () => { _stage.Learn(main.Human, "up_siege", "up_mines"); NeedLight(); }),
 
-            Page("Justice in a match", $"{Gold("First:")} a Training Ground, and a Rose Bunker at your ramp. Then a Gremlin Workshop with a Machine Annex.\n{Gold("Good:")} Riflemen with Otomo Medics, Rosarians in Artillery Mode on high ground, mines on every path.\n{Gold("Avoid:")} walking Rosarians without Riflemen around them, and buildings left on fire.\n{Gold("Later:")} Chattini Pilots can hide, and an Otomo Phantom guides the Final Verdict: 500 damage in a large area.",
+            Page("Justice in a match", $"{Gold("First:")} a Training Ground, and a Rose Bunker at your ramp. Then a Gremlin Workshop with a Machine Annex.\n{Gold("Good:")} Riflemen with Otomo Medics, Rosarians in Artillery Mode on high ground, mines on every path.\n{Gold("Avoid:")} walking Rosarians without Riflemen around them, and buildings left on fire.\n{Gold("Later:")} Chattini Pilots can hide, and an Otomo Phantom guides the Final Verdict: 500 damage in a large area.\n{Gold("Upgrades:")} the Design Office for Otomos, and the Armory for everyone else.",
                 () => [], "Press FINISH to go back to the list of tutorials."),
         ];
 
@@ -304,11 +343,12 @@ public partial class Tutorial
                 () => [], Calm),
 
             new("Hope Crystals", () => $"The Hope Crystal is {Gold("your most important building")}. It adds 8 supply, and it gives {Gold("power")} to the ground around it. Almost all other buildings have to stand on that ground. Build one now.",
-                () => Build(crystal, "Place it on free ground", _from.GetValueOrDefault(crystal.Index) + 1), () => More(crystal) > 0, () => ToBuild(crystal), Tip: "A Sapling only starts a building and is free again at once, so one Sapling can start your whole base."),
+                () => Build(crystal, "Place it on free ground", _from.GetValueOrDefault(crystal.Index) + 1), () => More(crystal) > 0, () => ToBuild(crystal), Tip: "A Sapling only starts a building and is free again at once, so one Sapling can start your whole base.")
+            { Skipped = () => Stand(crystal, 21, 104) },
 
             new("Power", () => $"The blue area shows {Gold("where there is power")}. You can only place a Sundial inside it. A Sundial is a tower that hits ground and air units, and it is a Lookout.",
                 () => Build(dial, "Place it near a Hope Crystal", _from.GetValueOrDefault(dial.Index) + 1), () => More(dial) > 0, () => ToBuild(dial), Tip: "A tower without power does not shoot.")
-            { Enter = () => Need("pro_forge", 28, 108) },
+            { Skipped = () => Stand(dial, 28, 111), Enter = () => Need("pro_forge", 28, 108) },
 
             new("A lost Hope Crystal", () => $"The enemy has destroyed the Hope Crystal beside this Hour Gate. Its 8 supply are gone, and {Gold("the Hour Gate has no power")}: it cannot train anybody. Give it power again.",
                 () =>
@@ -355,7 +395,7 @@ public partial class Tutorial
 
             Practice("Mirror Image", () => $"IRyStocrats can also make {Gold("2 copies of a unit")}. Copies do no damage and last 56 seconds, but the enemy shoots at them. Send them in first.",
                 [new("mirror", "irystocrat", "brat", new($"{KeyOf("mirror")} then @left", "On the Brat: Mirror Image"))],
-                () => { _stage.Learn(main.Human, "up_mirror"); _stage.Give("irystocrat", main.Human, 62, 49, 1, 200); _stage.Give("brat", main.Human, 67, 49); },
+                () => { _stage.Learn(main.Human, "up_mirror"); _stage.Give("irystocrat", main.Human, 76, 86, 1, 200); _stage.Give("brat", main.Human, 81, 86); },
                 "It costs 100 energy, and is an upgrade at the Twilight Chapel. A copy takes double damage."),
 
             Practice("Nightmare Hoomans", () => $"A Nightmare Hooman has no weapon, but three abilities. {Gold("Backfire")} turns the energy of a unit into damage to it. {Gold("Bad Dream")} stuns all mascots in an area. {Gold("Hypnotic Stare")} makes an enemy unit yours for good.",
@@ -364,7 +404,7 @@ public partial class Tutorial
                     new("bad_dream", "hooman_nightmare", "ruffian", new($"{KeyOf("bad_dream")} then @left", "On the Ruffians: Bad Dream, 7 seconds")),
                     new("stare", "hooman_nightmare", "novelknight", new($"{KeyOf("stare")} then @left", "On the Novelknight: Hypnotic Stare")),
                 ],
-                () => { _stage.Learn(main.Human, "up_bad_dream", "up_stare"); _stage.Give("hooman_nightmare", main.Human, 62, 49, 1, 200); _stage.Give("bookwyrm", Stage.Foe, 67, 46, 1, 200); _stage.Give("ruffian", Stage.Foe, 68, 51, 6); _stage.Give("novelknight", Stage.Foe, 71, 48); },
+                () => { _stage.Learn(main.Human, "up_bad_dream", "up_stare"); _stage.Give("hooman_nightmare", main.Human, 76, 86, 1, 200); _stage.Give("bookwyrm", Stage.Foe, 81, 83, 1, 200); _stage.Give("ruffian", Stage.Foe, 82, 88, 6); _stage.Give("novelknight", Stage.Foe, 85, 85); },
                 "Hypnotic Stare uses up the whole shield, so use it from behind your army. Backfire is always there, the others are upgrades."),
 
             Try("Never seen", () => $"Hoomans are {Gold("always hidden")}. Only a Lookout reveals them. Here an Eye Tower watches one side of the way to the enemy's workers, and 8 Pebbles wait beside it.",
@@ -381,7 +421,7 @@ public partial class Tutorial
 
             Practice("Brat Dicers", () => $"Brat Dicers only hit air units. Against the ground they have {Gold("Bad Roll")}: for 15 seconds, nothing on the ground in the area can attack, not even towers.",
                 [new("bad_roll", "brat_dicer", "adv_sunken", new($"{KeyOf("bad_roll")} then @left", "On the Abyss Tentacle: Bad Roll"))],
-                () => { _stage.Learn(main.Human, "up_bad_roll"); _stage.Give("brat_dicer", main.Human, 62, 49, 1, 200); _stage.Raise("adv_sunken", Stage.Foe, 70, 48); },
+                () => { _stage.Learn(main.Human, "up_bad_roll"); _stage.Give("brat_dicer", main.Human, 76, 86, 1, 200); _stage.Raise("adv_sunken", Stage.Foe, 84, 85); },
                 "It costs 125 energy, and is an upgrade at the Orrery. Your own ground units in the area cannot attack either."),
 
             Practice("Kronie Timekeepers", () => $"All your units near a Kronie Timekeeper are {Gold("hidden")}. {Gold("Rewind")} brings units to it from anywhere on the map. {Gold("Time Stop")} freezes an area: nobody in it can act or be hurt.",
@@ -389,7 +429,7 @@ public partial class Tutorial
                     new("rewind", "kronie_timekeeper", "brat", new($"{KeyOf("rewind")} then @left", "On the Brats at home, on the minimap: Rewind")),
                     new("time_stop", "kronie_timekeeper", "ruffian", new($"{KeyOf("time_stop")} then @left", "On the Ruffians: Time Stop, 44 seconds")),
                 ],
-                () => { _stage.Learn(main.Human, "up_rewind", "up_time_stop"); _stage.Give("kronie_timekeeper", main.Human, 62, 49, 1, 200); _stage.Give("brat", main.Human, 24, 94, 4); _stage.Give("ruffian", Stage.Foe, 70, 49, 6); },
+                () => { _stage.Learn(main.Human, "up_rewind", "up_time_stop"); _stage.Give("kronie_timekeeper", main.Human, 76, 86, 1, 200); _stage.Give("brat", main.Human, 24, 94, 4); _stage.Give("ruffian", Stage.Foe, 84, 86, 6); },
                 "Both are upgrades at the Grand Clocktower. Use Rewind to bring a whole army into the enemy's base, or to save it."),
 
             new("Sapling Lift", () => $"A Sapling Lift {Gold("carries ground units")} over cliffs and water: 8 Saplings, 4 Brats or 2 Sanallites. Nobody inside can fight, so unload before the enemy is close.",
@@ -412,7 +452,7 @@ public partial class Tutorial
                 Trial.LastPromise(), () => [Note($"{KeyOf("storm")} then @left", "IRyStocrat: Storm of Hope"), Note($"{BunKey()}", "Sanallite: bake a Fresh Bun"), Fight], "Destroy The Cell",
                 "Let the Sanallites break the Abyss Tentacles from afar, and cast Storm of Hope on the units that come out. Step back between fights until the shields are full.", "You are ready to play Promise in a real match.", enter: () => _stage.Learn(main.Human, "up_storm")),
 
-            Page("Promise in a match", $"{Gold("First:")} a Hope Crystal, two Hour Gates and Brats. Keep building Hope Crystals, two next to everything important. Then a Clockwork Core for Kronies, which also hit air units.\n{Gold("Good:")} Brats in front and Kronies behind, Storm of Hope on crowds, Hoomans against an enemy without Lookouts.\n{Gold("Avoid:")} small fights that cost you units, and buildings that depend on a single Hope Crystal.\n{Gold("Later:")} Kronie Timekeepers bring units back from anywhere. Big Sanallites launch Sanallite Pups.",
+            Page("Promise in a match", $"{Gold("First:")} a Hope Crystal, two Hour Gates and Brats. Keep building Hope Crystals, two next to everything important. Then a Clockwork Core for Kronies, which also hit air units.\n{Gold("Good:")} Brats in front and Kronies behind, Storm of Hope on crowds, Hoomans against an enemy without Lookouts.\n{Gold("Avoid:")} small fights that cost you units, and buildings that depend on a single Hope Crystal.\n{Gold("Later:")} Kronie Timekeepers bring units back from anywhere. Big Sanallites launch Sanallite Pups.\n{Gold("Upgrades:")} the Chaos Forge for units on the ground and all shields, and the Clockwork Core for units in the air.",
                 () => [], "Press FINISH to go back to the list of tutorials."),
         ];
 

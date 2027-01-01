@@ -62,6 +62,21 @@ public sealed class Stage(GameSim sim)
         return b;
     }
 
+    /// <summary>What is still being built stands at once.</summary>
+    public Entity Finish(Entity b)
+    {
+        Sim.FinishNow(b);
+        return b;
+    }
+
+    /// <summary>The add-on of this building: the one that is there, finished if need be, or a new one.</summary>
+    public Entity AddOn(Entity at, string id, int owner)
+    {
+        if (Sim.AddonOn(at) is { } there) return Finish(there);
+        (int x, int y) = GameSim.AddonSite(at);
+        return Raise(id, owner, x, y, false);
+    }
+
     /// <summary>The free place closest to this one. Leaves a lane around it, so that nobody gets locked in.</summary>
     public (int X, int Y) Room(EntityDef d, int x, int y)
     {
@@ -99,6 +114,7 @@ public sealed class Stage(GameSim sim)
         Lent.Clear();
         foreach (Entity e in Sim.Entities.Take(Sim.SlotCount).Where(e => e.Alive && e.Def.IsMine).ToArray()) Sim.Remove(e);
         Sim.Boxes.Clear();
+        Sim.Shells.Clear();
         Part = 0;
         Began = Sim.Tick;
     }
@@ -205,6 +221,35 @@ public sealed class Trial
         Lost = s => !s.Left(Stage.Me, "page").Any() || !s.Lent.Select(s.Sim.Get).OfType<Entity>().Any(e => e.IsBuilding), Failure = "The Hall of Justice is destroyed, or your Pages are gone.",
     };
 
+    /// <summary>The same Hall, now on the player's side, and Riflemen who stand close together. Only a burst that hits several at once counts.</summary>
+    public static Trial Burst()
+    {
+        int before = 0;
+        // Without it they stand in the dark, where nobody can be sent at them
+        void Watcher(Stage s) => s.Give("novelite_balloon", Stage.Me, 102, 66.5)[0].Order = new Order { Type = OrderType.Hold };
+        // Two shots are too few to stop a Corrupted Otomo on its way
+        void Squad(Stage s)
+        {
+            foreach (Entity e in (Entity[])[.. s.Give("otomo_medic", Stage.Foe, 96, 61.5, 3), .. s.Give("otomo_marine", Stage.Foe, 96.6, 62.1), .. s.Give("otomo_marine", Stage.Foe, 95.8, 63)]) e.Order = new Order { Type = OrderType.Hold };
+        }
+        return new()
+        {
+            Look = (102, 62), Goal = (96, 62), About = ["adv_infested"], Alone = false,
+            Set = s => { s.Raise("adv_infested", Stage.Me, 108, 61); s.Give("ruffian", Stage.Me, 107, 67, 4); Watcher(s); Squad(s); },
+            Join = s =>
+            {
+                // Whoever is left goes out of the way, so that they do not take the targets
+                foreach (Entity e in s.Left(Stage.Me).Where(e => e.IsUnit)) { FixVec2 to = Stage.At(109, 67); e.Order = new Order { Type = OrderType.Move, Goal = to, Slot = to }; }
+                Watcher(s);
+                Squad(s);
+            },
+            Drive = (s, o) => { if (s.Part == 0 && s.Units(Stage.Foe) == 0) Squad(s); },
+            Watch = s => { int now = s.Units(Stage.Foe); if (before - now >= 3) s.Part = 1; before = now; },
+            Won = s => s.Part == 1,
+            Lost = s => !s.Left(Stage.Me, "adv_infested").Any(), Failure = "The Corrupted Hall is destroyed.",
+        };
+    }
+
     /// <summary>Two manned bunkers in the open. Ranged attacks cannot hurt anybody under the ink.</summary>
     public static Trial Ink() => new()
     {
@@ -290,8 +335,8 @@ public sealed class Trial
         Won = s => s.Left(Stage.Foe, "novelite").Count() <= 2,
     };
 
-    /// <summary>Machines that shoot almost as far as the handcuffs reach.</summary>
-    public static Trial Cuffs() => new()
+    /// <summary>Machines that shoot almost as far as Impound reaches.</summary>
+    public static Trial Impound() => new()
     {
         Look = (74, 58), Goal = (83, 60), About = ["otomo_ghost"],
         Set = s =>
@@ -300,9 +345,11 @@ public sealed class Trial
             foreach ((double x, double y) in ((double, double)[])[(83, 55), (84, 60), (83, 65)]) s.Give("rosarian", Stage.Foe, x, y)[0].Order = new Order { Type = OrderType.Hold };
         },
         Drive = (s, o) => { if (s.Time % 6 == 0) foreach (Entity e in s.Left(Stage.Me, "otomo_ghost")) e.Energy = Fix.Min(Fix.FromInt(200), e.Energy + Fix.FromInt(1)); },
-        Won = s => Free(s) == 0,
+        // Phantoms do next to nothing to a machine of this size: others finish the work
+        Watch = s => { if (s.Part == 0 && Free(s) == 0) { s.Part = 1; s.Give("otomo_marine", Stage.Me, 67, 61, 8); } },
+        Won = s => s.Part == 1 && s.Units(Stage.Foe) == 0,
     };
-    /// <summary>Those without handcuffs.</summary>
+    /// <summary>Those that are not impounded.</summary>
     public static int Free(Stage s) => s.Left(Stage.Foe).Count(e => e.Lockdown == 0);
 
     /// <summary>A crowd that is too big to fight, and one Otomo Phantom with a missile.</summary>

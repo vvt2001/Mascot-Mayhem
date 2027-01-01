@@ -306,9 +306,77 @@ public partial class SimTests
     {
         S s = Arena();
         Entity tank = Put(s, "rosarian_siege", 1, 40, 40), enemy = Dummy(s, "novelknight", 0, 47, 40), friend = Dummy(s, "otomo_marine", 1, 48, 41);
-        Run(s, 20);
+        Run(s, 30);
         Assert.True(tank.Alive && enemy.Hp < enemy.Def.MaxHp);
         Assert.True(friend.Hp < friend.Def.MaxHp);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_artillery_shell_does_its_damage_when_it_lands(bool gunFalls)
+    {
+        S s = Arena();
+        Entity tank = Put(s, "rosarian_siege", 1, 40, 40), enemy = Dummy(s, "novelknight", 0, 47, 40), friend = Dummy(s, "otomo_marine", 1, 48, 41);
+        int flight = tank.Def.Weapon!.Flight, fired = -1, landed = -1;
+        for (int i = 0; i < 40 && landed < 0; i++)
+        {
+            s.Step(None);
+            if (fired < 0 && s.Events.Any(e => e.Type == SimEventType.Attack)) { fired = s.Tick; if (gunFalls) tank.Hp = Fix.Zero; }
+            if (s.Events.Any(e => e.Type == SimEventType.Impact)) landed = s.Tick;
+            else { Assert.Equal(enemy.Def.MaxHp, enemy.Hp); Assert.Equal(friend.Def.MaxHp, friend.Hp); }
+        }
+        Assert.True(flight > 0);
+        Assert.Equal(fired + flight, landed);
+        Assert.True(enemy.Hp < enemy.Def.MaxHp && friend.Hp < friend.Def.MaxHp);
+        Assert.Empty(s.Shells);
+    }
+
+    public static TheoryData<string, bool> WhatFlies()
+    {
+        var all = new TheoryData<string, bool>();
+        foreach (EntityDef d in Data.Entities.Where(d => d.Faction >= 0 && !d.IsLaunched))
+            foreach (bool air in new[] { false, true })
+                if ((air ? d.AirWeapon : d.Weapon) is { Flight: > 0 }) all.Add(d.Id, air);
+        return all;
+    }
+
+    [Theory]
+    [MemberData(nameof(WhatFlies))]
+    public void What_flies_hurts_when_it_arrives(string id, bool air)
+    {
+        EntityDef d = Def(id);
+        S s = new(Data, MapData.CreateFlat(), [d.Faction, 1], 1, startingBases: false);
+        WeaponDef w = (air ? d.AirWeapon : d.Weapon)!;
+        int off = Math.Max(1, (int)(w.Range.Raw >> Fix.Shift) - 1);
+        Entity gun = d.Kind == EntityKind.Building ? s.PlaceStatic(d, 0, 40, 40) : Put(s, id, 0, 40, 40);
+        if (d.NeedsPower) s.PlaceStatic(Data.Entities.First(o => o.GivesPower), 0, 38, 42);
+        Entity target = Dummy(s, air ? "chattini_cruiser" : "rosarian", 1, 41 + off, 40);
+        if (d.IsWorker) Run(s, 5);   // until it sees the target
+        if (d.IsWorker) s.Step([new Command { Player = 0, Type = CommandType.Attack, Units = [gun.Id], Target = target.Id }]);
+        int fired = -1;
+        for (int i = 0; i < 80 && target.Hp == target.Def.MaxHp; i++)
+        {
+            s.Step(None);
+            if (fired < 0 && s.Events.Any(e => e.Type == SimEventType.Attack && e.Entity == gun.Id)) fired = s.Tick;
+        }
+        Assert.True(fired > 0 && target.Hp < target.Def.MaxHp);
+        Assert.Equal(fired + w.Flight, s.Tick);
+        Assert.Contains(s.Events, e => e.Type == SimEventType.Impact && e.Target == target.Id && e.Air == air);
+    }
+
+    [Fact]
+    public void A_shell_lands_where_its_target_got_away()
+    {
+        S s = Arena();
+        Put(s, "rosarian_siege", 1, 40, 40);
+        Entity enemy = Dummy(s, "novelknight", 0, 47, 40), near = Dummy(s, "novelknight", 0, 48, 40);
+        Until(s, () => s.Shells.Count > 0, 40);
+        Entity aimed = s.Get(s.Shells[0].Target)!, other = aimed == enemy ? near : enemy;
+        aimed.Pos = S.CellCenter(60, 60);
+        Until(s, () => s.Shells.Count == 0, 40);
+        Assert.Equal(aimed.Def.MaxHp, aimed.Hp);
+        Assert.True(other.Hp < other.Def.MaxHp);
     }
 
     [Fact]
@@ -332,7 +400,7 @@ public partial class SimTests
     }
 
     [Fact]
-    public void Handcuffs_stop_machines_only()
+    public void Impound_stops_machines_only()
     {
         S s = Arena();
         Learn(s, 1, "up_lockdown");
@@ -397,9 +465,49 @@ public partial class SimTests
         ship.Cooldown = 10_000;
         s.Step(None);
         s.Step([Use("yamato", ship, hall)]);
-        Run(s, 1);
-        Assert.InRange(Hp(hall), 750 - 259, 750 - 258);
+        Run(s, 70);
+        Assert.InRange(ship.Charge, 1, 3);
+        Assert.InRange(Hp(hall), 750, 750);
+        Assert.InRange((int)(ship.Energy.Raw >> 16), 200, 250);   // it is paid for when it fires
+        Run(s, 4);
+        Assert.Equal(0, ship.Charge);
+        Assert.InRange(Hp(hall), 750 - 259, 750 - 257);
         Assert.InRange((int)(ship.Energy.Raw >> 16), 50, 51);
+    }
+
+    [Fact]
+    public void Another_order_stops_the_giga_cannon_for_free()
+    {
+        S s = Arena();
+        Learn(s, 1, "up_yamato");
+        Entity ship = Full(Put(s, "chattini_cruiser", 1, 40, 40)), hall = s.PlaceStatic(Def("adv_pool"), 0, 48, 40);
+        ship.Cooldown = 10_000;
+        s.Step(None);
+        s.Step([Use("yamato", ship, hall)]);
+        Run(s, 40);
+        Assert.True(ship.Charge > 0);
+        s.Step([new Command { Player = 1, Type = CommandType.Move, Units = [ship.Id], Pos = S.CellCenter(39, 40) }]);
+        Run(s, 60);
+        Assert.Equal(0, ship.Charge);
+        Assert.Equal(hall.Def.MaxHp, hall.Hp);
+        Assert.True(ship.Energy >= Fix.FromInt(200));
+    }
+
+    [Fact]
+    public void A_disabled_ship_begins_to_charge_anew()
+    {
+        S s = Arena();
+        Learn(s, 1, "up_yamato");
+        Entity ship = Full(Put(s, "chattini_cruiser", 1, 40, 40)), hall = s.PlaceStatic(Def("adv_pool"), 0, 48, 40);
+        ship.Cooldown = 10_000;
+        s.Step(None);
+        s.Step([Use("yamato", ship, hall)]);
+        Run(s, 60);
+        ship.Lockdown = 20;
+        Run(s, 60);
+        Assert.Equal(hall.Def.MaxHp, hall.Hp);
+        Run(s, 50);
+        Assert.InRange(Hp(hall), 750 - 259, 750 - 256);
     }
 
     [Fact]
@@ -612,6 +720,8 @@ public partial class SimTests
         Put(s, "novelite_balloon", 0, 48, 44);   // sees them all
         Entity[] row = [.. Enumerable.Range(0, 4).Select(i => Dummy(s, "novelknight", 1, 43 + i * 3, 40))];
         for (int i = 0; i < 40 && row[0].Hp == row[0].Def.MaxHp; i++) s.Step(None);
+        Assert.Equal(row[1].Def.MaxHp, row[1].Hp);   // the shot is on its way to the next one
+        Until(s, () => s.Shells.Count == 0, 10);
         int[] lost = [.. row.Select(e => (int)Math.Round((e.Def.MaxHp - e.Hp).Raw / 65536.0 * 10))];
         Assert.InRange(lost[0], 79, 80);   // 9 - 1 armor
         Assert.InRange(lost[1], 19, 20);   // 3 - 1

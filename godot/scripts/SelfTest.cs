@@ -974,7 +974,7 @@ public sealed partial class SelfTest(Main main)
         main.Control.EdgeScroll = main.Running = false;
         GameSim Sim() => main.Sim;
         (int Now, int All) At() => main.Hud.Lesson!.At;
-        Check(main.Learning && At() == (1, 17) && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
+        Check(main.Learning && At() == (1, 18) && Sim().Players[0].Faction == 1 && main.Match.Computers.All(c => c == null), "TUTORIAL starts a match against nobody");
         Entity home = Sim().Entities.First(e => e.Alive && e.Owner == 0 && e.Def.IsHq);
 
         main.World.Focus(main.World.At(GameSim.CellCenter(80, 60)));
@@ -992,7 +992,7 @@ public sealed partial class SelfTest(Main main)
                 main.Hud.Lesson!.Go(task);
                 await Frames(4);
                 Rect2 panel = main.Hud.Lesson.Panel;
-                float floor = main.Hud.Lesson.Size.Y - (task >= 15 ? 186 : 151);
+                float floor = main.Hud.Lesson.Size.Y - (task >= 16 ? 186 : 151);
                 string cut = string.Join(", ", main.Hud.Lesson.FindChildren("*", "Label", true, false).OfType<Label>().Where(l => l.IsVisibleInTree() && l.Text != "" && (!panel.Encloses(l.GetGlobalRect()) || l.GetLineCount() > l.GetVisibleLineCount())).Select(l => l.Text));
                 Check(panel.End.Y <= floor && panel.Size.X < 330 && cut == "", $"task {task} fits into a window of {size.X} ({panel.Size}, {floor - panel.End.Y} left) {cut}");
             }
@@ -1193,6 +1193,31 @@ public sealed partial class SelfTest(Main main)
         await ClickArrow();
         for (int i = 0; i < 60 && !Mine(e => e.Def.Id == "otomo_marine").Any(); i++) Tick(24);
         await Reach(14, "one Rifleman");
+        await Raise("jus_academy", Key.Z, 150, false);
+        Entity academy = Mine(e => e.Def.Id == "jus_academy")[0];
+        main.Control.Selection.Clear();
+        await Seconds(0.3);
+        Check(At().Now == 14 && main.Hud.Lesson.Shown is { Done: 0, All: 1 }, "the Otomo Academy is on its way");
+        for (int i = 0; i < 80 && !academy.Complete; i++) Tick(24);
+        await Seconds(0.3);
+        Check(main.Hud.Lesson.Shown is { Done: 0, All: 4 } && main.Hud.Lesson.Shown.Text.Contains("Long Barrels"), $"then it has an upgrade ({main.Hud.Lesson.Shown.Text})");
+        for (int i = 0; i < 200 && (Sim().Players[0].Gas < 150 || Sim().Players[0].Minerals < 150); i++) Tick(24);
+        await Seconds(0.3);
+        await ClickArrow();
+        Check(main.Control.Selection.SequenceEqual([academy.Id]), "the arrow points at the Otomo Academy");
+        await Seconds(0.3);
+        await ClickArrow();
+        Tick(2);
+        Check(academy.Research != 0, "and then at the button of Long Barrels");
+        for (int i = 0; i < 200 && (Sim().Players[0].Gas < 25 || Sim().Players[0].Minerals < 50); i++) Tick(24);
+        await Seconds(0.3);
+        Check(At().Now == 14 && main.Hud.Lesson.Shown.Done == 2, $"the Otomo Medic is still to come ({main.Hud.Lesson.Shown.Done})");
+        await ClickArrow();
+        Check(main.Control.Selection.SequenceEqual([ground.Id]), "the arrow points at the Training Ground again");
+        await Press(Key.E);
+        Tick(2);
+        await Reach(15, "an upgrade and an Otomo Medic");
+        for (int i = 0; i < 60 && !Mine(e => e.Def.Id == "otomo_medic").Any(); i++) Tick(24);
         Choose([ground]);
         for (int i = 0; i < 300 && ground.TrainQueue.Count + Mine(e => e.Def.Id == "otomo_marine").Length < 6; i++)
         {
@@ -1200,7 +1225,7 @@ public sealed partial class SelfTest(Main main)
             Tick(6);
         }
         late = ground.TrainQueue.Count;
-        await Reach(15, "five more are ordered");
+        await Reach(16, "five more are ordered");
         Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains(Speech.Vietnamese ? "Trong lúc chờ" : "While you wait for the others"), $"the key for the army comes while {late} are on their way");
 
         // Put away and taken up again
@@ -1208,21 +1233,21 @@ public sealed partial class SelfTest(Main main)
         main.LoadGame(Archive.Read(Archive.List(false).First(e => e.Info.Kind == "quick").Path));
         main.Running = main.Control.EdgeScroll = false;
         await Seconds(0.5);
-        Check(main.Learning && At().Now == 15 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
+        Check(main.Learning && At().Now == 16 && Archive.List(false)[0].Info.Name == "Tutorial", $"a loaded tutorial goes on with the same task ({At()})");
         int early = Mine(e => e.Def.Id == "otomo_marine").Length;
         Choose(Mine(e => e.Def.Id == "otomo_marine"));
         await Press(Key.Key1, true);
         main.Control.Selection.Clear();
         await Seconds(0.5);
-        Check(At().Now == 15 && main.Hud.Lesson!.Shown.Done == 2, $"the group is made, but nobody has used it yet ({main.Hud.Lesson!.Shown.Done})");
+        Check(At().Now == 16 && main.Hud.Lesson!.Shown.Done == 2, $"the group is made, but nobody has used it yet ({main.Hud.Lesson!.Shown.Done})");
         await ClickArrow();
         Check(main.Control.Selection.Count == early && early < 6, $"the arrow points at the picture of the group ({early})");
         main.Control.Selection.Clear();
         await Seconds(0.5);
-        Check(At().Now == 15 && main.Hud.Lesson.Shown is { Done: 3, All: 4 }, $"the picture is not the number ({main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
+        Check(At().Now == 16 && main.Hud.Lesson.Shown is { Done: 3, All: 4 }, $"the picture is not the number ({main.Hud.Lesson.Shown.Done} of {main.Hud.Lesson.Shown.All})");
         await Press(Key.Key1);
         Check(main.Control.Selection.Count == early, "the number chooses the same");
-        await Reach(16, "a group");
+        await Reach(17, "a group");
         Check(main.Hud.Lesson.Shown is { Done: 0, All: 3 } && main.Hud.Lesson.Arrow == null && main.Hud.Lesson.Shown.Text.Contains("Wait until all 6"), $"nobody is sent before all of them are ready ({main.Hud.Lesson.Shown.Text})");
         Rect2 waiting = main.Hud.Lesson.Panel;
         Check(waiting.End.Y < main.Hud.Lesson.Size.Y - 186, $"the text has room ({waiting})");
@@ -1239,7 +1264,7 @@ public sealed partial class SelfTest(Main main)
         FixVec2[] stood = [.. army.Select(e => e.Pos)];
         for (int i = 0; i < army.Length; i++) army[i].Pos = army[i].PrevPos = foe.Pos + new FixVec2(Fix.FromInt(i - 9), Fix.FromInt(9));
         await Seconds(0.3);
-        Check(At().Now == 16, "to be at the enemy base is not enough without A and a click");
+        Check(At().Now == 17, "to be at the enemy base is not enough without A and a click");
         for (int i = 0; i < army.Length; i++) army[i].Pos = army[i].PrevPos = stood[i];
         main.Control.Selection.Clear();
         await Press(Key.Key1);
@@ -1250,7 +1275,7 @@ public sealed partial class SelfTest(Main main)
         Tick(1);
         Check(Mine(e => e.Order.Type == OrderType.AttackMove && (e.Order.Goal - foe.Pos).LengthSquared < Fix.FromInt(25)).Length == 6, "the red circle is around the enemy base");
         for (int i = 0; i < 200 && !Mine(e => e.Def.Id == "otomo_marine" && (e.Pos - foe.Pos).LengthSquared < Fix.FromInt(200)).Any(); i++) Tick(24);
-        await Reach(17, "at the enemy base");
+        await Reach(18, "at the enemy base");
         Check(Sim().Players[1].Done is { Made: 4, Built: 1 }, $"four Ruffians guard it ({Sim().Players[1].Done.Made})");
         int arrived = Sim().Tick;
         main.Running = true;   // the last tick has to come by itself, for the table
@@ -1260,7 +1285,7 @@ public sealed partial class SelfTest(Main main)
         // The table
         Tally mine = Sim().Players[0].Done, theirs = Sim().Players[1].Done;
         int[] own = Score.Values(mine), other = Score.Values(theirs);
-        Check(Shown().OfType<Score>().Count() == 1 && own[0] == 10 && own[3] == 4 && own[5] == 2 && other[4] == 2 && own[2] == other[1] && own[1] == other[2] && own[6] > 700 && own[7] > 0, $"the table: {string.Join(' ', own)} against {string.Join(' ', other)}");
+        Check(Shown().OfType<Score>().Count() == 1 && own[0] == 11 && own[3] == 5 && own[5] == 2 && other[4] == 2 && own[2] == other[1] && own[1] == other[2] && own[6] > 700 && own[7] > 0, $"the table: {string.Join(' ', own)} against {string.Join(' ', other)}");
         await Frames(3);
         await Click(Middle("VIEW MAP"));
         Check(!main.Hud.OverlayShown, "a look around after the victory");

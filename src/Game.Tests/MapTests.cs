@@ -194,10 +194,10 @@ public partial class SimTests
         Assert.Equal(friend.Def.MaxHp, friend.Hp);
         AbilityDef[] spells = Data.Abilities;
         Entity ghost = s.SpawnNear(Def("otomo_ghost"), 0, S.CellCenter(30, 30)), machine = s.SpawnNear(Def("grem_mech"), 1, S.CellCenter(33, 30)), theirs = s.SpawnNear(Def("grem_mech"), 2, S.CellCenter(27, 30));
-        AbilityDef cuffs = spells.Single(a => a.Kind == AbilityKind.Lockdown);
+        AbilityDef impound = spells.Single(a => a.Kind == AbilityKind.Lockdown);
         Run(s, 4);
-        Assert.False(s.ValidTarget(ghost, cuffs, machine));
-        Assert.True(s.ValidTarget(ghost, cuffs, theirs));
+        Assert.False(s.ValidTarget(ghost, impound, machine));
+        Assert.True(s.ValidTarget(ghost, impound, theirs));
     }
 
     [Fact]

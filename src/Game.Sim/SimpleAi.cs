@@ -110,7 +110,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             else if (!e.Def.Armed && (e.Def.Energy || e.Def.Detector) && e.Def.Heal == Fix.Zero) { _casters.Add(e.Id); }
             else if (e.Def.Armed || e.Def.Heal > Fix.Zero)
             {
-                _army.Add(e.Id);
+                if (e.Charge == 0) _army.Add(e.Id);   // another order would stop the Giga Cannon
                 armySupply += e.Def.SupplyHalves;
                 if (e.Def.Launches >= 0) _makers.Add(e.Id);
                 if (e.Order.Type == OrderType.None && e.Target == 0) _idle.Add(e.Id);

@@ -167,10 +167,10 @@ public class PromiseTests
         S s = Field();
         Entity gun = Put(s, "kronie", 1, 40, 40), target = Dummy(s, "irystocrat", 0, 44, 40);
         target.Shield = Fix.FromInt(30);
-        Until(s, () => s.Events.Any(e => e.Type == SimEventType.Attack && e.Entity == gun.Id), 60);
+        Until(s, () => s.Events.Any(e => e.Type == SimEventType.Impact && e.Entity == gun.Id), 60);
         Assert.Equal((40, 10), (Hp(target), Sh(target)));   // all 20 of an explosive hit, on a small target
         s.Step(None);
-        Until(s, () => s.Events.Any(e => e.Type == SimEventType.Attack && e.Entity == gun.Id), 60);
+        Until(s, () => s.Events.Any(e => e.Type == SimEventType.Impact && e.Entity == gun.Id), 60);
         Assert.InRange(Num(target.Hp), 35, 35.7f);            // half of the 9 or 10 that were left over
     }
 

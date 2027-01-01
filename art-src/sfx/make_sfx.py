@@ -156,8 +156,9 @@ def zap(m):
     for k in range(6): m.hiss(.035, 5000, 2500, 1, .8, .04 + k * .05 + m.r.random() * .02)
 def cloak(m): m.tone(.40, 500, 1900, 'sine', .5, attack=.06, fall=1, vibrato=.06, rate=14).tone(.40, 755, 2860, 'sine', .3, attack=.06, fall=1).hiss(.35, 1500, 5000, 3, .25, attack=.1, band=True)
 def drink(m): m.tone(.05, 1900, 1400, 'square', .4, cut=5000).hiss(.12, 3500, 5000, 2, .5, .05, band=True).tone(.12, 480, 960, 'square', .45, .13, cut=3500).tone(.16, 720, 1440, 'square', .45, .22, cut=3500)
-def cuffs(m):
-    for k in range(2): m.tone(.14, 2500 + 500 * k, 2300 + 500 * k, 'tri', .6, k * .10, fall=3).hiss(.04, 5000, 2500, 1, .8, k * .10).tone(.06, 340, 180, 'square', .4, k * .10, cut=2000)
+def impound(m):   # a chain is pulled round the machine, the padlock snaps shut
+    for k in range(7): m.tone(.07, 1700 + 260 * (k * 3 % 5), 1500 + 260 * (k * 3 % 5), 'tri', .35, k * .045, fall=3).hiss(.03, 5200, 2800, 1, .5, k * .045)
+    m.tone(.05, 900, 500, 'square', .4, .38, cut=3000).hiss(.03, 5000, 2000, 1, .8, .38).tone(.20, 190, 90, 'tri', 1, .43).tone(.18, 2300, 2200, 'tri', .4, .43, fall=3).hiss(.06, 2600, 700, 1, .9, .43)
 def flash(m): m.hiss(.03, 5000, 3000, 1, 1).tone(.35, 3200, 5200, 'sine', .35, .03, attack=.01, fall=1.5).hiss(.16, 3500, 900, 1, .6, .03)
 def lock_gears(m):
     for k in range(4): m.hiss(.05, 1800, 700, 2, .8, k * .10, grain=2).tone(.06, 210 + 25 * k, 150, 'square', .5, k * .10, cut=1500)
@@ -290,10 +291,12 @@ def wail(m): m.tone(.80, 520, 330, 'sine', .7, attack=.12, fall=.9, vibrato=.05,
 def crack(m):
     for k in range(5): m.hiss(.03, 3600, 1500, 1.2, 1, k * .07 + m.r.random() * .03).tone(.04, 1900 + 200 * k, 900, 'tri', .5, k * .07, fall=3)
 
+def charge(m): m.tone(2.9, 70, 620, 'saw', .55, attack=1.2, bend=1.7, fall=.12, vibrato=.03, rate=11, cut=2200).tone(2.9, 140, 1240, 'sine', .5, attack=1.6, bend=1.7, fall=.12, vibrato=.05, rate=17).hiss(2.9, 300, 3600, 2, .45, attack=2.0, fall=.1, band=True).drive(1.3)
+
 
 # How loud each group is. Fights must not drown the interface.
 LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'bark gust whirl fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.15: 'haul', 0.13: 'hover click bite tool heal dice comet refill seed',
-        0.17: 'rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order sword stab chime voice_rat voice_rat_order voice_note storm'}
+        0.17: 'charge rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order sword stab chime voice_rat voice_rat_order voice_note storm'}
 SOUNDS = {k: v for k, v in list(globals().items()) if callable(v) and getattr(v, '__code__', None) and v.__code__.co_varnames[:1] == ('m',)}
 
 

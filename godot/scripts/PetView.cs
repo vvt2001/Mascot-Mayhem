@@ -254,10 +254,7 @@ public partial class WorldView
         switch (e.Def.Id)
         {
             case "pet_bloop":   // waves that roll on to the target, each bigger than the last, and break there
-                for (int k = 0; k < 3; k++) _live.Add(new Shot { From = from, To = to, Age = -k * 0.07f, Life = 0.22f, Size = 1.5f + k * 0.55f, Color = Colors.White, Pic = "wave", Frame = Loop });
-                Cloud(to, 3.2f, 0.4f, new Color(0.55f, 0.85f, 1.3f, 0.8f), 0.2f);
-                Burst("drop", to, 9, 0.85f, 1.8f, 0.42f, Colors.White, 0, 0.2f);
-                Burst("drop", to, 6, 0.6f, 1.0f, 0.36f, Colors.White, 0, 0.32f);
+                for (int k = 0; k < 3; k++) _live.Add(new Shot { From = from, To = to, Age = -k * 0.05f, Life = FlightOf(e) - k * 0.05f, Size = 1.5f + k * 0.55f, Color = Colors.White, Pic = "wave", Frame = Loop, Follow = e.Target, Air = e.Air });
                 break;
             case "pet_bubba": Hit("scratch", 2.4f, 0, new Color(1.2f, 0.9f, 0.7f), toward * 0.3f); break;
             case "pet_kotori":

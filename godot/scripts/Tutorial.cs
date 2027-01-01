@@ -33,6 +33,8 @@ public partial class Tutorial(Main main) : Control
         public Action? Always;
         /// <summary>Goes on with the map as the task before has left it, if that one has just been done.</summary>
         public bool Follows;
+        /// <summary>Called when the player skips this task. What it returns is done before the next one begins.</summary>
+        public Func<Action>? Skipped;
     }
 
     private const int Foe = 1, MoreWorkers = 3, Soldiers = 6, Most = 4, Guards = 4, Width = 306, Beside = 186, Top = 28;   // Top: below the bar at the top right
@@ -137,7 +139,7 @@ public partial class Tutorial(Main main) : Control
         top.AddChild(_back = new Button { Text = "BACK", CustomMinimumSize = new Vector2(40, 16), FocusMode = FocusModeEnum.None });
         _back.Pressed += () => { Sound.Play("click"); if (_step > 0) Begin(_step - 1); };
         top.AddChild(_skip = new Button { Text = "SKIP", CustomMinimumSize = new Vector2(40, 16), FocusMode = FocusModeEnum.None });
-        _skip.Pressed += () => { Sound.Play("click"); if (_step == _steps.Length - 1) Finish(); else Next(); };
+        _skip.Pressed += () => { Sound.Play("click"); if (_step == _steps.Length - 1) { Finish(); return; } _given = _steps[_step].Skipped?.Invoke(); Next(); };
         box.AddChild(_text = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, MouseFilter = MouseFilterEnum.Ignore, AutowrapMode = TextServer.AutowrapMode.WordSmart });
         _text.AddThemeFontSizeOverride("normal_font_size", 10);
         _text.AddThemeConstantOverride("shadow_offset_x", 1);
@@ -270,6 +272,10 @@ public partial class Tutorial(Main main) : Control
         int InGroup() => Enumerable.Range(0, 10).Max(n => main.Control.Crew(n).Count(e => e.IsUnit && !e.Def.IsWorker && e.Def.Armed));
         int Group() => Enumerable.Range(0, 10).First(n => main.Control.Crew(n).Count(e => e.IsUnit && !e.Def.IsWorker && e.Def.Armed) == InGroup());
         static Row Flag(bool set) => new("@right", "On free ground: set the rally point", set);
+        EntityDef academy = Def("jus_academy"), medic = Def("otomo_medic");
+        UpgradeDef barrels = main.Data.Upgrades.First(u => u.Id == "up_marine_range");
+        bool Longer() => Me().Levels[barrels.Index] > 0 || Me().Researching[barrels.Index];
+        string Both(int light, int gas) => Me().Minerals < light ? $"wait until you have {light} Penlight" : Me().Gas < gas ? $"wait until you have {gas} Kirameki" : $"{light} Penlight, {gas} Kirameki";
         bool Together() => main.Control.Selected().Count(e => e.Def == rifle) >= Most;
         bool Rallied() => One(ground) is { HasRally: true };
         int Pumping(Entity p) => Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather && e.Order.Target == p.Id).Count();
@@ -370,6 +376,28 @@ public partial class Tutorial(Main main) : Control
                 () => Riflemen() > 0 && Rallied(),
                 () => One(ground) is not { Complete: true } g ? One(ground) == null ? ToBuild(ground) : null : Rallied() || !Chosen(e => e == g) ? ToTrain(g, rifle) : Aim(),
                 Tip: "You can move the rally point at any time with another right click."),
+
+            new("New units and upgrades", () => One(academy) switch
+                {
+                    null => $"{Gold("New buildings unlock new units.")} An {academy.Name} unlocks the {medic.Name}, who heals your soldiers. It also has {Gold("upgrades")} for them. Build one.",
+                    { Complete: false } => $"While you wait: select the {ground.Name} and rest the mouse on a dark button. It tells you {Gold("which building")} you need for that unit.",
+                    _ => $"An upgrade works for {Gold("all of your units, for the whole match")}. {barrels.Name} lets {riflemen} shoot farther. And the {ground.Name} can now train {medic.Name}s.",
+                },
+                () => One(academy) switch
+                {
+                    null => Build(academy, "Place it on free ground"),
+                    { Complete: false } => [new("", "Wait until it is finished")],
+                    _ =>
+                    [
+                        new("@left", $"Select the {academy.Name}", Longer() || Chosen(e => e.Def == academy)),
+                        new($"{PlayerControl.KeyAt(Array.IndexOf(academy.Researches, barrels.Index))}", $"{barrels.Name}: {(Longer() ? $"{barrels.Cost} Penlight, {barrels.Gas} Kirameki" : Both(barrels.Cost, barrels.Gas))}", Longer()),
+                        new("@left", $"Select the {ground.Name}", Ordered(medic) > 0 || Longer() && Chosen(e => e.Def == ground)),
+                        new($"{Slot(ground.Trains, medic)}", $"Train {Words.A(medic.Name)}: {(Ordered(medic) > 0 ? $"{medic.Cost} Penlight, {medic.Gas} Kirameki" : Both(medic.Cost, medic.Gas))}", Ordered(medic) > 0),
+                    ],
+                },
+                () => Longer() && Ordered(medic) > 0,
+                () => One(academy) is not { } a ? ToBuild(academy) : !a.Complete ? null : !Longer() ? Chosen(e => e == a) ? Button(c => c.Text == barrels.Name) : Over(a) : ToTrain(One(ground), medic),
+                Tip: "A Design Office has more upgrades, for the damage and the armor of all Otomos."),
 
             new("Train a squad", () => $"One soldier cannot take a base. Train {Gold($"{Soldiers - 1} more")}. If you run out of supply, build another {garden.Name} first.",
                 () => One(ground) is { } g ? g.Complete ? Train(ground, rifle, Soldiers, Soldiers - 1) : [new("", "Wait until it is finished")] : Build(ground, "Place it on free ground"),

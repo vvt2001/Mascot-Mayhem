@@ -180,13 +180,13 @@ SETTINGS in the main menu or while paused. Every change works at once and is kep
 
 TUTORIAL in the main menu opens a list of five lessons in three parts, in any order: BASICS, FACTIONS (ADVENT, JUSTICE and PROMISE) and CREATURES. A finished one has a tick (`tutorial/done` in the settings, one bit for each).
 
-**BASICS** is a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 17 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+**BASICS** is a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 18 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
 
 **The other four** (`Lessons.cs`, `LessonSteps.cs`) are for people who know the basics. They begin with a base that stands already and plenty of resources, and nobody attacks it by itself. Buildings, units and upgrades are finished 3 times as fast as in a match.
 
 - **Economy and buildings** are shown row by row, as in BASICS.
 - **Units are taught by trials** (`Trials.cs`): two sentences about what a unit can do, units to use, a real situation and a goal. Any way that reaches the goal counts. The enemy waits until the player gives the first order, or for one minute. Whoever loses gets new units after 4 seconds and a hint. The hint also comes after 45 seconds without progress, or with the button HINT. Afterwards one sentence says why it worked. It stays for 4 seconds; NEXT is faster. Until they have been selected, the units that a trial is about have arrows over them (`Trial.About`, one kind after the other). A group of more than 6 has one arrow over its middle.
-- **Abilities are taught by practice** (`Practice` in `Lessons.cs`) where a fight would only distract: the targets stand still, nobody is hurt by attacks, and energy comes back at once. Each `Drill` names an ability, who uses it and on whom. All targets have to be in sight from the start.
+- **Abilities are taught by practice** (`Practice` in `Lessons.cs`) where a fight would only distract: the targets stand still, nobody is hurt by attacks, and energy comes back at once. Each `Drill` names an ability, who uses it and on whom. All targets have to be in sight from the start. A practice goes on 3 seconds after the last ability, or later if its `last` row waits for an effect.
 - **Tasks can follow each other on the same map.** A trial with `Join` goes on with what the task before has left, if that one has just been done, and only changes what it has to. `Calm` keeps anything from being decided while the player reads, and `Rush` starts the trial at once. Whoever loses, goes back or loads a saved game gets the whole situation from `Set`. The tasks about Bloop work like this.
 - Nobody may begin a task behind a cliff or a tree: the self-test asks `WorldView.Covered` for everybody in a trial.
 - Every trial can be won in the way of its hint, and nearly all are lost by just attacking. `Trials.cs` does not need Godot, so a small console program can try out other numbers.
@@ -423,6 +423,7 @@ Flyers cross cliffs, woods and buildings in a straight line and see up to high g
 As in Brood War there are ordinary attacks, attacks made for large targets (Explosive: 50% against small, 75% against medium units) and attacks made for small ones (Concussive: 50% against medium, 25% against large units). The game does not show these two names, it says what the attack does. "Organic" and "Mechanical" appear as Mascot and Machine, "Detector" as Lookout, "Larva" as Hatchling. `game.json` and the code keep the original names, which makes them easier to compare.
 
 - Splash damage falls off with distance.
+- A weapon with `flightTicks` does its damage when the shot lands (`Sim.Shells`, event `Impact`). The shot follows its target and lands even if the shooter is gone. Everything that is thrown has it: feathers, gears, fireballs, orbs, dice and so on, and each jump of a Jailbird's feather. Lasers, rifles, claws and blades do their damage at once. In the view `ShootEffect` lets it fly for exactly that long and `ShotLands` draws the hit.
 - Shots from low ground at a target on high ground hit about half of the time.
 - Units and buildings of Advent heal by themselves.
 - Units and buildings of Promise have a shield as well. It takes every hit first, ignores armor and size, and fills up again by itself.
@@ -448,7 +449,7 @@ The ability of Brood War is given in brackets. Energy, range, duration and price
 | Tune-Up (Restoration) | Otomo Medic | `R` | 50 | Otomo Academy |
 | Flash Photo (Optical Flare) | Otomo Medic | `F` | 75 | Otomo Academy |
 | Cloak (Personnel Cloaking) | Otomo Phantom | `C` | 25 | Covert Office |
-| Handcuffs (Lockdown) | Otomo Phantom | `L` | 100 | Covert Office |
+| Impound (Lockdown) | Otomo Phantom | `L` | 100 | Covert Office |
 | Final Verdict (Nuclear Strike) | Otomo Phantom | `N` |  | known from the start |
 | Lay Mine (Spider Mines) | Grem | `I` |  | Machine Annex |
 | Artillery Mode (Siege Mode) | Rosarian | `O` |  | Machine Annex |
@@ -502,7 +503,7 @@ A Verdict Silo has to load a Final Verdict before an Otomo Phantom can call it d
 | Control Tower | Vanishing Act (Cloaking Field), Pilot Battery (Apollo Reactor) |
 | Research Institute | Power Cut (EMP Shockwave), Toxic Beam (Irradiate), Scientist Battery (Titan Reactor) |
 | Physics Lab | Giga Cannon (Yamato Gun), Battleship Battery (Colossus Reactor) |
-| Covert Office | Handcuffs (Lockdown), Phantom Cloak (Personnel Cloaking), Night Goggles (Ocular Implants), Phantom Battery (Moebius Reactor) |
+| Covert Office | Impound (Lockdown), Phantom Cloak (Personnel Cloaking), Night Goggles (Ocular Implants), Phantom Battery (Moebius Reactor) |
 
 **Promise**
 

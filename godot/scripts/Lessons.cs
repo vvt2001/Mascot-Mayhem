@@ -28,6 +28,9 @@ public partial class Tutorial
 
     private Stage _stage = null!;
     private bool _entering, _hinted, _won, _moved, _follow;
+    /// <summary>How long the effect of the last ability of a practice stays in view, and since when.</summary>
+    private const int Seen = 3 * GameSim.TicksPerSecond;
+    private int _shownFrom;
     private int _failed, _quiet, _held, _seen, _foes;
     /// <summary>The abilities that the player has used in this task, by id.</summary>
     private readonly HashSet<string> _casts = [];
@@ -139,6 +142,8 @@ public partial class Tutorial
         _entering = false;
         Step now = _steps[_step];
         _casts.Clear();
+        _shownFrom = Sim.Tick;
+        if (_given != null) { _given(); _given = null; Count(); }
         bool follow = _follow;
         _follow = false;   // whoever loses, or comes back later, begins with a fresh map
         if (follow)
@@ -258,6 +263,9 @@ public partial class Tutorial
 
     private bool HasUsed(Trial trial) => _casts.Contains(trial.Uses);
 
+    /// <summary>Over somebody in sight, and otherwise the place on the small map.</summary>
+    private Vector2? Near(Entity e) => main.World.OnScreen(e.Pos) ? Over(e) : OnMap(e.Pos);
+
     /// <summary>On the ground if the place is in sight, and otherwise on the small map.</summary>
     private Vector2? Spot(FixVec2 at) => main.World.OnScreen(at) && Local(main.World.ToScreen(main.World.At(at))) is var p && Clear(p) ? p : OnMap(at);
 
@@ -265,7 +273,7 @@ public partial class Tutorial
     private sealed record Drill(string Ability, string By, string On, Row Row);
 
     /// <summary>Abilities to try out in peace, one after the other. The targets stand still and do not fight back, and energy comes back at once.</summary>
-    private Step Practice(string title, Func<string> text, Drill[] drills, Action enter, string tip)
+    private Step Practice(string title, Func<string> text, Drill[] drills, Action enter, string tip, Func<Row>? last = null)
     {
         bool Done(Drill d) => _casts.Contains(d.Ability);
         Entity? By(Drill d) => _stage.Left(Stage.Me, d.By).FirstOrDefault();
@@ -280,9 +288,16 @@ public partial class Tutorial
                 who = d.By;
                 rows.Add(d.Row with { Done = Done(d) });
             }
+            if (last != null) rows.Add(last() with { Done = drills.All(Done) && last().Done == true });
             return [.. rows];
         }
-        return new(title, text, Rows, () => drills.All(Done), () =>
+        // The effect of the last one has to be seen as well
+        bool Over_()
+        {
+            if (!drills.All(Done)) { _shownFrom = Sim.Tick; return false; }
+            return Sim.Tick - _shownFrom >= Seen && last?.Invoke().Done != false;
+        }
+        return new(title, text, Rows, Over_, () =>
         {
             if (Array.Find(drills, d => !Done(d)) is not { } now) return null;
             if (!Chosen(e => e.Def.Id == now.By)) return Over(By(now));

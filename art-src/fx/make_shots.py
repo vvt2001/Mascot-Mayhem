@@ -289,13 +289,18 @@ gwwwwggg
 .g....g.
 gggggggg
 .g....g."""]),
-'cuffs': (dict(g='aab6da', w='f2f7ff', k='6a7498'), True, ["""
-.www......www.
-w...g....w...g
-w...g.gk.w...g
-w...gkg.gw...g
-g...k....g...k
-.kkk......kkk."""]),
+'padlock': (dict(g='aab6da', w='f2f7ff', k='6a7498', y='ffcf45', l='fff0a8', o='c98a1e', d='2a2338'), True, ["""
+...wggk...
+..wg..gk..
+..w....k..
+..w....k..
+llllllllly
+lyyyyyyyyo
+lyyyddyyyo
+lyyyddyyyo
+lyyyydyyyo
+lyyyydyyyo
+yooooooooo"""]),
 'star': (dict(w='ffffff'), False, ["""
 ...w...
 ...w...
@@ -880,6 +885,23 @@ wllllllllw
 wwwwwwwwww
 wllllllllw
 ssssssssss"""]),
+# ---- Straps across an impounded machine: 12 wide, so that one follows the other ----
+'chain': (dict(g='aab6da', w='f2f7ff', k='6a7498', d='1a1230'), False, ["""
+.dddddddd...
+dwwwwwwggddd
+dwddddddgggk
+wwwgkddwwwgk
+dgddddddkkkk
+dggggkkkkddd
+.dddddddd..."""]),
+'tape': (dict(y='ffd23a', l='ffe98a', d='241c34'), False, ["""
+dddddddddddd
+lllddddlllll
+yyddddyyyyyy
+yddddyyyyyyd
+ddddyyyyyydd
+dddyyyyyyddd
+dddddddddddd"""]),
 }
 SHOTS['shard'][0].update(v='a05cf5', u='dcc0ff', e='4f2fa8', b='4f9bf5', c='c0e8ff', f='234f9c')
 

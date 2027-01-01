@@ -80,7 +80,7 @@ public partial class WorldView(Main main) : Node3D
     /// <summary>Something that flies, or stays where it is when From and To are the same. Without a picture it is a soft dot.
     /// Frame: which one, or Loop, or Once for all of them during its life. Angle and Spin (turns per second) turn it;
     /// what flies also points ahead.</summary>
-    private struct Shot { public Vector3 From, To; public float Age, Life, Size, Arc, Angle, Spin; public Color Color; public string? Pic; public int Frame; }
+    private struct Shot { public Vector3 From, To; public float Age, Life, Size, Arc, Angle, Spin; public Color Color; public string? Pic; public int Frame, Follow; public bool Air; public Vector3 Aside; }
     private const int Loop = -1, Once = -2;
     /// <summary>What _attack starts with when a Medic turns her key: above 1 she shows her two winding pictures in turn.</summary>
     private const float Wound = 2.8f;
@@ -327,7 +327,7 @@ public partial class WorldView(Main main) : Node3D
             if (e.Type == SimEventType.Attack)
             {
                 Vector3 to = target != null ? Center(target) : (e.Air ? Aloft(e.To) : At(e.To)) + Vector3.Up * 0.8f, from = At(e.From);
-                if (target != null) Struck(target);
+                if (target != null && FlightOf(e) == 0) Struck(target);
                 if (source != null)
                 {
                     if (_slotId[source.Slot] != source.Id) Meet(source);
@@ -337,6 +337,11 @@ public partial class WorldView(Main main) : Node3D
                     from = Muzzle(source);
                 }
                 if (seen) ShootEffect(e, from, to);
+            }
+            else if (e.Type == SimEventType.Impact)
+            {
+                if (target != null) Struck(target);
+                if (seen && e.What == 0) ShotLands(e, target != null ? Center(target) : (e.Air ? Aloft(e.To) : At(e.To)) + Vector3.Up * 0.8f);
             }
             else if (e.Type == SimEventType.Heal && e.Def.IsBattery)
             {
@@ -393,9 +398,8 @@ public partial class WorldView(Main main) : Node3D
             }
             else if (e.Type == SimEventType.Bounce)
             {
-                if (target != null) Struck(target);
                 Vector3 a = (e.Air ? Aloft(e.From) : At(e.From)) + Vector3.Up * 0.6f, b = target != null ? Center(target) : At(e.To);
-                if (seen) _live.Add(new Shot { From = a, To = b, Age = -0.16f, Life = 0.16f, Size = 0.85f, Arc = 0.4f, Color = Colors.White, Pic = "feather", Frame = Loop });
+                if (seen) _live.Add(new Shot { From = a, To = b, Life = 4f / GameSim.TicksPerSecond, Size = 0.85f, Arc = 0.4f, Color = Colors.White, Pic = "feather", Frame = Loop, Follow = e.Target, Air = e.Air });
             }
             else if (e.Type == SimEventType.Tunneled)
             {
@@ -429,11 +433,13 @@ public partial class WorldView(Main main) : Node3D
     /// <summary>What every mascot shoots or hits with. The pictures come from art-src/fx/make_shots.py.</summary>
     private void ShootEffect(SimEvent e, Vector3 from, Vector3 to)
     {
+        float flight = FlightOf(e);   // what flies arrives exactly when the rules say that it has hit: see ShotLands
+        int follow = flight > 0 ? e.Target : 0;
         void Laser(float width, float life, Color c, float delay = 0, float aside = 0) => _lasers.Add(new Beam { From = from + Vector3.Up * aside, To = to + Vector3.Up * aside, Age = -delay, Life = life, Width = width, Color = c });
         void Flash(Vector3 at, float size, float life, Color c, float delay = 0) => _puffs.Add(new Puff { At = at, Age = -delay, Life = life, Size = size, Color = c });
-        void Dot(float size, float life, Color c, float arc = 0, float delay = 0) => _live.Add(new Shot { From = from, To = to, Age = -delay, Life = life, Size = size, Arc = arc, Color = c });
+        void Dot(float size, float life, Color c, float arc = 0, float delay = 0) => _live.Add(new Shot { From = from, To = to, Age = -delay, Life = life, Size = size, Arc = arc, Color = c, Follow = follow, Air = e.Air });
         void Throw(string pic, float size, float life, float arc = 0, float delay = 0, float spin = 0, int frame = Loop, Vector3 aside = default) =>
-            _live.Add(new Shot { From = from + aside, To = to + aside * 0.6f, Age = -delay, Life = life, Size = size, Arc = arc, Spin = spin, Color = Colors.White, Pic = pic, Frame = frame });
+            _live.Add(new Shot { From = from + aside, To = to + aside * 0.6f, Age = -delay, Life = life, Size = size, Arc = arc, Spin = spin, Color = Colors.White, Pic = pic, Frame = frame, Follow = follow, Air = e.Air, Aside = aside * 0.6f });
         void Mark(string pic, float size, float life, int frame, float angle = 0, float delay = 0, Color? c = null, Vector3 aside = default) =>
             _live.Add(new Shot { From = to + aside, To = to + aside, Age = -delay, Life = life, Size = size, Angle = angle, Color = c ?? Colors.White, Pic = pic, Frame = frame });
         void Scatter(string pic, int n, float size, float far, float life, float delay = 0, Color? c = null, float spin = 1.5f) { for (int k = 0; k < n; k++) Fling(pic, to, k * Mathf.Tau / n + 0.4f, size, far, life, delay, c ?? Colors.White, spin, k); }
@@ -469,7 +475,7 @@ public partial class WorldView(Main main) : Node3D
                 break;
             }
             case "jailbird":   // sharp feathers
-                Throw("feather", 1, 0.2f, 0.4f); Throw("feather", 0.75f, 0.2f, 0.7f, 0.05f);
+                Throw("feather", 1, flight, 0.4f); Throw("feather", 0.75f, flight - 0.05f, 0.7f, 0.05f);
                 break;
             case "jailbird_chick":   // the bomb goes off in a cloud of down
                 Flash(to, 2.6f, 0.4f, new Color(1, 0.55f, 0.2f, 0.9f));
@@ -477,9 +483,7 @@ public partial class WorldView(Main main) : Node3D
                 Scatter("feather", 6, 0.8f, 1.7f, 0.5f);
                 break;
             case "jailbird_warden":   // drops its ball and chain
-                Throw("ball", 1.15f, 0.3f, 1.2f, 0, 0, 0);
-                Flash(to + Vector3.Down * 0.5f, 1.9f, 0.3f, new Color(0.9f, 0.85f, 0.7f, 0.85f), 0.28f);
-                Scatter("clod", 5, 0.7f, 1.1f, 0.32f, 0.28f, new Color(1, 0.85f, 0.65f));
+                Throw("ball", 1.15f, flight, 1.2f, 0, 0, 0);
                 break;
             case "jailbird_storm":   // forked lightning and the feathers it tears loose
                 Lightning(from, to, 1.1f, new Color(1.7f, 1.55f, 0.5f));
@@ -503,8 +507,7 @@ public partial class WorldView(Main main) : Node3D
                 Flash(to + Vector3.Down * 0.5f, 1.7f, 0.3f, new Color(0.75f, 0.62f, 0.5f, 0.7f), 0.03f);
                 break;
             case "adv_spore":   // an eye that has seen enough
-                Throw("eye", 1, 0.2f, 0.4f, 0, 2);
-                Flash(to, 1.3f, 0.22f, new Color(0.5f, 0.95f, 1, 0.85f), 0.2f);
+                Throw("eye", 1, flight, 0.4f, 0, 2);
                 break;
 
             // ---- Justice ----
@@ -515,32 +518,29 @@ public partial class WorldView(Main main) : Node3D
                 Throw("dart", 1, 0.1f); Throw("dart", 1, 0.1f, 0, 0.05f);
                 break;
             case "otomo_hellbat":
-                for (int k = 0; k < 7; k++) Throw("fire", 0.65f + k * 0.09f, 0.22f, 0.05f * (k % 3), k * 0.022f, 0, k, new Vector3(0, (k % 3 - 1) * 0.14f, 0));
-                Flash(to, 1.6f, 0.25f, new Color(1, 0.5f, 0.15f, 0.8f), 0.18f);
+                for (int k = 0; k < 7; k++) Throw("fire", 0.65f + k * 0.09f, flight, 0.05f * (k % 3), k * 0.022f, 0, k, new Vector3(0, (k % 3 - 1) * 0.14f, 0));
                 break;
             case "otomo_ghost":
                 Laser(0.7f, 0.16f, new Color(0.5f, 1.7f, 1.6f));
                 Mark("star", 0.8f, 0.14f, 0, 0.8f, 0.02f, new Color(0.6f, 1.6f, 1.5f));
                 break;
             case "grem":   // embers off the glowing tip of its tail
-                Dot(0.4f, 0.17f, new Color(1, 0.55f, 0.15f, 0.6f), 0.5f, 0.03f);
-                Throw("ember", 1, 0.17f, 0.5f, 0, 1.5f); Throw("ember", 0.75f, 0.17f, 0.5f, 0.06f, 1.5f);
-                Flash(to, 1.2f, 0.22f, new Color(1, 0.7f, 0.3f, 0.85f), 0.16f);
+                Dot(0.4f, flight - 0.03f, new Color(1, 0.55f, 0.15f, 0.6f), 0.5f, 0.03f);
+                Throw("ember", 1, flight, 0.5f, 0, 1.5f); Throw("ember", 0.75f, flight - 0.05f, 0.5f, 0.05f, 1.5f);
                 break;
             case "grem_mine":
                 Blast(to + Vector3.Down * 0.4f, 5f, 0);
                 Scatter("gear", 6, 0.8f, 2.2f, 0.5f);
                 break;
             case "rosarian":   // a ball of the blue fire of its tail
-                Fireball(1.3f, 0.3f, 1.4f, 3.2f);
+                Fly(1.3f, flight, 1.4f);
                 break;
-            case "rosarian_siege":   // a big one, high up and down again
-                Fireball(2f, 0.45f, 5.5f, 4.8f);
+            case "rosarian_siege":   // a big one, high up and down again. It bursts when the rules say that it has landed
+                Fly(2f, flight, 5.5f);
                 break;
             case "grem_mech":   // spare parts
-                if (e.Air) { Throw("gear", 1, 0.24f, 0.7f, 0, 4); Throw("gear", 0.8f, 0.24f, 1.1f, 0.05f, 4); }
-                else { Throw("gear", 0.9f, 0.12f, 0, 0, 5); Throw("gear", 0.75f, 0.12f, 0, 0.05f, 5); }
-                Mark("star", 0.9f, 0.14f, 0, 0.4f, e.Air ? 0.24f : 0.11f, new Color(1.4f, 1.1f, 0.6f));
+                if (e.Air) { Throw("gear", 1, flight, 0.7f, 0, 4); Throw("gear", 0.8f, flight - 0.05f, 1.1f, 0.05f, 4); }
+                else { Throw("gear", 0.9f, flight, 0, 0, 5); Throw("gear", 0.75f, flight - 0.04f, 0, 0.04f, 5); }
                 break;
             case "chattini_wraith":   // a burst of two laser beams, thicker against flyers
                 var red = new Color(1.9f, 0.35f, 0.5f);
@@ -550,11 +550,7 @@ public partial class WorldView(Main main) : Node3D
                 Mark("paw", 0.9f, 0.24f, 0, 0, 0.04f);
                 break;
             case "chattini_valkyrie":   // a school of fish rockets
-                for (int k = 0; k < 6; k++)
-                {
-                    Throw("fish", 1, 0.36f, k % 3 * 0.9f - 0.3f, k * 0.075f, 0, Loop, new Vector3(0, (k % 3 - 1) * 0.35f, 0));
-                    Flash(to + new Vector3(Mathf.Cos(k * 1.05f) * 0.9f, 0, Mathf.Sin(k * 1.05f) * 0.9f), 1.1f, 0.25f, new Color(1, 0.65f, 0.35f, 0.85f), 0.34f + k * 0.075f);
-                }
+                for (int k = 0; k < 6; k++) Throw("fish", 1, flight - k * 0.025f, k % 3 * 0.9f - 0.3f, k * 0.025f, 0, Loop, new Vector3(0, (k % 3 - 1) * 0.35f, 0));
                 break;
             case "chattini_cruiser":
                 Laser(2.4f, 0.2f, new Color(1.9f, 0.7f, 1.0f));
@@ -562,28 +558,20 @@ public partial class WorldView(Main main) : Node3D
                 Mark("paw", 1.6f, 0.34f, 0, 0, 0.05f);
                 break;
             case "jus_turret":   // real fireworks
-                Throw("dart", 0.9f, 0.22f, 0.5f);
-                for (int k = 0; k < 10; k++)
-                {
-                    Vector3 burst = to + new Vector3(Mathf.Cos(k * 0.63f) * 1.4f, Mathf.Sin(k * 0.63f) * 1.4f, 0);
-                    _live.Add(new Shot { From = to, To = burst, Age = -0.22f, Life = 0.4f, Size = 0.6f, Spin = 1, Pic = "star", Color = (k % 3) switch { 0 => new Color(1.6f, 0.5f, 0.7f), 1 => new Color(1.6f, 1.3f, 0.5f), _ => new Color(0.55f, 1.2f, 1.7f) } });
-                }
-                Flash(to, 1.6f, 0.25f, new Color(1, 0.8f, 0.9f, 0.8f), 0.22f);
+                Throw("dart", 0.9f, flight, 0.5f);
                 break;
 
             // ---- Promise ----
             case "sapling":   // spits a seed
-                Throw("seed", 0.85f, 0.12f, 0.1f);
-                Mark("star", 0.6f, 0.12f, 0, 0.4f, 0.11f, new Color(0.9f, 1.5f, 0.6f));
+                Throw("seed", 0.85f, flight, 0.1f);
                 break;
             case "brat":   // the sword, there and back
                 Mark("swing", 1.5f, 0.14f, Once, toward - 0.35f);
                 Mark("swing", 1.5f, 0.14f, Once, toward + 0.75f, 0.12f);
                 break;
             case "kronie":   // a ball of time off its clock face
-                Dot(0.75f, 0.24f, new Color(0.35f, 0.65f, 1.4f, 0.5f), 0, 0.035f);
-                Throw("orb", 1.05f, 0.24f);
-                Flash(to, 1.5f, 0.24f, new Color(0.5f, 0.85f, 1.5f, 0.85f), 0.23f);
+                Dot(0.75f, flight, new Color(0.35f, 0.65f, 1.4f, 0.5f), 0, 0.035f);
+                Throw("orb", 1.05f, flight);
                 break;
             case "hooman":   // Mumei's knife, twice, too fast to see
                 Mark("cut", 1.8f, 0.17f, Once, toward);
@@ -603,28 +591,23 @@ public partial class WorldView(Main main) : Node3D
                 break;
             case "brat_pilot":   // cannons for the ground, cheese for the sky
                 if (e.Air)
-                    for (int k = 0; k < 2; k++) { Throw("cheese", 0.95f, 0.22f, 0.5f, k * 0.07f, 1.2f, Loop, new Vector3(0, (k - 0.5f) * 0.4f, 0)); Flash(to, 1.2f, 0.24f, new Color(1, 0.8f, 0.35f, 0.85f), 0.21f + k * 0.07f); }
+                    for (int k = 0; k < 2; k++) Throw("cheese", 0.95f, flight - k * 0.05f, 0.5f, k * 0.05f, 1.2f, Loop, new Vector3(0, (k - 0.5f) * 0.4f, 0));
                 else
                     for (int k = 0; k < 2; k++) Laser(0.8f, 0.12f, new Color(0.5f, 1.6f, 1.5f), k * 0.05f, (k - 0.5f) * 0.3f);
                 break;
             case "brat_dicer":   // a handful of dice
-                Throw("dice", 0.8f, 0.16f, 0.25f, 0, 2.5f, e.Entity % 4); Throw("dice", 0.65f, 0.16f, 0.45f, 0.05f, 2.5f, (e.Entity + 2) % 4);
-                Flash(to, 1.7f, 0.2f, new Color(1, 0.55f, 0.5f, 0.55f), 0.15f);
+                Throw("dice", 0.8f, flight, 0.25f, 0, 2.5f, e.Entity % 4); Throw("dice", 0.65f, flight - 0.04f, 0.45f, 0.04f, 2.5f, (e.Entity + 2) % 4);
                 break;
             case "sanallite_pup":   // a star with a tail
-                Throw("comet", 0.9f, 0.13f);
-                Mark("star", 0.7f, 0.14f, 0, 0.4f, 0.12f, new Color(1.5f, 1.2f, 0.6f));
+                Throw("comet", 0.9f, flight);
                 break;
             case "kronie_timekeeper":
                 Laser(0.9f, 0.18f, new Color(0.45f, 0.8f, 1.9f));
-                Throw("orb", 0.85f, 0.2f);
-                Flash(to, 1.4f, 0.26f, new Color(0.5f, 0.8f, 1.5f, 0.8f), 0.18f);
+                Throw("orb", 0.85f, flight);
                 break;
             case "pro_cannon":   // the sun strikes the hour
-                Dot(1.1f, 0.2f, new Color(1, 0.75f, 0.3f, 0.5f), 0, 0.03f);
-                Throw("sun", 1.15f, 0.2f, 0, 0, 1);
-                Flash(to, 1.8f, 0.28f, new Color(1, 0.8f, 0.35f, 0.9f), 0.19f);
-                for (int k = 0; k < 5; k++) Fling("star", to, k * 1.26f + 0.3f, 0.6f, 1.1f, 0.3f, 0.2f, new Color(1.6f, 1.2f, 0.45f), 1, 0);
+                Dot(1.1f, flight, new Color(1, 0.75f, 0.3f, 0.5f), 0, 0.03f);
+                Throw("sun", 1.15f, flight, 0, 0, 1);
                 break;
             case "ancient_arm":   // comes down like a tree
                 Mark("swing", 2.2f, 0.2f, Once, toward, 0, new Color(0.85f, 0.55f, 1.5f));
@@ -636,13 +619,62 @@ public partial class WorldView(Main main) : Node3D
                 break;
         }
 
-        void Fireball(float size, float life, float arc, float blast)
+        void Fly(float size, float life, float arc)
         {
             for (int k = 3; k > 0; k--) Dot(size * (0.62f - k * 0.13f), life, new Color(0.25f, 0.6f, 1.3f, 0.65f - k * 0.13f), arc, k * 0.028f);   // sparks behind it
             Throw("fire_blue", size, life, arc);
-            Scatter("fire_blue", 6, size * 0.6f, blast * 0.42f, 0.36f, life, null, 0);
-            Flash(to, blast * 0.45f, 0.22f, new Color(0.55f, 0.85f, 1.4f, 0.8f), life);
-            Blast(to + Vector3.Down * 0.6f, blast, life, new Color(0.2f, 0.5f, 1.25f, 0.9f), new Color(0.85f, 1.1f, 1.3f, 0.95f));
+        }
+    }
+
+    /// <summary>How long what this one shoots is in the air, in seconds. 0: it hits at once.</summary>
+    private static float FlightOf(SimEvent e) => ((e.Air ? e.Def.AirWeapon : e.Def.Weapon)?.Flight ?? 0) / (float)GameSim.TicksPerSecond;
+
+    /// <summary>What was in the air has arrived. The damage is done in the same moment.</summary>
+    private void ShotLands(SimEvent e, Vector3 to)
+    {
+        void Flash(float size, float life, Color c) => _puffs.Add(new Puff { At = to, Life = life, Size = size, Color = c });
+        void Spark(float size, float life, Color c) => _live.Add(new Shot { From = to, To = to, Life = life, Size = size, Angle = 0.4f, Color = c, Pic = "star" });
+        void BlueFire(float size, float blast)
+        {
+            for (int k = 0; k < 6; k++) Fling("fire_blue", to, k * Mathf.Tau / 6 + 0.4f, size * 0.6f, blast * 0.42f, 0.36f, 0, Colors.White, 0, k);
+            Flash(blast * 0.45f, 0.22f, new Color(0.55f, 0.85f, 1.4f, 0.8f));
+            Blast(to + Vector3.Down * 0.6f, blast, 0, new Color(0.2f, 0.5f, 1.25f, 0.9f), new Color(0.85f, 1.1f, 1.3f, 0.95f));
+        }
+        switch (e.Def.Id)
+        {
+            case "jailbird_warden":
+                _puffs.Add(new Puff { At = to + Vector3.Down * 0.5f, Life = 0.3f, Size = 1.9f, Color = new Color(0.9f, 0.85f, 0.7f, 0.85f) });
+                for (int k = 0; k < 5; k++) Fling("clod", to, k * Mathf.Tau / 5 + 0.4f, 0.7f, 1.1f, 0.32f, 0, new Color(1, 0.85f, 0.65f), 1.5f, k);
+                break;
+            case "adv_spore": Flash(1.3f, 0.22f, new Color(0.5f, 0.95f, 1, 0.85f)); break;
+            case "otomo_hellbat": Flash(1.6f, 0.25f, new Color(1, 0.5f, 0.15f, 0.8f)); break;
+            case "grem": Flash(1.2f, 0.22f, new Color(1, 0.7f, 0.3f, 0.85f)); break;
+            case "rosarian": BlueFire(1.3f, 3.2f); break;
+            case "rosarian_siege": BlueFire(2, 4.8f); break;
+            case "grem_mech": Spark(0.9f, 0.14f, new Color(1.4f, 1.1f, 0.6f)); break;
+            case "chattini_valkyrie":
+                for (int k = 0; k < 6; k++) _puffs.Add(new Puff { At = to + new Vector3(Mathf.Cos(k * 1.05f) * 0.9f, 0, Mathf.Sin(k * 1.05f) * 0.9f), Age = -k * 0.03f, Life = 0.25f, Size = 1.1f, Color = new Color(1, 0.65f, 0.35f, 0.85f) });
+                break;
+            case "jus_turret":
+                for (int k = 0; k < 10; k++)
+                    _live.Add(new Shot { From = to, To = to + new Vector3(Mathf.Cos(k * 0.63f) * 1.4f, Mathf.Sin(k * 0.63f) * 1.4f, 0), Life = 0.4f, Size = 0.6f, Spin = 1, Pic = "star", Color = (k % 3) switch { 0 => new Color(1.6f, 0.5f, 0.7f), 1 => new Color(1.6f, 1.3f, 0.5f), _ => new Color(0.55f, 1.2f, 1.7f) } });
+                Flash(1.6f, 0.25f, new Color(1, 0.8f, 0.9f, 0.8f));
+                break;
+            case "sapling": Spark(0.6f, 0.12f, new Color(0.9f, 1.5f, 0.6f)); break;
+            case "kronie": Flash(1.5f, 0.24f, new Color(0.5f, 0.85f, 1.5f, 0.85f)); break;
+            case "brat_pilot": Flash(1.3f, 0.24f, new Color(1, 0.8f, 0.35f, 0.85f)); break;
+            case "brat_dicer": Flash(1.7f, 0.2f, new Color(1, 0.55f, 0.5f, 0.55f)); break;
+            case "sanallite_pup": Spark(0.7f, 0.14f, new Color(1.5f, 1.2f, 0.6f)); break;
+            case "kronie_timekeeper": Flash(1.4f, 0.26f, new Color(0.5f, 0.8f, 1.5f, 0.8f)); break;
+            case "pro_cannon":
+                Flash(1.8f, 0.28f, new Color(1, 0.8f, 0.35f, 0.9f));
+                for (int k = 0; k < 5; k++) Fling("star", to, k * 1.26f + 0.3f, 0.6f, 1.1f, 0.3f, 0, new Color(1.6f, 1.2f, 0.45f), 1, 0);
+                break;
+            case "pet_bloop":
+                Cloud(to, 3.2f, 0.4f, new Color(0.55f, 0.85f, 1.3f, 0.8f));
+                Burst("drop", to, 9, 0.85f, 1.8f, 0.42f, Colors.White, 0);
+                Burst("drop", to, 6, 0.6f, 1.0f, 0.36f, Colors.White, 0, 0.1f);
+                break;
         }
     }
 
@@ -718,8 +750,8 @@ public partial class WorldView(Main main) : Node3D
             case AbilityKind.Restore: Rise(to, new Color(1.2f, 1.2f, 1.2f), 5, 0.7f, "cog"); Ring(new Color(1, 1, 1, 0.7f), 1.8f); break;
             case AbilityKind.Blind: _puffs.Add(new Puff { At = to, Life = 0.35f, Size = 4, Color = new Color(1.6f, 1.6f, 1.6f, 1) }); Beam(new Color(1.5f, 1.5f, 1.3f), 1.4f, 0.2f); break;
             case AbilityKind.Lockdown:
-                _live.Add(new Shot { From = from, To = to, Life = 0.25f, Size = 1, Arc = 0.5f, Spin = 2, Color = Colors.White, Pic = "cuffs" });
-                _live.Add(new Shot { From = to, To = to, Age = -0.25f, Life = 0.7f, Size = 1.5f, Color = Colors.White, Pic = "cuffs" }); Ring(new Color(0.7f, 0.85f, 1.2f, 0.8f), 2.6f); break;
+                _live.Add(new Shot { From = from, To = to, Life = 0.25f, Size = 1, Arc = 0.5f, Spin = 2, Color = Colors.White, Pic = "padlock" });
+                _live.Add(new Shot { From = to, To = to, Age = -0.25f, Life = 0.7f, Size = 1.5f, Color = Colors.White, Pic = "padlock" }); Ring(new Color(0.7f, 0.85f, 1.2f, 0.8f), 2.6f); break;
             case AbilityKind.Matrix: Beam(new Color(0.4f, 1.1f, 1.6f), 1f); break;
             case AbilityKind.Emp: Beam(new Color(0.6f, 0.8f, 1.8f), 1.2f); Ring(new Color(0.5f, 0.7f, 1.4f, 0.9f), r * 2.4f, 0.7f); for (int k = 0; k < 4; k++) Lightning(to + new Vector3((k - 1.5f) * r * 0.6f, 1.5f, 0), ground + new Vector3((k - 1.5f) * r * 0.9f, 0, 0), 0.6f, new Color(0.8f, 1, 1.9f)); break;
             case AbilityKind.Irradiate: Beam(new Color(0.6f, 1.6f, 0.4f), 1.2f, 0.45f); break;
@@ -832,13 +864,13 @@ public partial class WorldView(Main main) : Node3D
         return root;
     }
 
-    /// <summary>Does higher ground or a tree in front of this place hide whoever stands there?</summary>
-    public bool Covered(FixVec2 pos)
+    /// <summary>Does higher ground or a tree in front of this place hide whoever stands there? From this height up: 0.5 is the middle of a small unit, 0.1 its feet.</summary>
+    public bool Covered(FixVec2 pos, float from = 0.5f)
     {
         Vector3 p = At(pos);
-        for (float d = 0.25f; d <= 4; d += 0.25f) if (Terrain.HeightAt(p.X, p.Z + d) > p.Y + 0.5f + d * ToCamera.Y / ToCamera.Z) return true;
+        for (float d = 0.25f; d <= 4; d += 0.25f) if (Terrain.HeightAt(p.X, p.Z + d) > p.Y + from + d * ToCamera.Y / ToCamera.Z) return true;
         foreach (var (foot, wide, tall) in Terrain.Trees)
-            if (foot.Z > p.Z && Mathf.Abs(foot.X - p.X) < wide * 0.42f && p.Y + 0.5f + (foot.Z - p.Z) * ToCamera.Y / ToCamera.Z is var line && line > foot.Y && line < foot.Y + tall * 0.95f) return true;
+            if (foot.Z > p.Z && Mathf.Abs(foot.X - p.X) < wide * 0.42f && p.Y + from + (foot.Z - p.Z) * ToCamera.Y / ToCamera.Z is var line && line > foot.Y && line < foot.Y + tall * 0.95f) return true;
         return false;
     }
 
@@ -1343,11 +1375,25 @@ public partial class WorldView(Main main) : Node3D
     /// <summary>A copy, and the player may know that it is one: his side made it, or he only looks on.</summary>
     private bool IsCopy(Entity e) => e.Phantom && (main.Demo || Sim.Allied(main.Human, e.Owner));
 
-    /// <summary>Barriers, handcuffs, toxic clouds and the like, in front of the unit.</summary>
+    /// <summary>A strap across an impounded machine: the picture of 12 of its 16 points, one after the other along a slanted line.</summary>
+    private void Strap(string pic, Vector3 middle, float length, float angle)
+    {
+        int n = Mathf.Max(2, Mathf.RoundToInt(length / 0.75f));
+        float step = length / n, size = step * 16 / 12;
+        (float sin, float cos) = Mathf.SinCos(angle);
+        for (int k = 0; k < n; k++)
+        {
+            float along = (k - (n - 1) / 2f) * step;
+            _pictures.Add(middle + new Vector3(cos * along, sin * along * Tall, 0), new Vector3(cos * size, sin * size * Tall, 0), new Vector3(-sin * size, cos * size * Tall, 0), Colors.White, 0, _pics[pic].Row);
+        }
+    }
+
+    /// <summary>Barriers, chains, toxic clouds and the like, in front of the unit.</summary>
     private void DrawConditions(Entity e, Vector3 middle, float size)
     {
         Vector3 p = middle + ToCamera * 15;
         void Disc(Vector3 at, float wide, Color c, float ring = 0) => _shots.Add(at, new Vector3(wide, 0, 0), new Vector3(0, wide * Tall, 0), c, ring);
+        if (e.Charge > 0) DrawCharge(e);
         if (_shell[e.Slot] > 0)
         {
             float t = _shell[e.Slot];
@@ -1375,11 +1421,11 @@ public partial class WorldView(Main main) : Node3D
             Disc(p, size * 1.2f, new Color(0.8f, 1.5f, 1.3f, 0.55f), 1);
         }
         if (e.Lockdown > 0)
-            for (int k = 0; k < 2; k++)   // two bracelets
-            {
-                float lift = (k - 0.5f) * size * 0.35f;
-                _shots.Add(p + Vector3.Up * lift, new Vector3(size * 1.05f, 0, 0), new Vector3(0, size * 0.42f * Tall, 0), new Color(0.85f, 0.95f, 1.25f, 0.95f), 1);
-            }
+        {
+            Strap("chain", p, size * 1.15f, -0.6f);
+            Strap("tape", p + ToCamera * 0.5f, size * 1.15f, 0.6f);
+            Show("padlock", p + ToCamera, Mathf.Clamp(size * 0.35f, 0.75f, 1.2f), 0, Colors.White);
+        }
         if (e.Irradiate > 0)
             for (int k = 0; k < 4; k++) { float t = (_clock * 0.9f + k * 0.25f) % 1; Disc(p + new Vector3(Mathf.Sin(k * 2.1f + _clock) * size * 0.4f, (t - 0.4f) * size, 0), 0.34f * (1.2f - t), new Color(0.6f, 1.6f, 0.4f, 0.8f * (1 - t))); }
         if (e.Plague > 0)
@@ -1391,6 +1437,26 @@ public partial class WorldView(Main main) : Node3D
         if ((e.Parasites & 1 << main.Human) != 0 && e.Owner != main.Human) Disc(p + new Vector3(size * 0.45f, size * 0.45f, 0), 0.3f, new Color(1.5f, 1.1f, 0.35f));
     }
 
+    /// <summary>The Giga Cannon gathers light at the muzzle: sparks fly in, and the ball grows until it fires.</summary>
+    private void DrawCharge(Entity e)
+    {
+        float all = Sim.Data.Abilities[e.Order.Def].Ticks, t = Mathf.Clamp(1 - (e.Charge - main.Alpha) / all, 0, 1);
+        if (e.Charge >= all - 1 && _clock - _chargeHeard.GetValueOrDefault(e.Id, -9) > 1) { _chargeHeard[e.Id] = _clock; Sound.Charges(main, At(e.Pos)); }
+        Vector3 at = Muzzle(e) + ToCamera * 15;
+        void Disc(Vector3 where, float wide, Color c, float ring = 0) => _shots.Add(where, new Vector3(wide, 0, 0), new Vector3(0, wide * Tall, 0), c, ring);
+        float beat = 1 + 0.12f * Mathf.Sin(_clock * (18 + 30 * t)), wide = (0.35f + 1.35f * t) * beat;
+        for (int k = 0; k < 10; k++)
+        {
+            float u = (_clock * (1.1f + t) + k * 0.37f) % 1, far = (1 - u) * (1.3f + 1.2f * t), a = k * 2.4f + u * 1.6f;
+            Disc(at + new Vector3(Mathf.Cos(a) * far, Mathf.Sin(a) * far * Tall, 0), 0.16f + 0.16f * u, new Color(1.8f, 0.9f + 0.5f * u, 0.35f, 0.35f + 0.6f * u));
+        }
+        Disc(at, wide * 1.9f, new Color(1.5f, 0.45f, 0.15f, 0.22f + 0.25f * t));
+        Disc(at, wide * 1.2f, new Color(1.8f, 0.85f, 0.3f, 0.75f));
+        Disc(at, wide * 0.65f, new Color(2f, 1.8f, 1.2f, 0.95f));
+        Disc(at, (1 - _clock * 1.5f % 1) * (1.6f + 1.4f * t), new Color(1.8f, 0.8f, 0.3f, 0.5f * t), 1);
+    }
+    private readonly Dictionary<int, float> _chargeHeard = [];
+
     private void DrawUnit(Entity e, Color team, bool selected, float dt)
     {
         int i = e.Slot;
@@ -1400,7 +1466,8 @@ public partial class WorldView(Main main) : Node3D
         Entity? foe = Sim.Get(e.Target);
         _keep[i] -= dt;
         _calm[i] = wants || foe != null ? 0 : _calm[i] + dt;
-        if (e.Windup > 0) { if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 23); }
+        if (e.Charge > 0) { if (Sim.Get(e.Order.Target) is { } aim) Turn(i, aim.Pos - e.Pos, 12); }
+        else if (e.Windup > 0) { if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 23); }
         else if (_attack[i] > 0.3f) { }   // the end of a blow
         else if (wants) Follow(i, Flat(e.Step), Fights(e), dt);
         else if (foe != null && foe != e) Turn(i, foe.Pos - e.Pos, 35);   // waits for its next blow, whoever may push it
@@ -1418,9 +1485,9 @@ public partial class WorldView(Main main) : Node3D
         Vector3 p = Stand(e, main.Alpha);
 
         bool working = !moving && (e.MineTimer > 0 || e.Order.Type == OrderType.Build && e.Order.Target != 0);
-        int frame = e.Windup > 0 ? 6 : _attack[i] > 1 ? (_attack[i] > 1 + (Wound - 1) / 2 ? 7 : 6) : _attack[i] > 0.3f ? 7
+        int frame = e.Windup > 0 || e.Charge > 0 ? 6 : _attack[i] > 1 ? (_attack[i] > 1 + (Wound - 1) / 2 ? 7 : 6) : _attack[i] > 0.3f ? 7
             : e.Stasis > 0 ? 0 : !wants && e.Order.Type == OrderType.Repair && e.Order.Target != 0 ? 6 : working ? 6 + (int)(_clock * 4 + i * 0.3f) % 2
-            : fly ? 2 + (int)(_clock * 7 + i) % 4 : moving ? 2 + (int)_stride[i] % 4
+            : fly ? 2 + (int)(_clock * (e.Def.Id == "jailbird" ? 13 : 7) + i) % 4 : moving ? 2 + (int)_stride[i] % 4
             : (int)(_clock * 1.6f + i * 0.37f) % 2;
         int row = frame + i % art.Variants * 8;
         if (e.MorphTo == 0 && !e.Burrowed && !e.Forming && !e.Disabled) Audit?.Note(e, frame, _direction[i], p);
@@ -1679,6 +1746,11 @@ public partial class WorldView(Main main) : Node3D
             Shot s = _live[i];
             s.Age += dt;
             if (s.Age >= s.Life) { _live.RemoveAt(i); continue; }
+            if (s.Follow != 0)   // the same rule as in Sim.UpdateShells
+            {
+                if (Sim.Get(s.Follow) is { Inside: false } prey && prey.Def.Flying == s.Air && Visible_(prey) && Center(prey) + s.Aside is var heart && heart.DistanceSquaredTo(s.To) < 4) s.To = heart;
+                else s.Follow = 0;
+            }
             _live[i] = s;
             if (s.Age < 0) continue;
             float t = s.Age / s.Life;

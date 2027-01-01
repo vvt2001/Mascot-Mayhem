@@ -252,13 +252,15 @@ public static partial class Mascots
         s.Muzzle = V(1.6f, 1.3f, 0.4f);
     }
 
-    private static void Jailbird(Shape s, Pose p, int _) => Jailbird(s, p, Ink(0x27377e), Ink(0x2f4c96), Ink(0x3d69b4), White, Glow(0xf2f8ff), Glow(0xe4eefb), null);
+    private static void Jailbird(Shape s, Pose p, int _) => Jailbird(s, p, Ink(0x27377e), Ink(0x2f4c96), Ink(0x3d69b4), White, Glow(0xf2f8ff), Glow(0xe4eefb), null, 0.6f);
 
-    /// <summary>extra adds things that tilt with the body.</summary>
-    private static void Jailbird(Shape s, Pose p, Mat top, Mat mid, Mat low, Mat tips, Mat eyes, Mat beak, Action? extra)
+    /// <summary>extra adds things that tilt with the body. wing: with short wings it does not really fly. It beats them hard, sinks, and pulls itself up again.</summary>
+    private static void Jailbird(Shape s, Pose p, Mat top, Mat mid, Mat low, Mat tips, Mat eyes, Mat beak, Action? extra, float wing = 1)
     {
         float flap = p.Step switch { 0 => 38, 1 => 8, 2 => -26, 3 => 4, _ => p.Windup ? 44 : p.Fire ? -30 : 10 };
-        s.In(Turn(0, 0, p.Windup ? 28 : p.Fire ? 2 : 18) * Move(p.Fire ? 0.22f : 0.1f, 0, 0), () =>
+        float lift = 0;
+        if (wing < 1 && p.Step >= 0) (flap, lift) = p.Step switch { 0 => (56, -0.07f), 1 => (6, -0.10f), 2 => (-42, 0.05f), _ => (10, 0.09f) };
+        s.In(Turn(0, 0, p.Windup ? 28 : p.Fire ? 2 : wing < 1 ? 10 : 18) * Move(p.Fire ? 0.22f : 0.1f, lift, 0), () =>
         {
             Mat Body(float y) => y > 0.95f ? top : y > 0.62f ? mid : low;
             s.Blend(0.16f, () =>
@@ -277,7 +279,7 @@ public static partial class Mascots
             {
                 s.Rope([V(0.02f, 1.18f, side * 0.30f), V(0.06f, 1.42f, side * 0.42f), V(0.12f, 1.62f, side * 0.34f)], 0.13f, 0.02f, _ => top);   // horns
                 s.Egg(0.53f, 0.88f, side * 0.23f, 0.09f, 0.16f, 0.105f, eyes);
-                s.In(Turn(-side * flap, 0, 0) * Move(-0.05f, 0.84f, side * 0.50f), () =>
+                s.In(Size(wing) * Turn(-side * flap, 0, 0) * Move(-0.05f, 0.84f, side * 0.50f), () =>
                 {
                     s.Blend(0.06f, () =>
                     {
@@ -368,32 +370,30 @@ public static partial class Mascots
         }
     }
 
-    /// <summary>Crawls like a slug: a round belly and a tail on the ground, no legs. What looks like arms are the tails of its coat, three layers that end in curls and drip ink.</summary>
+    /// <summary>Slithers like a short, fat snake: its body winds from side to side behind a raised head, no legs. What looks like arms are the tails of its coat, three layers that end in curls and drip ink.</summary>
     private static void Bookwyrm(Shape s, Pose p, int _)
     {
         const int glow = 0xffcf62;
-        Mat ink = PageInk, rim = M(0x4a4260), spot = M(0xb9b2c8), wet = Metal(0x3b3358), page = M(0xc9c6c2);
+        Mat ink = PageInk, rim = M(0x4a4260), spot = M(0xb9b2c8), page = M(0xc9c6c2);
         bool crawls = p.Step >= 0;
         float beat = crawls ? p.Step * MathF.PI / 2 : 0, rear = p.Windup ? 14 : p.Fire ? -10 : 0, high = p.Windup ? 0.12f : p.Breath ? 0.02f : 0;
-        // It pushes its front ahead, and then pulls the tail after it. While it is short its back is high
-        float reach = crawls ? MathF.Cos(beat) * 0.09f : 0, hump = crawls ? -MathF.Cos(beat) * 0.10f : 0, sway = crawls ? MathF.Sin(beat) * 0.10f : 0;
-        // It lies in the ink that drips from it
-        s.Egg(-0.35f, 0.02f, 0, 1.25f, 0.04f, 0.62f, _ => wet);
-        for (int i = 0; i < 5; i++) { float a = i * 1.3f + 0.4f; s.Egg(-0.35f + MathF.Cos(a) * 1.22f, 0.025f, MathF.Sin(a) * 0.62f, 0.20f, 0.04f, 0.14f, wet); }
+        // A wave runs from the chest to the tail and gets wider on its way. Standing still, it lies in the same bends
+        float Wind(float back, float wide) => MathF.Sin((crawls ? beat : 0.7f) - back * 2.6f) * wide;
+        float chest = crawls ? Wind(0, 0.07f) : 0, sway = Wind(1.22f, 0.34f), tip = Wind(1.6f, 0.38f);
         s.Blend(0.16f, () =>
         {
-            s.Egg(0.16f + reach, 0.40f, 0, 0.52f, 0.42f, 0.50f, ink);
-            s.Rope([V(0.18f + reach, 0.55f, 0), V(0.30f + reach, 1.00f + high, 0)], 0.42f, 0.36f, _ => ink);
-            s.Rope([V(0.05f + reach, 0.52f, 0), V(-0.42f, 0.56f + hump, sway * 0.3f), V(-0.82f - reach * 0.4f, 0.26f + hump * 0.3f, sway * 0.7f), V(-1.22f - reach, 0.15f, sway)], 0.36f, 0.16f, _ => ink);
+            s.Egg(0.16f, 0.40f, chest, 0.50f, 0.41f, 0.46f, ink);
+            s.Rope([V(0.18f, 0.55f, chest), V(0.30f, 1.00f + high, 0)], 0.42f, 0.36f, _ => ink);
+            s.Rope([V(0.05f, 0.44f, chest), V(-0.30f, 0.38f, Wind(0.30f, 0.16f)), V(-0.62f, 0.30f, Wind(0.62f, 0.27f)), V(-0.94f, 0.24f, Wind(0.94f, 0.33f)), V(-1.22f, 0.19f, sway)], 0.38f, 0.19f, _ => ink);
         });
         // The tail: along the ground, then up in a wide hook
-        s.Rope([V(-1.22f - reach, 0.15f, sway), V(-1.58f - reach, 0.26f, sway), V(-1.72f - reach, 0.60f, sway * 1.2f), V(-1.56f - reach, 0.92f, sway * 1.3f), V(-1.28f - reach, 0.90f, sway * 1.3f), V(-1.20f - reach, 0.66f, sway * 1.3f)], 0.16f, 0.055f, _ => ink);
+        s.Rope([V(-1.22f, 0.19f, sway), V(-1.55f, 0.28f, tip), V(-1.70f, 0.60f, tip), V(-1.55f, 0.92f, tip), V(-1.27f, 0.90f, tip), V(-1.19f, 0.66f, tip)], 0.19f, 0.06f, _ => ink);
         // The coat: three layers, and at both sides each one runs out into a curl
         (float X, float Y, float Wide, float Ahead, float Out, float Up)[] coat = [(0.14f, 0.50f, 0.56f, 0.16f, 1.02f, 0.30f), (0.20f, 0.76f, 0.52f, 0.30f, 1.14f, 0.36f), (0.24f, 1.00f, 0.50f, -0.34f, 0.98f, 0.32f)];
         for (int c = 0; c < 3; c++)
         {
             (float x, float y, float wide, float ahead, float out_, float up) = coat[c];
-            x += reach; y += high * (c + 1) / 3;
+            y += high * (c + 1) / 3;
             float wave = crawls ? MathF.Sin(beat - c * 1.1f) * 0.07f : 0;
             s.Blend(0.10f, () =>
             {
@@ -409,10 +409,10 @@ public static partial class Mascots
         // Rings on its body, between the layers
         for (int side = -1; side <= 1; side += 2)
         {
-            s.Ring(V(-0.30f, 0.80f + hump, side * 0.24f + sway * 0.3f), V(-0.3f, 0.8f, side), 0.075f, 0.03f, spot);
-            s.Ring(V(-0.66f, 0.56f + hump * 0.6f, side * 0.20f + sway * 0.5f), V(-0.4f, 0.8f, side), 0.06f, 0.028f, spot);
+            s.Ring(V(-0.36f, 0.64f, side * 0.22f + Wind(0.36f, 0.18f)), V(-0.3f, 0.9f, side), 0.075f, 0.03f, spot);
+            s.Ring(V(-0.74f, 0.50f, side * 0.18f + Wind(0.74f, 0.29f)), V(-0.3f, 0.9f, side), 0.06f, 0.028f, spot);
         }
-        s.In(Turn(0, 0, rear) * Move(0.48f + reach, 1.22f + high, 0), () =>
+        s.In(Turn(0, 0, rear) * Move(0.48f, 1.22f + high, -chest * 0.6f), () =>
         {
             s.Blend(0.10f, () => { s.Egg(0, 0, 0, 0.58f, 0.54f, 0.56f, ink); s.Egg(-0.26f, -0.16f, 0, 0.40f, 0.40f, 0.46f, ink); });
             // Mask: cracked white shell over the face, zigzag lower edge, ink runs from the eyes

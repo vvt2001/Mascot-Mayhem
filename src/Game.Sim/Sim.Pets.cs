@@ -446,7 +446,7 @@ public sealed partial class Sim
         e.Revived = true;
         e.Hp = e.Def.MaxHp * Half;
         e.Shield = e.Matrix = e.Shell = Fix.Zero;
-        e.Stim = e.Lockdown = e.Ensnare = e.Plague = e.Irradiate = e.MatrixTime = e.AcidTime = e.Acid = e.Stasis = e.Stun = e.Parasites = e.Detected = e.Shift = e.Container = e.Held = e.Shoved = 0;
+        e.Stim = e.Lockdown = e.Ensnare = e.Plague = e.Irradiate = e.MatrixTime = e.AcidTime = e.Acid = e.Stasis = e.Stun = e.Charge = e.Parasites = e.Detected = e.Shift = e.Container = e.Held = e.Shoved = 0;
         e.Cloaked = e.Burrowed = e.Blind = e.Inside = e.Forming = e.Afraid = false;
         e.Step = default;
         e.OrderQueue.Clear();

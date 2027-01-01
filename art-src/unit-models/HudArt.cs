@@ -55,7 +55,17 @@ public static class HudArt
         ("flare", s => { s.Box(0, -0.10f, 0, 0.80f, 0.50f, 0.25f, 0.08f, Iron); s.Box(-0.30f, 0.48f, 0, 0.24f, 0.14f, 0.2f, 0.03f, Iron); s.Tube(V(0.05f, -0.12f, 0.2f), V(0.05f, -0.12f, 0.45f), 0.36f, 0.34f, t => t > 0.8f ? Glow(0x9fe6ff) : White); s.Gem(0.56f, 0.52f, 0.4f, 0.38f, 0.38f, 0.1f, _ => Glow(0xfff6a8)); }),
         ("cloak", s => { s.Blend(0.1f, () => { s.Egg(0, 0.28f, 0, 0.50f, 0.52f, 0.4f, Glow(0x8fd8ff)); s.Box(0, -0.25f, 0, 0.50f, 0.42f, 0.3f, 0.05f, Glow(0x6ab4f0)); }); for (int i = -1; i <= 1; i++) s.Ball(i * 0.34f, -0.68f, 0, 0.17f, Glow(0x4a90dc)); s.Ball(-0.18f, 0.28f, 0.40f, 0.11f, Dark); s.Ball(0.18f, 0.28f, 0.40f, 0.11f, Dark); }),
         ("decloak", s => { s.Egg(0, 0, 0, 0.86f, 0.52f, 0.2f, White); s.Tube(V(0, 0, 0.1f), V(0, 0, 0.24f), 0.38f, 0.36f, M(0x4a9cf0)); s.Tube(V(0, 0, 0.2f), V(0, 0, 0.3f), 0.18f, 0.18f, Dark); }),
-        ("lockdown", s => { s.Ring(V(-0.42f, -0.22f), V(0, 0, 1), 0.38f, 0.11f, Steel); s.Ring(V(0.42f, -0.22f), V(0.3f, 0, 1), 0.38f, 0.11f, Steel); s.Box(-0.42f, 0.24f, 0.1f, 0.18f, 0.14f, 0.12f, 0.03f, Gold); s.Box(0.42f, 0.24f, 0.1f, 0.18f, 0.14f, 0.12f, 0.03f, Gold); s.Rope([V(-0.36f, 0.38f), V(0, 0.62f), V(0.36f, 0.38f)], 0.08f, 0.08f, _ => Iron); }),
+        ("lockdown", s =>   // a chain and barrier tape across, and a padlock on them
+        {
+            s.In(Turn(0, 0, -34), () => { for (int i = -2; i <= 2; i++) { s.Ring(V(i * 0.40f, 0), V(0, 0, 1), 0.17f, 0.065f, Steel); if (i < 2) s.Limb(V(i * 0.40f + 0.10f, 0, 0.1f), V(i * 0.40f + 0.30f, 0, 0.1f), 0.07f, 0.07f, Iron); } });
+            s.In(Turn(0, 0, 34) * Move(0, 0, 0.2f), () => s.Box(0, 0, 0, 1.0f, 0.17f, 0.04f, 0.01f, p => ((p.X + p.Y) * 2.6f % 1 + 1) % 1 < 0.45f ? Dark : M(0xffd23a)));
+            s.In(Move(0, -0.10f, 0.6f), () =>
+            {
+                s.Rope([V(-0.25f, 0.10f), V(-0.25f, 0.46f), V(0, 0.66f), V(0.25f, 0.46f), V(0.25f, 0.10f)], 0.085f, 0.085f, _ => Steel);
+                s.Box(0, -0.18f, 0.1f, 0.42f, 0.34f, 0.16f, 0.06f, Gold);
+                s.Ball(0, -0.12f, 0.27f, 0.10f, Dark); s.Box(0, -0.27f, 0.27f, 0.045f, 0.12f, 0.03f, 0.01f, Dark);
+            });
+        }),
         ("nuke", s => { s.In(Turn(0, 0, 40), () => { s.Limb(V(0, -0.98f), V(0, 0.2f), 0.10f, 0.09f, Wood); s.Tube(V(-0.62f, 0.36f), V(0.62f, 0.36f), 0.32f, 0.32f, t => t is < 0.12f or > 0.88f ? Gold : MathF.Abs(t - 0.5f) < 0.10f ? Red : Wood); }); s.Gem(-0.60f, -0.62f, 0.2f, 0.34f, 0.34f, 0.1f, _ => Glow(0xffb03a)); }),
         ("mine", s => { s.Dome(0, -0.42f, 0, 0.66f, 0.60f, 0.6f, p => p.Y is > 0.30f and < 0.52f ? Gold : Iron); for (int k = -1; k <= 1; k++) s.Limb(V(k * 0.5f, -0.40f, 0.1f), V(k * 0.80f, -0.80f, 0.1f), 0.12f, 0.07f, Dark); s.Tube(V(-0.36f, 0.05f), V(-0.52f, 0.52f), 0.14f, 0.02f, Gold); s.Tube(V(0.36f, 0.05f), V(0.52f, 0.52f), 0.14f, 0.02f, Gold); s.Ball(0, 0.02f, 0.52f, 0.17f, Glow(0xff4a3c)); }),
         ("siege", s => { Tank(s, 38, 1.15f); for (int k = -1; k <= 1; k += 2) s.Limb(V(k * 0.5f, -0.4f, 0.3f), V(k * 0.88f, -0.82f, 0.3f), 0.11f, 0.13f, Gold); }),

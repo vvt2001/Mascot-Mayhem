@@ -466,7 +466,7 @@ public partial class Console(Main main) : Control
         }
     }
 
-    /// <summary>What Repair and Handcuffs, or healing and Toxic Beam, work on.</summary>
+    /// <summary>What Repair and Impound, or healing and Toxic Beam, work on.</summary>
     private static string Nature(EntityDef d) => d.Kind == EntityKind.Building ? "" : d.Tags.HasFlag(Tags.Organic) ? d.Tags.HasFlag(Tags.Mechanical) ? "\nMascot and machine" : "\nMascot" : "\nMachine";
 
     /// <summary>Some hits do less to targets of the wrong size.</summary>
@@ -562,7 +562,7 @@ public partial class Console(Main main) : Control
         Add(e.Shoved > 0, e.Afraid ? "Fleeing" : "Pushed back"); Add(e.IsUnit && Sim.Omens.Count > 0 && Sim.Inked(e) != null, "In Ink Fog: short range");
         foreach (Omen o in Sim.Omens) if (o.Target == e.Id && o.Warn > 0) Add(true, $"Deadline: loses {Sim.SkillOf(o).Percent}% health in" + For(o.Warn));
         Add(own && e.IsUnit && e.Container == 0 && Sim.Webbed(e), "Bad Roll: cannot attack");
-        Add(e.Stim > 0, "Energy Drink" + For(e.Stim)); Add(e.Lockdown > 0, "Handcuffed" + For(e.Lockdown)); Add(e.Ensnare > 0, "Sticky" + For(e.Ensnare));
+        Add(e.Stim > 0, "Energy Drink" + For(e.Stim)); Add(e.Lockdown > 0, "Impounded" + For(e.Lockdown)); Add(e.Ensnare > 0, "Sticky" + For(e.Ensnare));
         Add(e.Plague > 0, "Cursed" + For(e.Plague)); Add(e.Irradiate > 0, "Toxic" + For(e.Irradiate)); Add(e.Acid > 0, $"Shocked x{e.Acid}: less armor, slower attacks");
         Add(e.Matrix > Fix.Zero, $"Barrier {e.Matrix.Raw >> 16}"); Add((e.Parasites & 1 << main.Human) != 0, "Bookmarked"); Add(e.Life > 0 && (!e.Phantom || own), (e.Phantom ? "Copy, expires in" : "Expires in") + For(e.Life));
         return string.Join("  ", list);

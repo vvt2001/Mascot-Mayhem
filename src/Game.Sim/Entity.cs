@@ -51,6 +51,8 @@ public sealed class Entity
     public int Stim, Lockdown, Ensnare, Plague, Irradiate, MatrixTime, AcidTime;
     /// <summary>Stasis: frozen in time, and nothing can hurt it. Stun: cannot do anything.</summary>
     public int Stasis, Stun;
+    /// <summary>Until the Giga Cannon fires. Any other order, or being disabled, stops it, and then it costs nothing.</summary>
+    public int Charge;
     public bool Disabled => Lockdown > 0 || Stasis > 0 || Stun > 0;
     /// <summary>A copy made by a spell: hits like air, breaks twice as easily and is gone after a while.</summary>
     public bool Phantom;
@@ -154,7 +156,7 @@ public sealed class Entity
         Energy = def.Energy ? Fix.FromInt(50) : Fix.Zero;
         Stim = Lockdown = Ensnare = Plague = Irradiate = MatrixTime = AcidTime = Acid = Shift = Parasites = Detected = Research = ResearchProgress = 0;
         Matrix = BillMinerals = BillGas = Fix.Zero;
-        Stasis = Stun = Mother = Pass = Ammo = Grudge = Anger = 0;
+        Stasis = Stun = Charge = Mother = Pass = Ammo = Grudge = Anger = 0;
         Skill = SkillTime = SkillNext = SkillBefore = Bare = Shaped = Holds = Held = Shoved = 0;
         LastDone = Afraid = false; Mark = Fix.Zero; Aim = From = ShoveStep = default;
         Shell = Fix.Zero; Revived = false;
@@ -217,6 +219,21 @@ public struct Stats
 /// <summary>Something that lies over an area for a while.</summary>
 public enum ZoneType : byte { Swarm, Scan, Nuke, Storm, Web, Recall }
 
+/// <summary>A shot that is still in the air.</summary>
+public struct Shell
+{
+    /// <summary>Def: what the shooter was when it fired. Target: 0 once it has got away.</summary>
+    public int Shooter, Owner, Def, Target, Left;
+    /// <summary>At: where it will come down. This follows the target.</summary>
+    public FixVec2 From, At;
+    /// <summary>Harmless: fired by a copy. Air: aimed at something that flies.</summary>
+    public bool Harmless, Air;
+    /// <summary>For a shot that has jumped on from another target: its damage, how often it still jumps and where it came from.</summary>
+    public bool Bounced;
+    public Fix Power;
+    public int Jumps, Last;
+}
+
 public struct Zone
 {
     public ZoneType Type;
@@ -252,7 +269,7 @@ public sealed class Command
 /// PetNear: a giant will be there soon. PetCame, PetLeft: one is there, or has gone by itself. PetBeaten: it left a box. GiftTaken: the side of the owner opened it. GiftLost: nobody did.
 /// GiftOver: one has worn off. Called: a gift was used at a place. What: always the kind of pet. Revived: a unit fell at one place (From) and is back at another (To). Finished: a weak one fell at once.
 /// SkillNear: a giant (What) starts one of its skills (Target). SkillHit: it strikes at a place (To). SkillOver: it has come to an end that is worth seeing: the bone is dropped, the arms are cut down, the whirlpool bursts.</summary>
-public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled,
+public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled, Impact,
     PetNear, PetCame, PetLeft, PetBeaten, GiftTaken, GiftLost, GiftOver, Called, Revived, Finished, SkillNear, SkillHit, SkillOver }
 
 public struct SimEvent

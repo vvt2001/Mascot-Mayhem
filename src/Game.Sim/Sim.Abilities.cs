@@ -8,6 +8,8 @@ public sealed partial class Sim
 {
     /// <summary>Clouds, searchlights and missiles on their way.</summary>
     public readonly List<Zone> Zones = [];
+    /// <summary>Shots in the air, oldest first.</summary>
+    public readonly List<Shell> Shells = [];
     private static readonly Fix EnergyPerTick = Fix.FromRaw(2048), RegenerationPerTick = Fix.FromRaw(1024), Three = Fix.FromInt(3);
     /// <summary>In the last seconds nothing can stop a missile any more.</summary>
     private const int NukeCommitted = 72;
@@ -344,7 +346,8 @@ public sealed partial class Sim
         bool onUnit = a.Target == AbilityTarget.Unit;
         if (!Ready(e, a) || onUnit && !ValidTarget(e, a, t)) { NextOrder(e); return; }
         Fix d = onUnit ? EdgeDistance(e, t!) : (e.Order.Goal - e.Pos).Length;
-        if (d > a.Range)
+        // Once it charges, the target does not get away by leaving the range, but by getting out of sight
+        if (d > a.Range && e.Charge == 0)
         {
             if (onUnit) Chase(e, t!);
             else Steer(e, e.Order.Goal, e.Order.Goal, Fix.Zero, 0);
@@ -357,6 +360,11 @@ public sealed partial class Sim
             Execute(e, a, t, pos);
             Begin(e, new Order { Type = OrderType.Nuke, Goal = pos, Slot = pos });
             return;
+        }
+        if (a.Kind == AbilityKind.Yamato)
+        {
+            if (e.Charge == 0) { e.Charge = a.Ticks; return; }
+            if (--e.Charge > 0) return;
         }
         Execute(e, a, t, pos);
         NextOrder(e);

@@ -26,6 +26,8 @@ public sealed class WeaponDef
     /// <summary>Splash also hurts the own side.</summary>
     public bool FriendlyFire;
     public int Hits, Cooldown, Windup;
+    /// <summary>How long a shot is in the air before it does its damage. 0: at once.</summary>
+    public int Flight;
     /// <summary>Suicide: the attacker dies with the hit. Line: everything between the attacker and full range is hit.</summary>
     public bool Suicide, Line;
     /// <summary>How often a shot jumps on to another enemy, with a third of the damage each time.</summary>
@@ -214,7 +216,7 @@ public sealed class GameData
 
     private sealed record WeaponDto(int DamageMilli, int CooldownTicks, int RangeMilli, DamageType Type = DamageType.Normal, int WindupTicks = 1, int Hits = 1,
         int MinRangeMilli = 0, long[]? SplashMilli = null, bool FriendlyFire = false, bool HitsAir = false, bool Suicide = false, bool Line = false,
-        int Bounces = 0, int AcidMilli = 0, string? Upgrade = null, int UpgradeMilli = 0);
+        int Bounces = 0, int AcidMilli = 0, string? Upgrade = null, int UpgradeMilli = 0, int FlightTicks = 0);
     private sealed record EntityDto(string Id, string Name, EntityKind Kind, string? Faction = null, int Cost = 0, int Gas = 0, int Count = 1,
         int SupplyHalves = 0, int ProvidesHalves = 0, int BuildTicks = 0, int MaxHpMilli = 0, int ArmorMilli = 0, string[]? Tags = null,
         int SpeedMilli = 0, int RadiusMilli = 0, int Sight = 0, int Width = 0, int Height = 0, string[]? Requires = null,
@@ -266,7 +268,7 @@ public sealed class GameData
             Damage = Fix.FromMilli(w.DamageMilli), Type = w.Type, Range = Fix.FromMilli(w.RangeMilli), MinRange = Fix.FromMilli(w.MinRangeMilli),
             Splash = w.SplashMilli == null ? [] : w.SplashMilli.Length == 3 ? Array.ConvertAll(w.SplashMilli, Fix.FromMilli) : throw new FormatException("Splash needs three radii"),
             FriendlyFire = w.FriendlyFire, Hits = w.Hits, Cooldown = w.CooldownTicks, Windup = Math.Max(1, w.WindupTicks), Suicide = w.Suicide, Line = w.Line,
-            Bounces = w.Bounces, Acid = Fix.FromMilli(w.AcidMilli), Upgrade = FindUpgrade(w.Upgrade), PerLevel = Fix.FromMilli(w.UpgradeMilli),
+            Bounces = w.Bounces, Acid = Fix.FromMilli(w.AcidMilli), Upgrade = FindUpgrade(w.Upgrade), PerLevel = Fix.FromMilli(w.UpgradeMilli), Flight = w.FlightTicks,
         };
         int FindFaction(string? id)
         {

@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bqqrehph8l2xk"
-path="res://.godot/imported/cuffs.wav-21b3132dbce042caec1e29ce4fc32f28.sample"
+uid="uid://bljar0y8vob1n"
+path="res://.godot/imported/impound.wav-c79e14fcdba42b37d3184eb62b27e424.sample"
 
 [deps]
 
-source_file="res://art/sfx/cuffs.wav"
-dest_files=["res://.godot/imported/cuffs.wav-21b3132dbce042caec1e29ce4fc32f28.sample"]
+source_file="res://art/sfx/impound.wav"
+dest_files=["res://.godot/imported/impound.wav-c79e14fcdba42b37d3184eb62b27e424.sample"]
 
 [params]
 

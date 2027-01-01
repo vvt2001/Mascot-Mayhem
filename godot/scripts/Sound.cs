@@ -204,6 +204,7 @@ public partial class Sound(Main main) : Node
     {
         if (Off(m)) return;
         if (e.Type == SimEventType.Attack) _it!.Attack(e, at);
+        else if (e.Type == SimEventType.Impact) { if (e.Def.Id == "jailbird_warden") _it!.At("heavy", at, 1, 0.8f); }   // all others have it in the sound of the shot
         else if (e.Type == SimEventType.Bounce) _it!.At("feather", at, 0.6f, 1.2f);
         else if (e.Type == SimEventType.Heal && e.Def.IsBattery) _it!.At("refill", at, 0.8f, 1, 280);
         else if (e.Type == SimEventType.Heal && e.Def.IsWorker) _it!.At("tool", at, 0.7f, 1.1f, 200);
@@ -220,6 +221,9 @@ public partial class Sound(Main main) : Node
 
     /// <summary>An Abyss Tentacle dives into the ground.</summary>
     public static void Dives(Main m, Vector3 at) { if (!Off(m)) _it!.At("dig", at, 0.7f); }
+
+    /// <summary>A Giga Cannon begins to charge.</summary>
+    public static void Charges(Main m, Vector3 at) { if (!Off(m)) _it!.At("charge", at); }
 
     /// <summary>A building touches the ground.</summary>
     public static void SetDown(Main m, Vector3 at) { if (!Off(m)) _it!.At("set_down", at); }
@@ -282,7 +286,7 @@ public partial class Sound(Main main) : Node
         (string name, float volume, float pitch) = e.Def.Id switch
         {
             "ruffian" => ("bite", 1, 1), "living_page" => ("bite", 0.8f, 1.4f), "novelite" => ("bite", 0.8f, 0.8f), "otomo_worker" => ("tool", 1, 1),
-            "novelknight" => ("heavy", 1, 1), "jailbird_warden" => ("heavy", 1, 0.8f),
+            "novelknight" => ("heavy", 1, 1), "jailbird_warden" => ("feather", 0.6f, 0.6f),
             "pebble" => ("gem", 1, 1), "pebble_spike" => ("spikes", 1, 1), "jailbird" => ("feather", 1, 1), "jailbird_storm" => ("zap", 0.9f, 1),
             "jailbird_chick" => ("boom", 0.8f, 1.35f), "grem_mine" => ("boom", 1, 1), "otomo_corrupt" => ("boom_big", 1, 1),
             "otomo_marine" => ("rifle", 0.9f, 1), "otomo_ghost" => ("ghost_rifle", 1, 1), "otomo_hellbat" => ("flame", 0.9f, 1), "grem" => ("grenade", 0.9f, 1),
@@ -329,7 +333,7 @@ public partial class Sound(Main main) : Node
             case AbilityKind.Consume: At("splat", at, 0.8f, 1.4f); break;
             case AbilityKind.Restore: At("cleanse", at); break;
             case AbilityKind.Blind: At("flash", at); break;
-            case AbilityKind.Lockdown: At("cuffs", at); break;
+            case AbilityKind.Lockdown: At("impound", at); break;
             case AbilityKind.Matrix: At("shield", at); break;
             case AbilityKind.Emp: At("zap", at, 1.2f, 0.75f); break;
             case AbilityKind.Irradiate: At("toxic", at); break;

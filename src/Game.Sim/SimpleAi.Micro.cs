@@ -66,7 +66,7 @@ public sealed partial class SimpleAi
             case AbilityKind.Lockdown: target = Best(e, reach, t => t.IsUnit && t.Lockdown == 0 && (t.Def.Tags & Tags.Mechanical) != 0 && t.Def.Gas >= 100 ? t.Def.Cost : 0); break;
             case AbilityKind.Blind: target = Best(e, reach, t => t is { IsUnit: true, Blind: false, Def.Detector: true } ? 1 : 0); break;
             case AbilityKind.Irradiate: target = Best(e, reach, t => t.IsUnit && t.Irradiate == 0 && (t.Def.Tags & Tags.Organic) != 0 && !t.Def.IsWorker && t.Def.Cost + t.Def.Gas >= 100 ? t.Def.Cost + t.Def.Gas : 0); break;
-            case AbilityKind.Yamato: target = Best(e, reach, t => t.IsUnit && t.Def.Cost + t.Def.Gas >= 250 || t.IsBuilding && t.Def.Armed ? t.Def.Cost + t.Def.Gas : 0); break;
+            case AbilityKind.Yamato: target = Best(e, reach, t => (t.IsUnit && t.Def.Cost + t.Def.Gas >= 250 || t.IsBuilding && t.Def.Armed) && !Doomed(t, a) ? t.Def.Cost + t.Def.Gas : 0); break;
             case AbilityKind.Matrix: target = Friend(e, reach, f => f.Matrix == Fix.Zero && f.Hp + f.Hp < f.Def.MaxHp && f.Def.Gas >= 100 ? f.Def.Cost + f.Def.Gas : 0); break;
             case AbilityKind.Restore: target = Friend(e, reach, f => f.Irradiate > 0 || f.Plague > 0 && f.Def.Gas > 0 || f.Lockdown > 0 || f.Stun > 0 || f.Blind ? 1 + f.Def.Cost : 0); break;
             case AbilityKind.Consume: target = e.Energy < Fix.FromInt(100) ? Friend(e, Fix.FromInt(6), f => f.Def.SupplyHalves == 1 && !f.Def.Flying && f.MorphTo == 0 ? 1 : 0) : null; break;
@@ -92,6 +92,14 @@ public sealed partial class SimpleAi
         }
         if (target != null) pos = target.Pos;
         return target != null;
+    }
+
+    /// <summary>The Giga Cannons that are already charging are enough for this one.</summary>
+    private bool Doomed(Entity t, AbilityDef a)
+    {
+        Fix coming = Fix.Zero;
+        foreach (Entity f in _friends) if (f.Order.Type == OrderType.Cast && f.Order.Def == a.Index && f.Order.Target == t.Id) coming += a.Amount;
+        return coming >= t.Hp + t.Shield;
     }
 
     /// <summary>How many of its own units are there.</summary>

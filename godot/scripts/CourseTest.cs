@@ -97,7 +97,7 @@ public sealed partial class SelfTest
                 Rect2 text = new(L().GetGlobalTransformWithCanvas() * L().Panel.Position, L().GetGlobalTransformWithCanvas().BasisXform(L().Panel.Size));
                 int hidden = lent.Count(e => text.HasPoint(Screen(main.World.At(e.Pos))) || !main.World.OnScreen(e.Pos));
                 Check(trial.Uses != "" || hidden * 4 <= lent.Length, $"task {now}: the units are beside the text ({hidden} of {lent.Length} hidden)");
-                Entity[] covered = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(Stage.Foe)).Where(e => !e.Def.Flying && e.IsUnit && main.World.Covered(e.Pos))];
+                Entity[] covered = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(Stage.Foe)).Where(e => !e.Def.Flying && e.IsUnit && main.World.Covered(e.Pos, 0.1f))];
                 Check(covered.Length == 0, $"task {now}: nobody stands behind a cliff or a tree ({string.Join(", ", covered.Select(e => $"{e.Def.Id} {e.Pos.X}/{e.Pos.Y}"))})");
                 int mine = L().Stage.Units(Stage.Me), foes = L().Stage.Left(Stage.Foe).Count();
                 Check(!L().Hinted && !L().Won, $"task {now}: no hint before it is needed");
@@ -178,6 +178,8 @@ public sealed partial class SelfTest
                 Check(L().At.Now == now + 1, $"task {now}: NEXT goes on ({L().At.Now})");
                 continue;
             }
+            Entity[] behind = [.. L().Stage.Left(Stage.Me).Concat(L().Stage.Left(Stage.Foe)).Where(e => main.World.Covered(e.Pos, 0.1f))];
+            Check(behind.Length == 0, $"task {now}: nobody to practice with stands behind a cliff or a tree ({string.Join(", ", behind.Select(e => $"{e.Def.Id} at {e.Pos.X.Raw >> 16} {e.Pos.Y.Raw >> 16}"))})");
             if (L().Stage.Left(Stage.Foe).Any(e => !main.World.Visible_(e))) Tick(12);   // the fog is not lifted in every tick
             Entity[] unseen = [.. L().Stage.Left(Stage.Foe).Where(e => !main.World.Visible_(e))];
             Check(unseen.Length == 0, $"task {now}: everybody to try something on is in sight ({string.Join(", ", unseen.Select(e => e.Def.Id))})");
@@ -203,6 +205,9 @@ public sealed partial class SelfTest
             if (L().At.Now == now) L().Go(now + 1);
         }
         Check(trials >= 5, $"{trials} trials");
+        if (course < 4) await Given(course switch { 1 => [(3, "adv_hq"), (4, "adv_creep")], 2 => [(2, "jus_ebay")], _ => [(2, "pro_pylon"), (3, "pro_cannon")] });
+        if (course == 1) await Grown();
+        if (course == 2) await Skips();
         Check(L().At.Now == tasks && !Tutorial.IsFinished(course), "the last page");
         await Click(Middle("BACK"));
         Check(L().At.Now == tasks - 1, "BACK returns to the last battle");
@@ -212,6 +217,69 @@ public sealed partial class SelfTest
         await Frames(3);
         Check(Tutorial.IsFinished(course) && !main.Learning && Shown().OfType<Label>().Any(l => l.Text == "CHOOSE A TUTORIAL") && Lit() == names[0], $"FINISH leads back to the list, and the lesson has its tick ({Lit()})");
         Check(Archive.List(true).Count() == 0, "a lesson leaves no replay");
+
+        // Whoever skips a building gets it at once, and what has been begun is finished instead
+        async Task Given((int Task, string Id)[] tasks_)
+        {
+            Entity[] All(string id) => [.. main.Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.Def.Id == id)];
+            foreach ((int task, string id) in tasks_) foreach (bool begun in (bool[])[false, true])
+            {
+                L().Go(task); Tick(3); await Look_();
+                foreach (Entity e in All(id)) L().Stage.Finish(e);   // the lesson may have left one unfinished
+                int had = All(id).Length;
+                if (begun) { (int x, int y) = L().Stage.Room(L().Stage.Def(id), All(id)[0].CellX + 5, All(id)[0].CellY + 4); main.Sim.PlaceStatic(L().Stage.Def(id), 0, x, y, false); }
+                await Click(Middle("SKIP")); Tick(3); await Look_();
+                Check(L().At.Now == task + 1 && All(id).Length == had + 1 && All(id).All(e => e.Complete), $"SKIP at task {task}: one more {id}, {(begun ? "the one that was begun" : "at once")} ({had} to {All(id).Length}, {All(id).Count(e => e.Complete)} complete, now at {L().At.Now})");
+                await Click(Middle("BACK")); Tick(3); await Look_();
+                int now_ = All(id).Length;
+                await Click(Middle("NEXT")); Tick(3); await Look_();
+                Check(All(id).Length == now_, $"going back and on again adds no other {id} ({now_} to {All(id).Length})");
+            }
+            L().Go(tasks); Tick(3); await Look_();
+        }
+
+        async Task Grown()
+        {
+            Entity[] All(string id) => [.. main.Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.Def.Id == id)];
+            foreach ((int task, string from, string into) in ((int, string, string)[])[(6, "adv_creep", "adv_sunken"), (10, "adv_hq", "adv_lair")]) foreach (bool begun in (bool[])[false, true])
+            {
+                foreach (Entity e in All(into)) main.Sim.Remove(e);
+                L().Go(task); Tick(3); await Look_();
+                int had = All(from).Length;
+                if (begun) { main.Send(new Command { Player = 0, Type = CommandType.Upgrade, Units = [All(from)[0].Id], Def = L().Stage.Def(into).Index }); Tick(20); }
+                await Click(Middle("SKIP")); Tick(4); await Look_();
+                Check(All(into).Length == 1 && All(from).Length == had - 1, $"SKIP at task {task}: {from} is {into}{(begun ? ", as it had begun" : "")} ({All(into).Length}, {had} to {All(from).Length})");
+            }
+            L().Go(tasks); Tick(3); await Look_();
+        }
+
+        // Skipping while an add-on is on its way, or while a Final Verdict is being armed
+        async Task Skips()
+        {
+            Entity[] All(string id) => [.. main.Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.Def.Id == id)];
+            async Task Skip(int task) { await Click(Middle("SKIP")); Tick(40); await Look_(); Check(L().At.Now == task + 1, $"SKIP goes on from task {task} ({L().At.Now})"); }
+            foreach (string id in (string[])["jus_comsat", "jus_silo"]) foreach (Entity e in All(id)) main.Sim.Remove(e);
+            L().Go(11); Tick(3); await Look_();
+            main.Send(new Command { Player = 0, Type = CommandType.Upgrade, Units = [All("jus_hq").OrderBy(e => e.CellX).First().Id], Def = L().Stage.Def("jus_comsat").Index });
+            Tick(30);
+            Check(All("jus_comsat") is [{ Complete: false }], "a Searchlight Tower is being built");
+            await Skip(11);
+            Check(All("jus_comsat") is [{ Complete: true } light] && All("jus_hq").Any(h => main.Sim.AddonOn(h) == light), $"SKIP finishes that one, and does not add a second ({All("jus_comsat").Length})");
+            foreach (bool arming in (bool[])[false, true])
+            {
+                if (!arming) foreach (Entity e in All("jus_silo")) main.Sim.Remove(e);
+                L().Go(17); Tick(3); await Look_();
+                if (arming) foreach (Entity e in All("jus_silo")) e.Loaded = false;
+                int halls = All("jus_hq").Length;
+                if (!arming) main.Send(new Command { Player = 0, Type = CommandType.Upgrade, Units = [All("jus_hq").First(h => main.Sim.AddonOn(h) == null).Id], Def = L().Stage.Def("jus_silo").Index });
+                else main.Send(new Command { Player = 0, Type = CommandType.Train, Units = [All("jus_silo")[0].Id], Def = L().Stage.Def("verdict").Index });
+                Tick(30);
+                Check(All("jus_silo") is [var s] && s.Complete == arming && s.TrainStarted == arming, arming ? "a Final Verdict is being armed" : "a Verdict Silo is being built");
+                await Skip(17);
+                Check(All("jus_silo") is [{ Complete: true, Loaded: true, TrainStarted: false }] && All("jus_hq").Length == halls, $"SKIP leaves one armed Verdict Silo, and no other Hall ({All("jus_silo").Length}, {All("jus_hq").Length}/{halls})");
+            }
+            L().Go(tasks); Tick(3); await Look_();
+        }
 
         async Task Look_() { ulong end = Time.GetTicksMsec() + 130; while (Time.GetTicksMsec() < end) await Frames(1); }
 
@@ -273,8 +341,8 @@ public sealed partial class SelfTest
 
         string Way_(int task, int which) => (which switch
         {
-            1 => new Dictionary<int, string> { [8] = "surround", [9] = "ambush", [11] = "raid", [12] = "pages", [13] = "corrupt", [14] = "ink", [15] = "last" },
-            2 => new() { [6] = "gate", [7] = "drink", [9] = "siege", [10] = "mines", [12] = "hidden", [13] = "pilots", [15] = "cuffs", [18] = "verdict", [19] = "last justice" },
+            1 => new Dictionary<int, string> { [8] = "surround", [9] = "ambush", [11] = "raid", [12] = "pages", [13] = "corrupt", [14] = "burst", [15] = "ink", [16] = "last" },
+            2 => new() { [6] = "gate", [7] = "drink", [9] = "siege", [10] = "mines", [12] = "hidden", [13] = "pilots", [15] = "impound", [18] = "verdict", [19] = "last justice" },
             3 => new() { [6] = "shields", [7] = "storm", [10] = "shadows", [11] = "buns", [12] = "pups", [16] = "last" },
             _ => new() { [2] = "wake", [3] = "race", [4] = "bites", [6] = "dodge", [7] = "beat", [8] = "claim" },
         })[task];
@@ -333,6 +401,11 @@ public sealed partial class SelfTest
                     if (s.Units(Stage.Foe) == 0 && did.Add(1)) { Stage.Order(o, CommandType.Attack, Us(s, "ruffian"), default, court.Id); Stage.Order(o, M, Us(s, "page"), Stage.At(106, 63)); }
                     if (court.Hp + court.Hp < court.Def.MaxHp && did.Add(2)) { Stage.Order(o, C, Us(s, "page"), default, court.Id, s.Ability("infest").Index); Stage.Order(o, CommandType.Stop, Us(s, "ruffian"), default); }
                     break;
+                case "burst":
+                    if (!Us(s, "adv_infested").Any()) break;
+                    if (At(0)) Stage.Order(o, CommandType.Train, Us(s, "adv_infested"), default, 0, s.Def("otomo_corrupt").Index);
+                    if (time % 24 == 0 && s.Left(Stage.Foe).FirstOrDefault() is { } mark) Stage.Order(o, CommandType.Attack, s.All(Stage.Me).Where(e => e.Def.Id == "otomo_corrupt"), default, mark.Id);
+                    break;
                 case "ink":
                     Entity[] books = [.. Us(s, "bookwyrm")];
                     if (At(0)) Stage.Order(o, C, books.Take(1), Stage.At(81, 57.5), 0, s.Ability("swarm").Index);
@@ -372,10 +445,11 @@ public sealed partial class SelfTest
                     if (At(0)) { Stage.Order(o, C, Us(s), default, 0, s.Ability("cloak_wraith").Index); Stage.Order(o, M, Us(s), Stage.At(114, 72)); }
                     if (time > 72 && time % 24 == 0 && s.Left(Stage.Foe, "novelite").FirstOrDefault() is { } prey) Stage.Order(o, CommandType.Attack, Us(s), default, prey.Id);
                     break;
-                case "cuffs":
+                case "impound":
                     if (At(0)) Stage.Order(o, C, Us(s), default, 0, s.Ability("cloak_ghost").Index);
-                    if (time > 24 && time % 48 == 0) foreach ((Entity who, Entity whom) in Us(s).Zip(s.Left(Stage.Foe))) if (whom.Lockdown == 0 && who.Order.Type != OrderType.Cast)
+                    if (time > 24 && time % 48 == 0) foreach ((Entity who, Entity whom) in Us(s, "otomo_ghost").Zip(s.Left(Stage.Foe))) if (whom.Lockdown == 0 && who.Order.Type != OrderType.Cast)
                         if (s.Sim.IsVisible(0, whom)) Stage.Order(o, C, [who], default, whom.Id, s.Ability("lockdown").Index); else Stage.Order(o, M, [who], whom.Pos);
+                    if (s.Part == 1 && time % 48 == 0) Stage.Order(o, A, Us(s, "otomo_marine"), Stage.At(83, 60));
                     break;
                 case "verdict":
                     if (time % 24 == 0 && s.Sim.LoadedSilo(0) != null && Us(s).All(e => e.Order.Type is not (OrderType.Cast or OrderType.Nuke))) Stage.Order(o, C, Us(s), Stage.At(84, 60), 0, s.Ability("nuke").Index);
