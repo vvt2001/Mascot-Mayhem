@@ -19,7 +19,13 @@ public partial class Tutorial(Main main) : Control
     /// <summary>Rows: what to do, in this order unless Free is set. Point: where the arrow goes, in the pixels of this layer. Count: how many there are and how many are wanted.
     /// Tip: what players of such games take for granted.
     /// Mark: a place that gets a target on the small map. The keys of a row are pictures, so its text only says what they are good for.</summary>
-    private sealed record Step(string Title, Func<string> Text, Func<Row[]> Rows, Func<bool> Done, Func<Vector2?>? Point = null, Func<(int Now, int Goal)>? Count = null, string Tip = "", bool Free = false, Func<FixVec2>? Mark = null);
+    private sealed record Step(string Title, Func<string> Text, Func<Row[]> Rows, Func<bool> Done, Func<Vector2?>? Point = null, Func<(int Now, int Goal)>? Count = null, string Tip = "", bool Free = false, Func<FixVec2>? Mark = null)
+    {
+        /// <summary>For the lessons about a faction (see Lessons.cs): what has to be there when the task begins, a situation to win, a hint for it and why it works.</summary>
+        public Action? Enter;
+        public Trial? Trial;
+        public string Hint = "", Why = "";
+    }
 
     private const int Foe = 1, MoreWorkers = 3, Soldiers = 6, Most = 4, Guards = 4, Width = 306, Beside = 186, Top = 28;   // Top: below the bar at the top right
     /// <summary>The tasks that only show how to look, choose and give orders. Nothing of them is left to see in a game that was saved.</summary>
@@ -54,7 +60,7 @@ public partial class Tutorial(Main main) : Control
     private Label _head = null!, _title = null!, _count = null!, _tip = null!;
     private RichTextLabel _text = null!;
     private GridContainer _rows = null!;
-    private Button _skip = null!, _back = null!;
+    private Button _skip = null!, _back = null!, _ask = null!;
     private string _shown = "";
 
     public Tutorial() : this(null!) { }
@@ -112,14 +118,14 @@ public partial class Tutorial(Main main) : Control
         top.AddChild(_count = Ui.Text("", 1, Green, HorizontalAlignment.Right));
         top.AddChild(_head = Ui.Text("", 1, Ui.Dim, HorizontalAlignment.Right));
         // They never keep the keyboard, or the space bar would press them again
+        top.AddChild(_ask = new Button { Text = "HINT", CustomMinimumSize = new Vector2(40, 16), FocusMode = FocusModeEnum.None, Visible = false });
+        _ask.Pressed += () => { Sound.Play("click"); _hinted = true; Refresh(); };
         top.AddChild(_back = new Button { Text = "BACK", CustomMinimumSize = new Vector2(40, 16), FocusMode = FocusModeEnum.None });
         _back.Pressed += () => { Sound.Play("click"); if (_step > 0) Begin(_step - 1); };
         top.AddChild(_skip = new Button { Text = "SKIP", CustomMinimumSize = new Vector2(40, 16), FocusMode = FocusModeEnum.None });
-        _skip.Pressed += () => { Sound.Play("click"); Next(); };
+        _skip.Pressed += () => { Sound.Play("click"); if (_step == _steps.Length - 1) Finish(); else Next(); };
         box.AddChild(_text = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, MouseFilter = MouseFilterEnum.Ignore, AutowrapMode = TextServer.AutowrapMode.WordSmart });
-        _text.AddThemeFontOverride("normal_font", Ui.Theme.DefaultFont);
         _text.AddThemeFontSizeOverride("normal_font_size", 10);
-        _text.AddThemeConstantOverride("line_separation", 1);
         _text.AddThemeConstantOverride("shadow_offset_x", 1);
         _text.AddThemeConstantOverride("shadow_offset_y", 1);
         _text.AddThemeColorOverride("font_shadow_color", Ui.Ink);
@@ -135,9 +141,9 @@ public partial class Tutorial(Main main) : Control
         notice.AddChild(_lost = Ui.Text("", 1, Orange, HorizontalAlignment.Left));
         notice.AddChild(Wrapped("Its worker has left the site.", Colors.White));
         notice.AddChild(_help = Grid());
-        _steps = Steps();
-        Begin(0);
+        _steps = main.Course == 0 ? Steps() : Lesson(main.Course);
         main.Control.GoHome();
+        if (main.Course > 0) Return(); else Begin(0);
     }
 
     /// <summary>A loaded game goes on where it was.</summary>
@@ -199,59 +205,61 @@ public partial class Tutorial(Main main) : Control
     /// <summary>For the self-test and for screenshots: takes the place of the mouse.</summary>
     public Vector2? Pointer;
 
+    private FactionDef Side => Sim.FactionOf(main.Human);
+    private Player Me() => Sim.Players[main.Human];
+    private bool Worker() => Chosen(e => e.Def.IsWorker);
+    private static Key Slot(int[] list, EntityDef d) => PlayerControl.KeyAt(Array.IndexOf(list, d.Index));
+    private string Price(EntityDef d) => Me().Minerals < d.Cost ? $"wait until you have {d.Cost} Penlight" : $"{d.Cost} Penlight";
+
+    // A worker first, then the two buttons, then the place
+    private Vector2? ToBuild(EntityDef d, Entity? place = null) =>
+        main.Control.Mode == InputMode.Place ? place != null ? Over(place) : null
+        : !Worker() ? Over(Idler)
+        : main.Control.Mode == InputMode.BuildMenu ? Button(c => c.Shows == d.Id) : Button(c => c.Key == Key.B);
+    private Row[] Build(EntityDef d, string place, int want = 1)
+    {
+        bool listed = main.Control.Mode is InputMode.BuildMenu or InputMode.Place, placing = Worker() && main.Control.Mode == InputMode.Place;
+        // The place is chosen and the worker on its way: that is all done, and only somebody who gives up starts again. The order itself arrives a moment after the click.
+        bool sent = Mine(e => e.Def == d).Count() >= want || Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Build && e.Order.Def == d.Index).Any();
+        _placed = placing ? 2 : Math.Max(0, _placed - 1);
+        bool ready = placing || sent || _placed > 0;
+        return
+        [
+            new("@left", $"Select {Words.A(main.Data.Entities[Side.Worker].Name)}", Worker() || ready),
+            new($"{Key.B}", "Open the building list", Worker() && listed || ready),
+            new($"{Slot(Side.Basic, d)}", $"{d.Name}: {(sent ? $"{d.Cost} Penlight" : Price(d))}", ready),
+            new("@left", place, sent),
+            new("Esc", "Cancel", null),
+        ];
+    }
+    private Vector2? ToTrain(Entity? at, EntityDef d) => at == null ? null : !Chosen(e => e == at) ? Over(at) : Button(c => c.Shows == d.Id);
+    private int Coming(EntityDef d) => Mine(e => e.IsBuilding).Sum(e => e.TrainQueue.Count(q => q == d.Index));
+    private int Ordered(EntityDef d) => Mine(e => e.Def == d).Count() + Coming(d);
+    // goal: how many there shall be in all, press: how many of them this task is about. Only for a single one the player has to wait
+    private Row[] Train(EntityDef at, EntityDef d, int goal, int press = 1)
+    {
+        bool ordered = Ordered(d) >= goal;
+        string price = ordered ? $"{d.Cost} Penlight" : Price(d);
+        Row choose = new("@left", $"Select the {at.Name}", ordered || Chosen(e => e.Def == at && e.Complete));
+        string key = $"{Slot(at.Trains, d)}";
+        return press > 1 ? [choose, new(key, $"Train {press} more: {price}{(price[0] == 'w' ? "" : " each")}", ordered)]
+            : [choose, new(key, $"Train {Words.A(d.Name)}: {price}", ordered), new("", "Wait until training is done", Ordered(d) - Coming(d) >= goal)];
+    }
+
     private Step[] Steps()
     {
         FactionDef f = Sim.FactionOf(main.Human);
         EntityDef[] all = main.Data.Entities;
         EntityDef hall = all[f.Hq], worker = all[f.Worker], garden = all[f.Supply], pump = all[f.Refinery], ground = Def("jus_barracks"), rifle = Def("otomo_marine");
         string riflemen = rifle.Name.Replace("man", "men");
-        Key Slot(int[] list, EntityDef d) => PlayerControl.KeyAt(Array.IndexOf(list, d.Index));
-        Player Me() => Sim.Players[main.Human];
         int Riflemen() => Mine(e => e.Def == rifle).Count();
         int InGroup() => Enumerable.Range(0, 10).Max(n => main.Control.Crew(n).Count(e => e.IsUnit && !e.Def.IsWorker && e.Def.Armed));
         int Group() => Enumerable.Range(0, 10).First(n => main.Control.Crew(n).Count(e => e.IsUnit && !e.Def.IsWorker && e.Def.Armed) == InGroup());
         static Row Flag(bool set) => new("@right", "On free ground: set the rally point", set);
         bool Together() => main.Control.Selected().Count(e => e.Def == rifle) >= Most;
-        bool Worker() => Chosen(e => e.Def.IsWorker);
         bool Rallied() => One(ground) is { HasRally: true };
         int Pumping(Entity p) => Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather && e.Order.Target == p.Id).Count();
         Entity? Spring() => Hall is { } h ? Sim.Entities.Take(Sim.SlotCount).Where(e => e.Alive && e.Def.IsGeyser).MinBy(e => (e.Pos - h.Pos).LengthSquared.Raw) : null;
-        string Price(EntityDef d) => Me().Minerals < d.Cost ? $"wait until you have {d.Cost} Penlight" : $"{d.Cost} Penlight";
-
-        // A worker first, then the two buttons, then the place
-        Vector2? ToBuild(EntityDef d, Entity? place = null) =>
-            main.Control.Mode == InputMode.Place ? place != null ? Over(place) : null
-            : !Worker() ? Over(Idler)
-            : main.Control.Mode == InputMode.BuildMenu ? Button(c => c.Shows == d.Id) : Button(c => c.Key == Key.B);
-        Row[] Build(EntityDef d, string place)
-        {
-            bool listed = main.Control.Mode is InputMode.BuildMenu or InputMode.Place, placing = Worker() && main.Control.Mode == InputMode.Place;
-            // The place is chosen and the worker on its way: that is all done, and only somebody who gives up starts again. The order itself arrives a moment after the click.
-            bool sent = One(d) != null || Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Build && e.Order.Def == d.Index).Any();
-            _placed = placing ? 2 : Math.Max(0, _placed - 1);
-            bool ready = placing || sent || _placed > 0;
-            return
-            [
-                new("@left", $"Select {Words.A(worker.Name)}", Worker() || ready),
-                new($"{Key.B}", "Open the building list", Worker() && listed || ready),
-                new($"{Slot(f.Basic, d)}", $"{d.Name}: {(sent ? $"{d.Cost} Penlight" : Price(d))}", ready),
-                new("@left", place, sent),
-                new("Esc", "Cancel", null),
-            ];
-        }
-        Vector2? ToTrain(Entity? at, EntityDef d) => at == null ? null : !Chosen(e => e == at) ? Over(at) : Button(c => c.Shows == d.Id);
-        int Coming(EntityDef d) => Mine(e => e.IsBuilding).Sum(e => e.TrainQueue.Count(q => q == d.Index));
-        int Ordered(EntityDef d) => Mine(e => e.Def == d).Count() + Coming(d);
-        // goal: how many there shall be in all, press: how many of them this task is about. Only for a single one the player has to wait
-        Row[] Train(EntityDef at, EntityDef d, int goal, int press = 1)
-        {
-            bool ordered = Ordered(d) >= goal;
-            string price = ordered ? $"{d.Cost} Penlight" : Price(d);
-            Row choose = new("@left", $"Select the {at.Name}", ordered || Chosen(e => e.Def == at && e.Complete));
-            string key = $"{Slot(at.Trains, d)}";
-            return press > 1 ? [choose, new(key, $"Train {press} more: {price}{(price[0] == 'w' ? "" : " each")}", ordered)]
-                : [choose, new(key, $"Train {Words.A(d.Name)}: {price}", ordered), new("", "Wait until training is done", Ordered(d) - Coming(d) >= goal)];
-        }
 
         return
         [
@@ -420,22 +428,26 @@ public partial class Tutorial(Main main) : Control
     {
         _time += delta;
         QueueRedraw();
-        if (!_begun && Sim.Tick > GameSim.TicksPerSecond && _step == 0) Resume();
+        Place();
+        if (main.Course == 0 && !_begun && Sim.Tick > GameSim.TicksPerSecond && _step == 0) Resume();
         _begun = true;
         if (main.Paused || Sim.Winner != -1) { _arrow = _alarm = _mark = null; _warning.Visible = false; main.Hud.Asked = null; return; }
         Warn();
         _mark = _steps[_step].Mark is { } place ? OnMap(place()) : null;
-        main.Hud.Asked = WordAt(Pointer ?? GetLocalMousePosition()) is { } word ? (word, new Vector2(_panel.GetRect().End.X + 2, _warning.Visible ? _warning.GetRect().End.Y + 2 : Top)) : null;
+        main.Hud.Asked = WordAt(Pointer ?? GetLocalMousePosition()) is { } word ? (word, new Vector2((main.Course == PetCourse ? 0 : _panel.GetRect().End.X) + 2, main.Course == PetCourse ? 75 : _warning.Visible ? _warning.GetRect().End.Y + 2 : Top)) : null;
         if (_praise > 0) { if ((_praise -= delta) <= 0) Next(); return; }
         Step now = _steps[_step];
         _arrow = _again ? null : now.Point?.Invoke();
         if ((_look -= delta) > 0) return;
         _look = 0.1;
         Refresh();
-        if (_again || !now.Done()) return;
-        _praise = Praise;
+        if (_again || _entering || !now.Done()) return;
+        _praise = now.Why == "" ? Praise : Reading;
         _arrow = null;
-        Write($"[color=#{Green.ToHtml(false)}]Well done![/color]");
+        _skip.Text = now.Why == "" ? _skip.Text : "NEXT";
+        _ask.Visible = false;
+        _tip.Visible = false;
+        Write($"[color=#{Green.ToHtml(false)}]Well done![/color] {now.Why}");
         Sound.Play("learned");
     }
 
@@ -449,6 +461,7 @@ public partial class Tutorial(Main main) : Control
         _placed = 0;
         _again = false;
         _far = Math.Max(_far, step);
+        Anew();
         Refresh();
         if (step == _far || !_steps[step].Done()) return;
         _again = true;
@@ -459,6 +472,9 @@ public partial class Tutorial(Main main) : Control
 
     private void Write(string text)
     {
+        text = Known(Speech.In(text));
+        int gap = Speech.Vietnamese ? -1 : 1;
+        if (!_text.HasThemeConstantOverride("line_separation") || _text.GetThemeConstant("line_separation") != gap) _text.AddThemeConstantOverride("line_separation", gap);
         if (_text.Text != text) _text.Text = text;
     }
 
@@ -469,12 +485,15 @@ public partial class Tutorial(Main main) : Control
         _title.Text = now.Title.ToUpperInvariant();
         _count.Text = now.Count?.Invoke() is var (n, goal) ? $"{Math.Min(n, goal)} of {goal}" : "";
         _skip.Text = _step == 0 || _step < _far ? "NEXT" : "SKIP";
-        _skip.Visible = _step < _steps.Length - 1;
+        _skip.Visible = _step < _steps.Length - 1 || main.Course > 0;
+        if (_step == _steps.Length - 1) _skip.Text = "FINISH";
         _back.Visible = _step > 0;
-        _tip.Text = now.Tip;
-        _tip.Visible = now.Tip != "";
+        _ask.Visible = now.Hint != "" && !_hinted;
+        _tip.Text = _hinted ? $"HINT: {now.Hint}" : now.Tip;
+        _tip.AddThemeColorOverride("font_color", _hinted ? Ui.Gold : Ui.Dim);
+        _tip.Visible = _tip.Text != "";
         Row[] rows = now.Rows();
-        Write(Known(now.Text()));
+        Write(_failed > 0 ? $"{Loud(now.Trial!.Failure)} You get new units in a moment." : now.Text());
         _now = _again ? [.. rows.Select(r => r.Done == null ? r : r with { Done = true })] : rows;
         Fill(_rows, _now, now.Free, ref _shown);
     }
@@ -554,6 +573,7 @@ public partial class Tutorial(Main main) : Control
     /// <summary>Nobody plays Advent here. It only raises a few guards, enough for a fight and too few to lose it.</summary>
     public void Rival(List<Command> orders)
     {
+        if (main.Course > 0) { Direct(orders); return; }
         if (Sim.Tick % GameSim.TicksPerSecond != 0 || Sim.Winner != -1 || !Mine(e => e.Def.Id == "jus_barracks").Any()) return;
         Player p = Sim.Players[Foe];
         EntityDef cave = Def("adv_pool"), guard = Def("ruffian");

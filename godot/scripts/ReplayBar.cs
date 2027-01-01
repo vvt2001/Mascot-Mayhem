@@ -131,7 +131,7 @@ public partial class Ledger(Main main) : Control
             DrawRect(new Rect2(4, y + 2, 8, 8), p.Defeated ? c.Darkened(0.7f) : c);
             DrawString(font, new Vector2(16, y + 10), main.Sim.FactionOf(p.Id).Name, HorizontalAlignment.Left, -1, 10, text);
             string[] values = p.Defeated ? ["out", "", ""] : [$"{p.Minerals}", $"{p.Gas}", $"{p.SupplyUsed / 2}/{p.SupplyCap / 2}"];
-            for (int i = 0; i < 3; i++) DrawString(font, new Vector2(Columns[i], y + 10), values[i], HorizontalAlignment.Left, -1, 10, text);
+            for (int i = 0; i < 3; i++) DrawString(font, new Vector2(Columns[i], y + 10), Speech.In(values[i]), HorizontalAlignment.Left, -1, 10, text);
         }
     }
 }

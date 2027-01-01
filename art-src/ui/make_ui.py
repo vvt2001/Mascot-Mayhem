@@ -1,6 +1,6 @@
 """Draws the menu art: pixel font, button and panel frames. No packages needed.
 Run from anywhere:  python make_ui.py   (writes to godot/art/ui). The title and the logos of the factions come from art-src/logos."""
-import os, struct, zlib
+import os, struct, unicodedata, zlib
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'godot', 'art', 'ui')
 
@@ -56,6 +56,74 @@ def font():
         f.write('info face="Pixel" size=10 bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=0 aa=1 padding=0,0,0,0 spacing=1,1 outline=0\n'
                 f'common lineHeight=10 base=8 scaleW={w} scaleH={h} pages=1 packed=0 alphaChnl=0 redChnl=4 greenChnl=4 blueChnl=4\n'
                 f'page id=0 file="pixel_font.png"\nchars count=95\n' + '\n'.join(lines) + '\n')
+
+
+# ---- The same letters with the marks of Vietnamese ----
+
+VOWELS = 'aăâeêioôơuưy'
+TONES = ['', '\u0301', '\u0300', '\u0309', '\u0303', '\u0323']   # none, acute, grave, hook, tilde, dot below
+SHAPES = {   # rows from top to bottom
+    'acute': ['.#', '#.'], 'grave': ['#.', '.#'], 'hook': ['##.', '..#', '.#.'], 'thin hook': ['##', '.#', '#.'],
+    'tilde': ['.##.#', '#.##.'], 'short tilde': ['.#.#', '#.#.'], 'hat': ['.#.', '#.#'], 'bowl': ['#...#', '.###.'],
+}
+
+
+def viet(ch):
+    """A letter as a set of (x, y) and its width. y runs from 0 for the top of a capital to 6 for the line it stands on, marks reach from -3 to 8."""
+    if ch in 'đĐ':
+        bits = {(x + (ch == 'Đ'), y) for x, b in enumerate(glyph('d' if ch == 'đ' else 'D')) for y in range(8) if b >> y & 1}
+        return bits | ({(3, 1), (4, 1), (5, 1)} if ch == 'đ' else {(0, 3), (1, 3), (2, 3)}), 6
+    parts = unicodedata.normalize('NFD', ch)
+    base, marks, big = parts[0], parts[1:], parts[0].isupper()
+    bits = {(x, y) for x, b in enumerate(glyph(base)) for y in range(8) if b >> y & 1}
+    width = len(glyph(base))
+    if not marks: return bits, width
+    if base == 'i': bits.discard((1, 0))
+    tone = next((n for n, m in (('acute', '\u0301'), ('grave', '\u0300'), ('hook', '\u0309'), ('tilde', '\u0303')) if m in marks), '')
+    hat = 'hat' if '\u0302' in marks else 'bowl' if '\u0306' in marks else ''
+
+    def put(shape, x, y): bits.update((x + i, y + j) for j, row in enumerate(SHAPES[shape]) for i, c in enumerate(row) if c == '#')
+    def middle(shape): return max(0, (width - len(SHAPES[shape][0])) // 2)
+
+    low = big and (tone == 'hook' or hat and tone == 'tilde' or hat == 'bowl' and tone != '')   # a capital gives up one row for these
+    if low: bits = {(x, y + 1 if y < 5 else y) for x, y in bits if y != 5}
+    if '\u031b' in marks:   # the horn
+        y = -1 + low if big else 1
+        bits |= {(width, y), (width, y + 1)}
+    if '\u0323' in marks: bits.add((5, 7) if base == 'y' else (width // 2, 8))
+    if tone and base in 'iI' and tone == 'tilde': tone = 'short tilde'
+    if not hat:
+        if tone: put(tone, middle(tone), (-3 if big else -2 if tone == 'hook' else -1))
+    elif not tone: put(hat, middle(hat), -3 if big else -1)
+    elif hat == 'bowl':   # inside or above the bowl
+        put(hat, 0, -1)
+        if tone == 'acute': put(tone, 2, -3)
+        elif tone == 'grave': put(tone, 1, -3)
+        elif tone == 'hook': put(tone, 1, -3)
+        else: put(tone, 0, -3)
+    elif tone == 'tilde': put(hat, 1, -1); put(tone, 0, -3)
+    elif big: put(hat, 0, -2 if tone == 'hook' else -3); put('thin hook' if tone == 'hook' else tone, 4, -3)
+    elif tone == 'hook': put(hat, 1, -1); put('thin hook', 4, -3)
+    elif tone == 'acute': put(hat, 1, -1); put(tone, 3, -3)
+    else: put(hat, 1, -1); put(tone, 0, -3)
+    return bits, max(x for x, _ in bits) + 1
+
+
+def viet_font():
+    letters = [chr(32 + i) for i in range(95)] + ['đ', 'Đ'] + sorted({unicodedata.normalize('NFC', v + t) for a in VOWELS for v in (a, a.upper()) for t in TONES} - set(map(chr, range(128))))
+    w, h, x, y = 256, 128, 1, 1
+    px, lines = picture(w, h), []
+    for ch in letters:
+        bits, width = viet(ch) if ord(ch) > 127 else ({(cx, cy) for cx, b in enumerate(glyph(ch)) for cy in range(8) if b >> cy & 1}, len(glyph(ch)))
+        if x + width + 1 > w: x, y = 1, y + 14
+        for cx, cy in bits: px[y + cy + 3][x + cx] = (255, 255, 255, 255)
+        lines.append(f'char id={ord(ch)} x={x} y={y} width={width} height=12 xoffset=0 yoffset=0 xadvance={width + 1} page=0 chnl=15')
+        x += width + 2
+    save('pixel_font_vi.png', px)
+    with open(os.path.join(OUT, 'pixel_font_vi.fnt'), 'w', newline='\n') as f:
+        f.write('info face="Pixel Vietnamese" size=10 bold=0 italic=0 charset="" unicode=1 stretchH=100 smooth=0 aa=1 padding=0,0,0,0 spacing=1,1 outline=0\n'
+                f'common lineHeight=12 base=10 scaleW={w} scaleH={h} pages=1 packed=0 alphaChnl=0 redChnl=4 greenChnl=4 blueChnl=4\n'
+                f'page id=0 file="pixel_font_vi.png"\nchars count={len(lines)}\n' + '\n'.join(lines) + '\n')
 
 
 # ---- Frames, stretched in nine parts ----
@@ -277,4 +345,4 @@ def alert():
 
 
 os.makedirs(OUT, exist_ok=True)
-font(); frames(); console(); badges(); alert()
+font(); viet_font(); frames(); console(); badges(); alert()

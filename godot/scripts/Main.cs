@@ -8,8 +8,9 @@ using GameSim = Game.Sim.Sim;
 namespace HoloRts;
 
 /// <summary>What to play. Theirs: the faction of the opponents, or Random for each of them. Others: the faction or Random for each player by number, instead of Theirs. Teams: the first half of the players against the second.
-/// Tutorial: see Tutorial. Pets: sleeping pets on the map that leave gifts, see Sim.Pets. Lan: with others in the network. Seat: which player sits here. Names: of the people, by player.</summary>
-public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false, bool Pets = false, bool Lan = false, int Seat = 0, string[]? Names = null, int[]? Others = null)
+/// Tutorial: see Tutorial. Pets: sleeping pets on the map that leave gifts, see Sim.Pets. Lan: with others in the network. Seat: which player sits here. Names: of the people, by player.
+/// Course: which lesson of the tutorial (see Lessons.cs), Step: its task, from 1, or 0 before the first one, Lent: what belongs to that task, by id.</summary>
+public sealed record Setup(int Mine, int Theirs, bool Demo, MapKind Map = MapKind.Duet, int Players = 2, bool Teams = false, bool Tutorial = false, bool Pets = false, bool Lan = false, int Seat = 0, string[]? Names = null, int[]? Others = null, int Course = 0, int Step = 0, int[]? Lent = null)
 {
     public const int Random = -1;
 }
@@ -66,10 +67,12 @@ public partial class Main : Node3D
         });
         Style("normal", "35305a", "5a5090"); Style("hover", "4a4380", "8f84d8"); Style("pressed", "262244", "8f84d8"); Style("disabled", "24213a", "35305a");
         Settings.OwnsWindow = (!_args.ContainsKey("selftest") || _args.ContainsKey("window")) && !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") && !_args.ContainsKey("storm");
-        if (_args.ContainsKey("selftest")) Archive.Root = _args.TryGetValue("lan", out string? part) ? $"user://selftest-lan-{part}" : _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("pets") ? "user://selftest-pets" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
+        if (_args.ContainsKey("selftest")) Archive.Root = _args.TryGetValue("lan", out string? part) ? $"user://selftest-lan-{part}" : _args.TryGetValue("course", out string? course) ? $"user://selftest-course-{course}" : _args.ContainsKey("tutorial") ? "user://selftest-tutorial" : _args.ContainsKey("window") ? "user://selftest-window" : _args.ContainsKey("pets") ? "user://selftest-pets" : _args.ContainsKey("faction") ? "user://selftest-promise" : "user://selftest";
         else Archive.Root = _args.GetValueOrDefault("archive", _args.ContainsKey("storm") ? "user://selftest-storm" + _args.GetValueOrDefault("lan", "") + _args.GetValueOrDefault("seed", "") : "user://");   // --archive=folder: with files to show in a picture
         if (!Settings.OwnsWindow || _args.ContainsKey("selftest")) Settings.Path = _args.ContainsKey("selftest") ? Archive.Root + "/settings.cfg" : "user://measuring.cfg";   // there is none, so everything is as in a new game
+        if (_args.TryGetValue("lang", out string? language)) Speech.Forced = language == "vi";   // --lang=vi: only for this time
         Settings.Load();
+        if (_args.TryGetValue("missing", out string? report)) Speech.Report = report;   // --missing=file: every text that has no translation
         AddChild(new Sound(this));
         Cursors.Fit(GetWindow());
         GetWindow().SizeChanged += () => Cursors.Fit(GetWindow());
@@ -79,7 +82,7 @@ public partial class Main : Node3D
         Archive.Enabled = !_args.ContainsKey("stress") && !_args.ContainsKey("shot") && !_args.ContainsKey("audit") || _args.ContainsKey("archive");
         if (Archive.Enabled) Journal.Open();
         if (_args.TryGetValue("crash", out string? how)) Crash(how);
-        if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window") || _args.ContainsKey("lan"))) { ShowMenu(); _ = new SelfTest(this).Run(_args.GetValueOrDefault("lan", "")); }
+        if (_args.ContainsKey("selftest") && (_args.ContainsKey("tutorial") || _args.ContainsKey("window") || _args.ContainsKey("lan"))) { ShowMenu(); _ = new SelfTest(this).Run(_args.GetValueOrDefault("lan", ""), int.Parse(_args.GetValueOrDefault("course", "0"))); }
         else if (_args.ContainsKey("selftest")) { StartMatch(new Setup(faction, faction == 0 ? 1 : 0, false, Pets: _args.ContainsKey("pets"))); _ = new SelfTest(this).Run(); }
         else if (_args.ContainsKey("stress")) _ = Stress();
         else if (_args.ContainsKey("shot")) { _ = Picture(faction); }
@@ -110,10 +113,17 @@ public partial class Main : Node3D
     }
 
     public void ShowMenu() => ShowMenu("");
-    public void PlayAgain() => StartMatch(_last);
+    public void PlayAgain() => StartMatch(_last with { Step = 0, Lent = null });
 
     /// <summary>Justice, whose people build and shoot the way most players expect, against an Advent that hardly fights back.</summary>
-    public void StartTutorial() => StartMatch(new Setup(1, 0, false, Tutorial: true));
+    public void StartTutorial() => StartLesson(0);
+    /// <summary>0 is that one; the others are about one faction each, and about pets.</summary>
+    public void StartLesson(int course) => StartMatch(new Setup(Tutorial.Sides[course].Mine, Tutorial.Sides[course].Theirs, false, Tutorial: true, Pets: course == Tutorial.PetCourse, Course: course));
+    public int Course => _last.Course;
+    public int LessonStep => _last.Step;
+    public int[] LessonLent => _last.Lent ?? [];
+    /// <summary>So that a saved game knows where the lesson was.</summary>
+    public void KeepStep(int step, int[] lent) => _last = _last with { Step = step, Lent = lent };
     /// <summary>The match on screen is the tutorial, and not only a replay of it.</summary>
     public bool Learning => _last.Tutorial && Replay == null && _backdrop == null;
 
@@ -148,7 +158,7 @@ public partial class Main : Node3D
         int[] factions = [.. Enumerable.Range(0, n).Select(p => Wanted(p) is var f && f == Setup.Random ? Any(p) : f)];
         int level = (int)(s.Demo ? AiLevel.Hard : Level);
         return new MatchStart(s.Map, still ? 5UL : (ulong)DateTime.Now.Ticks, factions, teams,
-            [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)], s.Pets && !s.Tutorial);
+            [.. Enumerable.Range(0, n).Select(p => computers && !s.Tutorial && (s.Demo || p > 0) ? level : -1)], s.Pets);
     }
 
     /// <summary>The team of each of n players, or null when everybody is alone.</summary>
@@ -224,6 +234,7 @@ public partial class Main : Node3D
             _backdrop?.Think(orders);
             Hud?.Lesson?.Rival(orders);
             Match.Tick(orders);
+            Hud?.Lesson?.After();
         }
         catch (Exception e) { Break(e); return; }
         long ruled = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -280,7 +291,7 @@ public partial class Main : Node3D
 
     private MatchInfo Describe(string kind, string name) => new()
     {
-        Kind = kind, Name = name == "" && _last.Tutorial ? "Tutorial" : name, Start = Match.Start, Human = Human, Watched = _last.Demo, Ticks = Sim.Tick, Winner = Sim.Winner, Hash = Sim.Hash(),
+        Kind = kind, Name = name == "" && _last.Tutorial ? Tutorial.Sides[_last.Course].Name : name, Start = Match.Start, Human = Human, Watched = _last.Demo, Ticks = Sim.Tick, Winner = Sim.Winner, Hash = Sim.Hash(),
         Setup = System.Text.Json.JsonSerializer.Serialize(_last), Picture = Hud?.MapPicture() ?? [],
     };
 
@@ -364,7 +375,7 @@ public partial class Main : Node3D
 
     private void KeepReplay()
     {
-        if (Sim.Tick < Shortest) return;
+        if (Sim.Tick < Shortest || _last.Course > 0) return;   // a lesson puts units on the map that no order has made
         Archive.Write(_lastReplay = new MatchFile(Describe("replay", ""), Match.Log.Copy(), [], []));
     }
 
@@ -777,6 +788,11 @@ public partial class Main : Node3D
             }
             ShowMenu();
             _match.GetChildren().OfType<Menu>().First().Open(page);
+            if (_args.ContainsKey("drop"))
+            {
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);   // until the page has its places
+                _match.FindChildren("*", "Button", true, false).OfType<DropDown>().First(d => d.IsVisibleInTree()).EmitSignal(BaseButton.SignalName.Pressed);
+            }
             for (int i = 0; i < 90; i++) TickOnce();
         }
         // --lan=menu: a match with others, although only computer players are there. Without "menu" the menu stays closed
@@ -796,12 +812,13 @@ public partial class Main : Node3D
         // --tutorial=6: one of its tasks, after some time that nobody has used
         else if (_args.TryGetValue("tutorial", out string? task))
         {
-            StartTutorial();
+            StartLesson(int.Parse(_args.GetValueOrDefault("course", "0")));
             Running = false;
             for (int i = int.Parse(_args.GetValueOrDefault("ticks", "900")); i > 0; i--) TickOnce();
             Alpha = 1;
             for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Hud.Lesson!.Go(int.Parse(task));
+            if (Course > 0) { for (int i = int.Parse(_args.GetValueOrDefault("after", "10")); i > 0; i--) TickOnce(); for (int i = 0; i < 20; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             if (_args.ContainsKey("result")) Hud.ShowResult(int.Parse(_args["result"]));
             if (_args.TryGetValue("select", out string? who)) Control.Selection.AddRange(Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.Def.Id == who).Take(1).Select(e => e.Id));
             if (_args.ContainsKey("build")) Control.Mode = InputMode.BuildMenu;

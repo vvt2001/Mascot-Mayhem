@@ -352,8 +352,8 @@ public partial class WorldView(Main main) : Node3D
                 _attack[source.Slot] = Wound;
                 Turn(source.Slot, e.To - e.From, 23);
                 if (!seen) continue;
-                UnitArt art = _art[target.Def.Index];
-                Vector3 head = Stand(target, 1) + Vector3.Up * ((art.H - art.Below) / ArtPixels * Tall + 0.6f);
+                // A worker mends buildings in the same way, and those have no picture of a unit
+                Vector3 head = target.IsBuilding ? At(target.Pos) + Vector3.Up * 2.4f : Stand(target, 1) + Vector3.Up * ((_art[target.Def.Index].H - _art[target.Def.Index].Below) / ArtPixels * Tall + 0.6f);
                 _live.Add(new Shot { From = head, To = head, Life = 0.35f, Size = 1.15f, Color = Colors.White, Pic = "key", Frame = Loop });
                 for (int k = -1; k <= 1; k += 2) _live.Add(new Shot { From = Center(target) + new Vector3(k * 0.45f, 0.2f, 0), To = Center(target) + new Vector3(k * 0.75f, 1.2f, 0), Age = -(k + 1) * 0.06f, Life = 0.45f, Size = 0.8f, Color = Colors.White, Pic = "cog", Frame = Loop, Angle = -Mathf.Pi / 2 });
             }

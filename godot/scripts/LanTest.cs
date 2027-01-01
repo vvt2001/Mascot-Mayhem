@@ -52,7 +52,7 @@ public sealed partial class SelfTest
         var window = new Rect2(Vector2.Zero, main.Control.Size);
         string outside = string.Join(", ", all.Where(a => !window.Encloses(a.At)).Select(a => $"{a.Name} {a.At}")), over = string.Join(", ", all.SelectMany((a, i) => all.Skip(i + 1).Where(b => a.At.Grow(-1).Intersects(b.At.Grow(-1))).Select(b => $"{a.Name} {a.At} on {b.Name} {b.At}")));
         // The pixel font cannot shrink, so a word that is wider than its button would be cut
-        string cut = string.Join(", ", Shown().OfType<Button>().Where(b => b.Text != "" && b.GetThemeDefaultFont().GetStringSize(b.Text, HorizontalAlignment.Left, -1, 10).X > b.Size.X - 6).Select(b => b.Text));
+        string cut = string.Join(", ", Shown().OfType<Button>().Where(b => b.Text != "" && b.GetThemeDefaultFont().GetStringSize(Speech.In(b.Text), HorizontalAlignment.Left, -1, 10).X > b.Size.X - 6).Select(b => b.Text));
         Check(all.Length > 2 && outside == "" && over == "" && cut == "", $"{what}: everything has its place{(outside != "" ? "; outside: " + outside : "")}{(over != "" ? "; " + over : "")}{(cut != "" ? "; cut: " + cut : "")}");
     }
 
@@ -88,7 +88,7 @@ public sealed partial class SelfTest
         await Type("Bánh Mì");
         Check(field.Text == "Banh Mi" && Main.PlayerName == "Banh Mi", $"a name can be entered, without accents ({field.Text})");
         await Click(Middle("JOIN"));
-        Check(Reads("Enter the address shown"), "JOIN without an address asks for one");
+        Check(Reads(Speech.Vietnamese ? "Nhập địa chỉ hiện trong" : "Enter the address shown"), "JOIN without an address asks for one");
         await Click(Middle("HOST GAME"));
         await Until(() => main.Lan?.Room != null && There("START"), 5, "HOST GAME opens the room");
         Room Room() => main.Lan!.Room!;
@@ -98,7 +98,7 @@ public sealed partial class SelfTest
 
         // The biggest table there is, with as much on it as there can be
         while (Room().Seats.Length != 8) { await Click(Middle($"{Archive.MapName(Room().Map).ToUpperInvariant()}  {Room().Seats.Length}P")); await Until(() => true, 1, "another map"); await Frames(5); }
-        Check(Room().Teams && There("TWO TEAMS") && There("PETS: ON"), "eight seats, pets and teams");
+        Check(Room().Teams && There("TWO TEAMS") && There("CREATURES: ON"), "eight seats, pets and teams");
         string Kinds() => string.Join("", Room().Seats.Select(s => s.Kind.ToString()[0]));
         string Teams() => string.Join("", Room().Seats.Where(s => s.Taken).Select(s => s.Team));
         await Click(Middle("ADD COMPUTER")); await Frames(5);
@@ -135,7 +135,7 @@ public sealed partial class SelfTest
         Check(Kinds() == "PPOO" && Shown().OfType<Button>().Count(b => b.Text == "X") == 1, $"the guest moves up when the computer player goes ({Kinds()})");
         await Click(Middle("ADD COMPUTER")); await Frames(5);
         Check(Kinds() == "PPCO", "and another one comes behind");
-        Check(Room().Seats[1].Name == Visitor && Find("START") is Button { Disabled: true } && Reads($"{Visitor} is not ready"), "and is not ready yet");
+        Check(Room().Seats[1].Name == Visitor && Find("START") is Button { Disabled: true } && Reads(Speech.In($"{Visitor} is not ready")), "and is not ready yet");
         InPlace("the room with a guest");
         await Until(() => Said("Hello there"), 10, "the guest says something");
         await Click(Middle("RANDOM")); await Frames(5);

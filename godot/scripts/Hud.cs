@@ -183,7 +183,7 @@ public partial class Hud(Main main) : Control
     private void OpenPage(Control page)
     {
         foreach (Control p in (Control[])[_pausePage, _savePage, _loadPage, _settingsPage]) p.Visible = p == page;
-        if (page == _settingsPage) page.FindChildren("*", "Button", true, false).OfType<Button>().First(b => !b.ToggleMode).GrabFocus();
+        if (page == _settingsPage) page.FindChildren("*", "Button", true, false).OfType<Button>().First(b => !b.ToggleMode && b is not DropDown).GrabFocus();
         if (page != _savePage) return;
         _saveName.Text = $"{Archive.MapName(main.Match.Start.Map)} {_clock.Text}";
         _saveName.GrabFocus();
@@ -243,7 +243,7 @@ public partial class Hud(Main main) : Control
         bool won = main.Sim.Allied(main.Human, w), many = main.Sim.Players.Length > 2, team = w >= 0 && main.Sim.Players.Count(p => main.Sim.Allied(p.Id, w)) > 1;
         Sound.Play(won || main.Demo || w < 0 ? "victory" : "defeat");
         if (w < 0) ShowOverlay(true, true, "DRAW", Ui.Gold);
-        else if (Passed) ShowOverlay(true, true, "TUTORIAL COMPLETE", Ui.Gold);
+        else if (Passed) { Tutorial.Finished(main.Course); ShowOverlay(true, true, "TUTORIAL COMPLETE", Ui.Gold); }
         else if (!main.Demo) ShowOverlay(true, true, won ? "VICTORY!" : "DEFEAT", won ? Ui.Gold : new Color("ff7a6b"));
         else if (!many) ShowOverlay(true, true, $"{main.Sim.FactionOf(w).Name.ToUpperInvariant()} WINS", Ui.FactionColor(main.Sim.Players[w].Faction));
         else if (team) ShowOverlay(true, true, $"TEAM {(won ? 1 : 2)} WINS", Ui.Gold);
@@ -469,7 +469,7 @@ public partial class Hud(Main main) : Control
         {
             case SimEventType.PetNear:
                 Report(e.To, gold, 1);
-                Announce("chime", $"Giant pet approaching: {p.Name} arrives in {main.Data.Pets.Notice / GameSim.TicksPerSecond} s", 5);
+                Announce("chime", $"Myth approaching: {p.Name} arrives in {main.Data.Pets.Notice / GameSim.TicksPerSecond} s", 5);
                 break;
             case SimEventType.PetCame when p.Giant:
                 Report(e.To, gold, 1);
@@ -537,7 +537,7 @@ public partial class Roster : Control
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(Ui.Ink, 0.75f));
         float x = 4;
         foreach (Player p in _friends) One(p);
-        DrawString(Ui.Theme.DefaultFont, new Vector2(x + 1, 12), "vs", HorizontalAlignment.Left, -1, 10, Ui.Dim);
+        DrawString(Ui.Theme.DefaultFont, new Vector2(x + 1, 12), Speech.In("vs"), HorizontalAlignment.Left, -1, 10, Ui.Dim);
         x += Versus - Gap;
         foreach (Player p in _foes) One(p);
 

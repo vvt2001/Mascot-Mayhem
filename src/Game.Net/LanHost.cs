@@ -193,7 +193,7 @@ public sealed class LanHost : IDisposable
         Log($"{g.Name} is gone");
         if (g.Seat >= 0) Clear(g.Seat);
         if (_running && g.Player >= 0) _left.Add(g.Player);
-        Say("", $"{g.Name} left");
+        Say("", $"{g.Name} left the game");
         Tell();
     }
 

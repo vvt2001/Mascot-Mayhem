@@ -25,7 +25,7 @@ public partial class Console
     public Vector2 PetTabAt => GetGlobalTransformWithCanvas() * PetTab.GetCenter();
 
     private float PetTop => main.Replay == null ? 3 : (Size.X < 740 ? 58 : 2) + Sim.Players.Length * 13 + 24;   // below what everybody has
-    private Rect2 PetTab => new(3, PetTop, 62, 15);
+    private Rect2 PetTab => new(3, PetTop, 86, 15);
 
     /// <summary>Where the list of all pets goes, below the row of pictures.</summary>
     private Rect2 ListArea => new(3, PetTop + 20 + BoxHeight, Mathf.Floor(Mathf.Min(330, (Size.X - 6) / 2)) * 2, 21 + Mathf.Max(Sim.SmallKinds.Count, Sim.GiantKinds.Count) * PetRow);
@@ -46,7 +46,7 @@ public partial class Console
         PetWords.Clear();
         if (!Sim.WithPets) return;
         Frame(_look + (_petList || Hover(PetTab) ? "_slot_on" : "_slot"), PetTab);
-        Write("PETS  F1", PetTab.Position.X, PetTab.Position.Y + 2, Text, PetTab.Size.X, HorizontalAlignment.Center);
+        Write("CREATURES  F1", PetTab.Position.X, PetTab.Position.Y + 2, Text, PetTab.Size.X, HorizontalAlignment.Center);
         _buttons.Add((PetTab, TogglePets));
         _petAreas.Add(PetTab);
 
@@ -54,7 +54,7 @@ public partial class Console
         if (!main.Demo) OwnGifts(x + 6, y);
         y += BoxHeight + 3;
         if (_petList) WholeList();
-        else if (!main.Demo && Sim.Tick < Greeting) FirstLook(y);
+        else if (!main.Demo && Sim.Tick < Greeting && !main.Learning) FirstLook(y);   // a lesson needs the room
         else OtherGifts(y);
     }
 
@@ -75,23 +75,23 @@ public partial class Console
     private float NextPets(float x, float y)
     {
         PetDef[] kinds = main.Data.Pets.Kinds;
-        if (Sim.NextSmall is >= 0 and var next)
+        if (!main.Learning && Sim.NextSmall is >= 0 and var next)
         {
             int own = Sim.Camps.FindIndex(c => c.Side >= 0 && (main.Demo || c.Side == Sim.Players[main.Human].Start));
             PetDef p = kinds[own >= 0 ? Sim.Camps[own].Kind : next];
             string body = $"{p.Gift}: {p.Tip}\n{HowTo}";
-            if (own >= 0) One(p, "here", Good, $"{(main.Demo ? "Asleep near every base" : "Asleep near your base")}\n{body}\nNext: {kinds[next].Name} in {Countdown(Sim.NextSmallIn)}", Sim.Camps[own].At);
-            else One(p, Countdown(Sim.NextSmallIn), Text, $"Next pet, near every base\n{body}");
+            if (own >= 0) One(p, "here", Good, $"{(main.Demo ? "Familiar, asleep near every base" : "Familiar, asleep near your base")}\n{body}\nNext: {kinds[next].Name} in {Countdown(Sim.NextSmallIn)}", Sim.Camps[own].At);
+            else One(p, Countdown(Sim.NextSmallIn), Text, $"Next Familiar, near every base\n{body}");
         }
         if (Sim.GiantKinds.Count == 0) return x;
         int here = Sim.Camps.FindIndex(c => c.Side < 0), box = Sim.Boxes.FindIndex(b => kinds[b.Kind].Giant);
         if (box >= 0) One(kinds[Sim.Boxes[box].Kind], "box!", Fair, $"Its box is unclaimed\nStand at it for {main.Data.Pets.BoxOpens / GameSim.TicksPerSecond} s with no enemy next to it", Sim.Boxes[box].At);
-        else if (here >= 0) One(kinds[Sim.Camps[here].Kind], "here", Good, $"Giant pet, open to all sides\n{Gift(Sim.Camps[here].Kind)}\n{HowTo}", Sim.Camps[here].At);
-        else if (Sim.Coming >= 0) One(kinds[Sim.Coming], Countdown(Sim.ComingIn), Fair, $"Giant pet, arriving at the marked place\n{Gift(Sim.Coming)}\n{HowTo}", Sim.ComingAt);
-        else if (Sim.ComingIn is > 0 and < int.MaxValue / 2)
+        else if (here >= 0) One(kinds[Sim.Camps[here].Kind], "here", Good, $"Myth, open to all sides\n{Gift(Sim.Camps[here].Kind)}\n{HowTo}", Sim.Camps[here].At);
+        else if (Sim.Coming >= 0) One(kinds[Sim.Coming], Countdown(Sim.ComingIn), Fair, $"Myth, arriving at the marked place\n{Gift(Sim.Coming)}\n{HowTo}", Sim.ComingAt);
+        else if (!main.Learning && Sim.ComingIn is > 0 and < int.MaxValue / 2)
         {
             Rect2 at = PetBox(x, y, "pets/box_big_small", Countdown(Sim.ComingIn), Text, dark: true);
-            if (Hover(at)) PointBelow(new Tip("Next giant pet", $"{string.Join(", ", Sim.GiantKinds.Select(k => kinds[k].Name))}\nAnnounced {main.Data.Pets.Notice / GameSim.TicksPerSecond} s before it arrives"), at);
+            if (Hover(at)) PointBelow(new Tip("Next Myth", $"{string.Join(", ", Sim.GiantKinds.Select(k => kinds[k].Name))}\nAnnounced {main.Data.Pets.Notice / GameSim.TicksPerSecond} s before it arrives"), at);
             x += Slot + 2;
         }
         return x;
@@ -169,8 +169,8 @@ public partial class Console
         var panel = new Rect2(3, y, n * 31 + 19, 55);
         Frame(_look + "_screen", panel);
         _petAreas.Add(panel);
-        Write("PETS IN THIS MATCH", panel.Position.X + 6, y + 6, Fair);
-        Write("GIANTS", panel.Position.X + 13 + Sim.SmallKinds.Count * 31, y + 6, Fair);
+        Write("FAMILIARS", panel.Position.X + 6, y + 6, Fair);
+        Write("MYTHS", panel.Position.X + 13 + Sim.SmallKinds.Count * 31, y + 6, Fair);
         float x = panel.Position.X + 6;
         foreach (List<int> group in new[] { Sim.SmallKinds, Sim.GiantKinds })
         {
@@ -187,15 +187,15 @@ public partial class Console
         }
     }
 
-    /// <summary>All of them with what they give, small ones on the left and giants on the right.</summary>
+    /// <summary>All of them with what they give, Familiars on the left and Myths on the right.</summary>
     private void WholeList()
     {
         Rect2 panel = ListArea;
         float half = panel.Size.X / 2;
         Frame(_look + "_screen", panel);
         _petAreas.Add(panel);
-        Column(3, "NEAR EVERY BASE", $"every {main.Data.Pets.Every / GameSim.TicksPerSecond / 60} min", Sim.SmallKinds, Sim.NextSmall);
-        Column(3 + half, "GIANTS", "point at one for its skills", Sim.GiantKinds, Sim.Coming);
+        Column(3, "FAMILIARS", $"near every base, every {main.Data.Pets.Every / GameSim.TicksPerSecond / 60} min", Sim.SmallKinds, Sim.NextSmall);
+        Column(3 + half, "MYTHS", "point at one for its skills", Sim.GiantKinds, Sim.Coming);
 
         void Column(float left, string title, string when, List<int> list, int next)
         {

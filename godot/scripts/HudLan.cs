@@ -85,11 +85,11 @@ public partial class Hud
         _talk.Visible = !_overlay.Visible;
         (string Who, string Text, ulong At)[] lines = main.Lan == null ? [] : [.. main.Talk.Where(t => now - t.At < Shown && t.At >= _since).TakeLast(Lines)];
         while (_talk.GetChildCount() > lines.Length) { Node old = _talk.GetChild(0); _talk.RemoveChild(old); old.QueueFree(); }
-        while (_talk.GetChildCount() < lines.Length) { Label l = Ui.Text("", 1, Colors.White); l.AddThemeColorOverride("font_outline_color", Ui.Ink); l.AddThemeConstantOverride("outline_size", 2); _talk.AddChild(l); }
+        while (_talk.GetChildCount() < lines.Length) { Label l = Ui.Text("", 1, Colors.White); l.AutoTranslateMode = AutoTranslateModeEnum.Disabled; l.AddThemeColorOverride("font_outline_color", Ui.Ink); l.AddThemeConstantOverride("outline_size", 2); _talk.AddChild(l); }
         for (int i = 0; i < lines.Length; i++)
         {
             var l = (Label)_talk.GetChild(i);
-            string text = Ui.Broken(lines[i].Who == "" ? lines[i].Text : $"{lines[i].Who}: {lines[i].Text}", 330);
+            string text = Ui.BrokenRaw(lines[i].Who == "" ? Speech.In(lines[i].Text) : $"{lines[i].Who}: {lines[i].Text}", 330);
             if (l.Text != text) l.Text = text;
             l.Modulate = new Color(lines[i].Who == "" ? Ui.Gold : Colors.White, Mathf.Clamp((Shown - (now - lines[i].At)) / 1000f, 0, 1));
         }
@@ -175,7 +175,7 @@ public partial class NameList(Main main) : Control
             Color c = Ui.Sides[main.SideOf(p.Id)];
             DrawRect(new Rect2(4, y + 1, 7, 7), p.Defeated ? c.Darkened(0.6f) : c);
             string name = main.Match.Computers.ElementAtOrDefault(p.Id) != null ? main.Match.Start.Levels[p.Id] >= 0 ? $"computer, {(AiLevel)main.Match.Start.Levels[p.Id]}".ToLowerInvariant() : $"({main.NameOf(p.Id)})" : main.NameOf(p.Id);
-            DrawString(Ui.Theme.DefaultFont, new Vector2(15, y + 8), name, HorizontalAlignment.Left, Wide - 18, 10, p.Defeated ? Ui.Dim.Darkened(0.4f) : p.Id == main.Human ? Colors.White : Ui.Dim);
+            DrawString(Ui.Theme.DefaultFont, new Vector2(15, y + 8), p.Id < main.Match.Computers.Length && main.Match.Computers[p.Id] != null ? Speech.In(name) : name, HorizontalAlignment.Left, Wide - 18, 10, p.Defeated ? Ui.Dim.Darkened(0.4f) : p.Id == main.Human ? Colors.White : Ui.Dim);
             if (p.Defeated) DrawLine(new Vector2(14, y + 4.5f), new Vector2(Wide - 6, y + 4.5f), Ui.Dim, 1);
         }
     }

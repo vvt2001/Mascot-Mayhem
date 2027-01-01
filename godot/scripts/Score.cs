@@ -34,6 +34,7 @@ public partial class Score(Main main) : Control
         Font font = Ui.Theme.DefaultFont;
         void Write(string text, float x, float y, float width, Color color, HorizontalAlignment align = HorizontalAlignment.Right)
         {
+            text = Speech.In(text);
             DrawString(font, new Vector2(x + 1, y + 9), text, align, width, 10, Ui.Ink);
             DrawString(font, new Vector2(x, y + 8), text, align, width, 10, color);
         }
@@ -43,7 +44,7 @@ public partial class Score(Main main) : Control
             DrawRect(new Rect2(At(from) + 4, 0, At(to - 1) + Wide - At(from) - 4, Size.Y), new Color(Ui.Ink, 0.45f));
             Write(group, At(from) + 4, 3, At(to - 1) + Wide - At(from) - 4, Ui.Gold, HorizontalAlignment.Center);
         }
-        for (int i = 0; i < Heads.Length; i++) Write(Heads[i], At(i), 16, Wide - 4, Ui.Dim);
+        for (int i = 0; i < Heads.Length; i++) Write(Heads[i] == "LOST" ? "LOST IN BATTLE" : Heads[i], At(i), 16, Wide - 4, Ui.Dim);
         for (int i = 0; i < 2; i++) DrawTexture(_icons[i], new Vector2(At(6 + i) + Wide - 4 - _icons[i].GetWidth(), 14));
 
         float y = Head;

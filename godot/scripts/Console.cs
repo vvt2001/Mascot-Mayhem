@@ -22,7 +22,7 @@ public partial class Console(Main main) : Control
 
     private readonly Dictionary<string, Texture2D> _textures = [];
     private readonly Dictionary<string, StyleBoxTexture> _frames = [];
-    private Font _font = null!;
+    private static Font Letters => Ui.Theme.DefaultFont;
     private Minimap _minimap = null!;
     private string _look = "advent";
     private List<Entity> _selected = [];
@@ -75,7 +75,6 @@ public partial class Console(Main main) : Control
     public override void _Ready()
     {
         Ui.Cover(this);
-        _font = Ui.Theme.DefaultFont;
         _look = main.Data.Factions[Sim.Players[main.Human].Faction].Id;
         AddChild(_minimap = new Minimap(main) { Size = new Vector2(Minimap.Pixels, Minimap.Pixels) });
         MouseExited += () => _down = -1;
@@ -129,20 +128,23 @@ public partial class Console(Main main) : Control
         DrawStyleBox(s, at);
     }
 
-    /// <summary>One line. y is the top of the letters.</summary>
-    private void Write(string text, float x, float y, Color color, float width = -1, HorizontalAlignment align = HorizontalAlignment.Left, int size = 1)
+    /// <summary>One line, in the language of the player. y is the top of the letters.</summary>
+    private void Write(string text, float x, float y, Color color, float width = -1, HorizontalAlignment align = HorizontalAlignment.Left, int size = 1) => Put(Speech.In(text), x, y, color, width, align, size);
+
+    /// <summary>The same for what is in that language already, such as a part of a longer text.</summary>
+    private void Put(string text, float x, float y, Color color, float width = -1, HorizontalAlignment align = HorizontalAlignment.Left, int size = 1)
     {
         x = Mathf.Round(x); y = Mathf.Round(y);
-        DrawString(_font, new Vector2(x + size, y + size + 8 * size), text, align, width, 10 * size, Ui.Ink);
-        DrawString(_font, new Vector2(x, y + 8 * size), text, align, width, 10 * size, color);
+        DrawString(Letters, new Vector2(x + size, y + size + 8 * size), text, align, width, 10 * size, Ui.Ink);
+        DrawString(Letters, new Vector2(x, y + 8 * size), text, align, width, 10 * size, color);
     }
 
-    private float Wide(string text) => _font.GetStringSize(text, HorizontalAlignment.Left, -1, 10).X;
+    private static float Wide(string text) => Letters.GetStringSize(text, HorizontalAlignment.Left, -1, 10).X;
 
     private List<string> Wrap(string text, float width)
     {
         var lines = new List<string>();
-        foreach (string part in text.Split('\n'))
+        foreach (string part in Speech.In(text).Split('\n'))
         {
             string line = "";
             foreach (string word in part.Split(' '))
@@ -158,8 +160,8 @@ public partial class Console(Main main) : Control
     /// <summary>The same with every word that can be explained in the colour for that.</summary>
     private void WriteLit(string text, float x, float y, Color color)
     {
-        Write(text, x, y, color);
-        foreach ((int from, int length, _) in Words.Spots(text)) Write(text.Substring(from, length), x + Wide(text[..from]), y, Words.Lit);
+        Put(text, x, y, color);
+        foreach ((int from, int length, _) in Words.Spots(text)) Put(text.Substring(from, length), x + Wide(text[..from]), y, Words.Lit);
     }
 
     private void Bar(Rect2 at, float part, Color color)
@@ -240,7 +242,7 @@ public partial class Console(Main main) : Control
     {
         const int pad = 6;
         List<string> lines = Wrap(Words.About(w, main.Data, Faction), WordWidth - pad * 2);
-        float height = pad * 2 + 10 + lines.Count * 10;
+        float height = pad * 2 + 10 + lines.Count * Ui.Pitch;
         if (up) corner.Y -= height;
         if (corner.Y < 1) return 0;
         Explained.Add(w);
@@ -248,7 +250,7 @@ public partial class Console(Main main) : Control
         Frame(_look + "_screen", new Rect2(corner, WordWidth, height));
         float x = corner.X + pad, y = corner.Y + pad - 1;
         Write(w.Name, x, y, Words.Lit);
-        for (int i = 0; i < lines.Count; i++) Write(lines[i], x, y + 11 + i * 10, Text);
+        for (int i = 0; i < lines.Count; i++) Put(lines[i], x, y + 1 + (i + 1) * Ui.Pitch, Text);
         return height;
     }
 
@@ -293,14 +295,14 @@ public partial class Console(Main main) : Control
     private void ShowTip(Tip t)
     {
         const int pad = 6;
-        string title = t.Key == "" ? t.Title : $"{t.Title}  [{t.Key}]";
+        string title = Speech.In(t.Title) + (t.Key == "" ? "" : $"  [{t.Key}]");
         List<string> lines = t.Body == "" ? [] : Wrap(t.Body, 196);
         bool priced = t.Cost + t.Gas + t.Energy > 0;
-        float width = Mathf.Max(priced ? 120 : 0, Mathf.Max(Wide(title), lines.Count == 0 ? 0 : lines.Max(Wide))) + pad * 2, height = pad * 2 + 9 + (priced ? 16 : 0) + (lines.Count > 0 ? lines.Count * 10 + 3 : 0);
+        float width = Mathf.Max(priced ? 120 : 0, Mathf.Max(Wide(title), lines.Count == 0 ? 0 : lines.Max(Wide))) + pad * 2, height = pad * 2 + 9 + (priced ? 16 : 0) + (lines.Count > 0 ? lines.Count * Ui.Pitch + 3 : 0);
         Vector2 at = new Vector2(Mathf.Clamp(_tipAt.X - (_tipBelow ? 0 : width), 2, Size.X - width - 2), _tipAt.Y - (_tipBelow ? 0 : height)).Round();
         Frame(_look + "_screen", new Rect2(at, width, height));
         float x = at.X + pad, y = at.Y + pad - 1;
-        Write(title, x, y, Fair);
+        Put(title, x, y, Fair);
         y += 11;
         if (priced)
         {
@@ -310,8 +312,8 @@ public partial class Console(Main main) : Control
             y += 16;
         }
         y += 2;
-        for (int i = 0; i < lines.Count; i++, y += 10) WriteLit(lines[i], x, y, t.Warn && i == 0 ? Poor : Text);
-        Explain($"{t.Title}\n{t.Body}\n{(t.Cost > 0 ? "Penlight " : "")}{(t.Gas > 0 ? "Kirameki " : "")}{(t.Energy > 0 ? "Energy" : "")}", new Rect2(at, width, height));
+        for (int i = 0; i < lines.Count; i++, y += Ui.Pitch) WriteLit(lines[i], x, y, t.Warn && i == 0 ? Poor : Text);
+        Explain($"{Speech.In(t.Title)}\n{Speech.In(t.Body)}\n{(t.Cost > 0 ? "Penlight " : "")}{(t.Gas > 0 ? "Kirameki " : "")}{(t.Energy > 0 ? Speech.In("Energy") : "")}", new Rect2(at, width, height));
 
         void Price(string icon, int n, Color c)
         {
@@ -359,7 +361,7 @@ public partial class Console(Main main) : Control
         Write(e.Def.Name, x, y, Text, width, HorizontalAlignment.Center);
         y += 14;
         if (own && !e.Unpowered && Work(e) is { } work) { Production(e, work, x, y, width); return; }
-        foreach (string line in Status(e, own).SelectMany(l => Wrap(l, width)).Take(5)) { Write(line, x, y, Ui.Dim, width, HorizontalAlignment.Center); y += 10; }
+        foreach (string line in Status(e, own).SelectMany(l => Wrap(l, width)).Take(5)) { Put(line, x, y, Ui.Dim, width, HorizontalAlignment.Center); y += Ui.Pitch == 10 ? 10 : 11; }
         if (own && Sim.Seats(e) > 0 && e.Complete) Passengers(e, x, room.End.Y - 30, width);
         else if (e.Owner >= 0) Boxes(e, x, room.End.Y - 30, width);
     }

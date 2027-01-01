@@ -15,11 +15,11 @@ public sealed partial class SelfTest(Main main)
     private int _failed;
 
     /// <summary>lan: "host" or "join" for the test with two games, see LanTest.cs.</summary>
-    public async Task Run(string lan = "")
+    public async Task Run(string lan = "", int course = 0)
     {
         var errors = new Errors();
         OS.AddLogger(errors);
-        try { await (lan != "" ? Together(lan == "host") : main.Hud == null ? Settings.OwnsWindow ? Screens() : Lesson() : main.Sim.WithPets ? Pets() : main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
+        try { await (lan != "" ? Together(lan == "host") : course > 0 ? Course(course) : main.Hud == null ? Settings.OwnsWindow ? Screens() : Lesson() : main.Sim.WithPets ? Pets() : main.Sim.Players[0].Faction == 2 ? Promise() : Steps()); }
         catch (Exception e) { _failed++; GD.PrintErr(e); }
         OS.RemoveLogger(errors);
         Check(errors.Count == 0, $"no errors in the log ({errors.Count}) {errors.First}");
@@ -746,6 +746,10 @@ public sealed partial class SelfTest(Main main)
                 .Select(c => (c is Button b ? b.Text : ((Label)c).Text, c.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, c.Size), c))];
             var window = new Rect2(Vector2.Zero, main.Control.Size);
             string outside = string.Join(", ", all.Where(a => !window.Encloses(a.At) || all.Any(b => b.It is Button && b.It.IsAncestorOf(a.It) && !b.At.Encloses(a.At))).Select(a => $"{a.Name} {a.At}")), over = string.Join(", ", all.SelectMany((a, i) => all.Skip(i + 1).Where(b => a.At.Grow(-1).Intersects(b.At.Grow(-1)) && !a.It.IsAncestorOf(b.It) && !b.It.IsAncestorOf(a.It)).Select(b => $"{a.Name} {a.At} on {b.Name} {b.At}")));
+            string cut = string.Join(", ", Shown().OfType<Label>().Where(l => l.ClipText && l.Text != "" && l.GetThemeFont("font").GetStringSize(Speech.In(l.Text), HorizontalAlignment.Left, -1, l.GetThemeFontSize("font_size")).X > l.Size.X).Select(l => l.Text));
+            if (cut != "") GD.Print($"cut: {cut}");
+            string covered = string.Join(", ", Shown().OfType<Button>().Where(b => b.Text is not ("" or "OK") && b.GetChildCount() > 0 && b.GetChild(0) is TextureRect && Ui.Before(b) < Ui.LightRoom).Select(b => $"{b.Atr(b.Text)} {Ui.Before(b)}"));
+            Check(covered == "", $"{what}: the penlight has room next to the words {covered}");
             Check(all.Length > 2 && outside == "" && over == "", $"{what}: everything has its place{(outside != "" ? "; outside: " + outside : "")}{(over != "" ? "; " + over : "")}");
         }
     }
@@ -842,7 +846,10 @@ public sealed partial class SelfTest(Main main)
         main.Hud.PointAt("");
         await Press(Key.Escape);
         string In(string text) => string.Join(' ', Words.In(text).Select(w => w.Name));
-        Check(In("Lookout: reveals hidden units") == "Lookout Hidden" && In("Needs power from a Hope Crystal nearby") == "Power" && In("+50 maximum energy for Bookwyrms") == "Energy" && In("Chattini Scientists learn Power Cut") == "" && In("+2 sight for Hooman Lookouts") == ""
+        if (Speech.Vietnamese) Translated();
+        if (Speech.Vietnamese) Check(In("Trinh sát: làm lộ quân tàng hình") == "Lookout Hidden" && In("Cần điện từ Hope Crystal ở gần") == "Power" && In("Ẩn dưới đất. Bị giật điện, ít giáp") == "Hidden Armor" && In("Sửa máy và công trình") == "Mascots and machines"
+            && In("Phải đặt lên Kirameki Spring. Công nhân khai thác Kirameki từ đây") == "Kirameki", "words are found where they mean what is explained, and only there");
+        else Check(In("Lookout: reveals hidden units") == "Lookout Hidden" && In("Needs power from a Hope Crystal nearby") == "Power" && In("+50 maximum energy for Bookwyrms") == "Energy" && In("Chattini Scientists learn Power Cut") == "" && In("+2 sight for Hooman Lookouts") == ""
             && In("Must be placed on a Kirameki Spring. Workers harvest Kirameki from it") == "Kirameki", "words are found where they mean what is explained, and only there");
         foreach (Word w in Words.All)
             if (w.Icon != "" && !ResourceLoader.Exists($"res://art/{w.Icon}.png") || Enumerable.Range(-1, 4).Any(f => Words.About(w, main.Data, f) is var s && (s.Contains('{') || s.Length > 150))) Check(false, $"the word {w.Name} has a picture and a text");
@@ -926,10 +933,41 @@ public sealed partial class SelfTest(Main main)
         System.IO.File.WriteAllText(file, "[display]\nwindow=\"big\"\nfull_screen=3\n[camera]\nspeed=100000\nedge_scroll=\"no\"\n[sound]\nvolume=-5\n");
         Settings.Load();
         Check(Settings.WindowSize == new Vector2I(1600, 900) && !Settings.FullScreen && Settings.ScrollSpeed == 200 && Settings.EdgeScroll, "nonsense in the file does no harm");
+
+        // The language: all of the menu at once, and it is kept
+        bool? forced = Speech.Forced;
+        if (Speech.Vietnamese) { Speech.Forced = null; Settings.Load(); main.ShowMenu("settings"); await Frames(3); }
+        string Seen(string text) => Shown().OfType<Button>().First(b => b.Text == text) is var b ? b.Atr(b.Text) : "";
+        DropDown Drop() => Shown().OfType<DropDown>().First();
+        string NoLetters() => string.Join(", ", Shown().Where(c => c is Label or Button).Select(c => (c, c.Atr(c is Label l ? l.Text : ((Button)c).Text))).Where(x => x.Item2.Any(k => k > ' ' && !x.c.GetThemeFont("font").HasChar(k))).Select(x => x.Item2));
+        await Click(Middle("English"));
+        Check(Drop().Opened && Find("English", 1) != null && Find("Tiếng Việt") is Button item && main.Control.Size is var all && item.GetGlobalRect().End is var end && end.X <= all.X && end.Y <= all.Y, "a click on the language opens a list of both");
+        Check(NoLetters() == "", $"every letter on the page is in its font ({NoLetters()})");
+        await Press(Key.Escape);
+        Check(!Drop().Opened && Lit() == "English" && Seen("BACK") == "BACK", "Esc closes the list, and the page stays");
+        await Press(Key.Enter);
+        await Press(Key.Down);
+        Check(Drop().Opened && Lit() == "Tiếng Việt", $"it works with the keys too ({Lit()})");
+        await Click(new Vector2(5, 5));
+        Check(!Drop().Opened && !Speech.Vietnamese, "a click beside the list only closes it");
+        await Click(Middle("English"));
+        await Click(Middle("Tiếng Việt"));
+        await Frames(5);
+        Check(NoLetters() == "", $"and in Vietnamese too ({NoLetters()})");
+        Check(Speech.Vietnamese && Drop() is { Opened: false, Text: "Tiếng Việt" } && Seen("BACK") == "QUAY LẠI" && Ui.Theme.DefaultFont.HasChar('ễ') && Shown().OfType<Label>().First(l => l.Text == "SETTINGS") is var title && title.Atr(title.Text) == "CÀI ĐẶT" && title.GetThemeFont("font").HasChar('ễ'), $"a click changes the language, and the page stays open ({Seen("BACK")})");
+        Settings.Load();
+        Check(Settings.Vietnamese && Speech.Vietnamese, "it is there the next time");
+        await Click(Middle("Tiếng Việt"));
+        await Click(Middle("English"));
+        await Frames(5);
+        Check(!Speech.Vietnamese && Drop().Text == "English" && Seen("BACK") == "BACK" && !Ui.Theme.DefaultFont.HasChar('ễ'), "and another click brings English back");
+        Speech.Forced = forced;
+        if (forced == true) { Settings.Load(); main.ShowMenu("settings"); await Frames(3); }
         await Press(Key.Escape);
         Check(Lit() == "PLAY", "Esc goes back to the title, where PLAY is lit");
 
         await Click(Middle("TUTORIAL"));
+        await Click(Basics());
         await Frames(3);
         main.Control.EdgeScroll = main.Running = false;
         GameSim Sim() => main.Sim;
@@ -1075,7 +1113,7 @@ public sealed partial class SelfTest(Main main)
         }
         int late = hall.TrainQueue.Count;
         await Reach(10, "three more workers are ordered");
-        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains("While you wait for your workers"), $"nobody has to wait until they are there ({late} to come)");
+        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains(Speech.Vietnamese ? "Trong lúc chờ" : "While you wait for your workers"), $"nobody has to wait until they are there ({late} to come)");
         for (int i = 0; i < 200 && Mine(e => e.Def.IsWorker).Length < 8; i++) Tick(24);
         await Seconds(0.3);
         Check(Mine(e => e.Def.IsWorker && e.Order.Type == OrderType.Gather).Length == 8 && !main.Hud.Lesson.Shown.Text.Contains("While"), "eight workers, all of them at work");
@@ -1114,7 +1152,7 @@ public sealed partial class SelfTest(Main main)
         // A site that was left alone
         main.Control.Selection.Clear();
         await Seconds(0.3);
-        Check(main.Hud.Lesson.Warning is { } lost && lost.Text.Contains(ground.Def.Name, StringComparison.OrdinalIgnoreCase) && main.Hud.Lesson.Shown.Text.Contains("almost finished"), $"it is told beside the task, which stays ({main.Hud.Lesson.Warning?.Text} {main.Hud.Lesson.Shown.Text})");
+        Check(main.Hud.Lesson.Warning is { } lost && lost.Text.Contains(ground.Def.Name, StringComparison.OrdinalIgnoreCase) && main.Hud.Lesson.Shown.Text.Contains(Speech.Vietnamese ? "sắp xong" : "almost finished"), $"it is told beside the task, which stays ({main.Hud.Lesson.Warning?.Text} {main.Hud.Lesson.Shown.Text})");
         foreach (Vector2I size in (Vector2I[])[new(1280, 720), new(1600, 900)])
         {
             main.GetWindow().Size = size;
@@ -1161,7 +1199,7 @@ public sealed partial class SelfTest(Main main)
         }
         late = ground.TrainQueue.Count;
         await Reach(15, "five more are ordered");
-        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains("While you wait for the others"), $"the key for the army comes while {late} are on their way");
+        Check(late > 0 && main.Hud.Lesson.Shown.Text.Contains(Speech.Vietnamese ? "Trong lúc chờ" : "While you wait for the others"), $"the key for the army comes while {late} are on their way");
 
         // Put away and taken up again
         await Press(Key.F5);
@@ -1237,6 +1275,8 @@ public sealed partial class SelfTest(Main main)
 
         // What the last page of the tutorial offers
         await Click(Middle("TUTORIAL"));
+        Check(Tutorial.IsFinished(0), "the victory has left a tick in the list of lessons");
+        await Click(Basics());
         await Frames(3);
         main.Running = false;
         await Click(Middle("NEXT"));
@@ -1256,6 +1296,8 @@ public sealed partial class SelfTest(Main main)
         await Click(Middle("PLAY A REAL MATCH"));
         await Frames(3);
         Check(Main.Level == AiLevel.Easy && Shown().OfType<Label>().Any(l => l.Text == "CHOOSE A MAP"), "PLAY A REAL MATCH leads to the maps, with the level set to EASY");
+
+        Vector2 Basics() => Shown().OfType<Label>().First(l => l.Text == "New to real-time strategy? Start here") is var b ? b.GetGlobalTransformWithCanvas() * (b.Size / 2) : default;
 
         async Task Seconds(double s) { ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); while (Time.GetTicksMsec() < end) await Frames(1); }
 

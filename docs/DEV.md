@@ -14,7 +14,7 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/art/buildings`: the pictures of buildings and resources, also made by `art-src/unit-models`: the frames of a loop, then 3 frames of construction.
 - `art-src/unit-models`: the 3D models. Units are in `Mascots.cs` (after the reference pictures), `MascotVariants.cs` (variants), `PromiseMascots.cs` and `PromiseMascots2.cs` (Promise); buildings in `Buildings.cs`, `TechBuildings.cs` and `PromiseBuildings.cs`. Change them, then run the command below. `Render.cs` turns 3D into pixels.
 - `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetHelpers.cs`: what their skills need besides (bubble, lost soul, arms, egg, Bloop without its bubble). The arms of Takodachi always come out of a gate into the void that hangs in the air (`VoidGate`), never out of the ground: when it strikes, one gate opens under the target, the arms rise out of it and its halo shines white (`Kind.Veil`: the void in that gate is see-through, so that the target stays visible); every arm of its skills and of its gift has a gate of its own. `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. `Shape.Bubbles` are see-through and laid over the finished picture (Bloop). A pet that shoots (Geow, Bloop) has `muzzle` in its JSON file: where the shot leaves, for each direction. Open `pet-preview/index.html` in a browser to see them move.
-- `src/Game.Sim/Sim.Pets.cs`: the rules for pets, `Sim.Skills.cs`: the skills of the giants, see Pets below. `SimpleAi.Pets.cs` and `SimpleAi.Skills.cs`: how the computer hunts them and gets out of the way. The numbers are under `pets` in `game.json`.
+- `src/Game.Sim/Sim.Pets.cs`: the rules for pets, `Sim.Skills.cs`: the skills of the giants, see Creatures below. `SimpleAi.Pets.cs` and `SimpleAi.Skills.cs`: how the computer hunts them and gets out of the way. The numbers are under `pets` in `game.json`.
 - `godot/scripts/PetView.cs`: pets, gift boxes and what a gift looks like on units. `SkillView.cs`: the signs on the ground (`shaders/spread.gdshader` draws them) and what a skill does to the picture. `PetBoard.cs`: the list behind `F1`. `PetTest.cs`: their part of the self-test. `godot/art/pets`: their pictures.
 - `godot/art/env`: pixel art of the landscape, drawn by `python art-src/make_environment_art.py`. Change colours or shapes in that file and run it again.
 - `godot/art/ui`: the pixel font, frames of buttons and panels, drawn by `python art-src/ui/make_ui.py`. `art-src/logos` draws the title of the game (`logo.png`, in `Title.cs`) and the logos of the factions (`logo_advent.png` and so on, in `Factions.cs`), the latter after the pictures in `ref images/faction title logo`.
@@ -31,6 +31,7 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `src/Game.Sim/Match.cs`, `MatchFile.cs`, `Snapshot.cs`: a match with its record of orders, the files of saved games and replays, and how the whole state of a match is packed. `godot/scripts/Archive.cs`, `ArchivePage.cs`, `ReplayBar.cs`: storing the files, the page that lists them, the time line of a replay.
 - `godot/scripts/Menu.cs`, `Ui.cs`, `Backdrop.cs`: the main menu, the building blocks of the pixel interface, and the battle behind the menu. `Ui.Keys("Ctrl + 1")` and `Ui.Keys("A then @left")` make pictures of keys and of the mouse.
 - `godot/scripts/Settings.cs`: what the player can set, the page for it and the file it is kept in. `Score.cs`: the table at the end of a match; the numbers are counted in `Player.Done` (`Tally` in `src/Game.Sim/Entity.cs`). `Tutorial.cs`: the tasks of the tutorial, each with its text, what the arrow points at and when it is done.
+- `godot/scripts/Speech.cs`: the Vietnamese translation, from `godot/data/vi.json`. `SpeechTest.cs`: its part of the self-test. See Languages below.
 - `godot/scripts/Journal.cs`: the log of each run, see Log below. `Storm.cs`: random matches with random clicks and keys, to find errors of the picture and the console. `src/Game.Bench/Storm.cs` does the same for the rules alone, and `Monkey.cs` is the senseless player of both.
 - `godot/scripts/Lan.cs`: where the network meets the game. `LanPage.cs`: the list of open games and the room. `HudLan.cs`: names, chat, pause and the menu during a match with others. `LanTest.cs`: the test with two games, and random matches over the network.
 - `src/Game.Sim/MapData.cs`: the layout of the maps (`CreateLadder` is Duet, then `CreateQuartet` and `CreateGrandLive`): levels of ground, ramps, mines, lakes, groves. Only one corner is drawn, the rest follows by symmetry.
@@ -121,7 +122,7 @@ godot_console --headless --path . -- --storm=60 --lan=host --seed=1 --guests=1
 godot_console --headless --path . -- --storm=60 --lan=join --seed=100
 ```
 
-`--menu=lan` and `--menu=room` with `--shot` make pictures of the two pages, `--lan` and `--lan=menu` of a match with a pause.
+`--menu=settings --drop` with `--shot` makes a picture of the open list of languages. `--menu=lan` and `--menu=room` with `--shot` make pictures of the two pages, `--lan` and `--lan=menu` of a match with a pause.
 
 ## Version
 
@@ -143,20 +144,32 @@ The number is `config/version` in `godot/project.godot`; the main menu shows it 
 
 ## Texts
 
-All texts in the game are English and follow these rules. Names and descriptions are in `game.json` (`name`, `tip`, for the skills of giants also `counter`), everything else stands where it is shown.
+All texts in the code and in `game.json` are English and follow these rules. Vietnamese is a translation on top, see [Languages](#languages). Names and descriptions are in `game.json` (`name`, `tip`, for the skills of giants also `counter`), everything else stands where it is shown.
 
 - **Voice**: that of the interface of a strategy game: short, direct, with the words of the genre, no jokes and no cheering. The mascots are in the names and in what units do ("Slow baker. Its Fresh Buns run to ground units ..."), not in the grammar of messages.
 - **Say what the player needs**: numbers instead of "more" or "farther", and the time a thing lasts. The numbers in `tip` are written by hand: change them together with the values next to them.
 - **Forms**: an upgrade says what it adds ("+2 sight for Brat Pilots") or what somebody learns ("Pages learn Sticky Ink: slows units ..."). An ability says what it does ("Drains ..."). A unit says what it is for, and what it cannot do. Tooltips and labels have no full stop at the end, messages of several sentences and the tutorial do.
-- **One name for each thing**: select (units), target (for an ability), minimap, camera, control group or group number, rally point, ground units and air units, friendly units, main building, cost, refund, lobby, host, build (version). Stunned, hidden, burrowed, cloaked. Pets are beaten, buildings destroyed, units fall. Giant pets have skills, units have abilities.
-- **Words with a box** (`Words.cs`) are found by their spelling: Splash with a capital letter, "needs power", "no power", "gives power", Lookout, Hidden.
+- **One name for each thing**: select (units), target (for an ability), minimap, camera, control group or group number, rally point, ground units and air units, friendly units, main building, cost, refund, lobby, host, build (version). Stunned, hidden, burrowed, cloaked. Familiar and Myth, always with a capital letter, and creatures for both, never "pet" or "giant". Creatures are beaten, buildings destroyed, units fall. Myths have skills, units have abilities.
+- **Words with a box** (`Words.cs`) are found by their spelling: Splash with a capital letter, "needs power", "no power", "gives power", Lookout, Hidden, Familiar, Myth.
 - **Never** names of StarCraft, and not the two damage types of Brood War: a weapon says "Best against large units".
 - Tests quote some texts: look for the old one in `SelfTest.cs`, `PetTest.cs`, `LanTest.cs` and `LanTests.cs` when you change it. A change in `game.json`, even of a text, changes the number of the rules, so older saved games and replays cannot be opened and players in a network need the same build.
+
+## Languages
+
+LANGUAGE in SETTINGS: English, which is the default, or Vietnamese. It belongs to the player, not to the match: in a network each player has their own, and it touches neither the rules nor saved games.
+
+- `godot/data/vi.json` holds the English text and its Vietnamese one. `{0}`, `{1}` stand for what the game fills in, `*...*` for coloured words, and both must be there on both sides. Edit the file by hand.
+- `Speech.In(text)` looks a text up: first the whole text, then the entries with `{0}`, then its parts at line breaks, double spaces and the first colon. What is not in the file stays English. Labels and buttons are translated on their own, so their `.Text` stays English; texts that the game draws or breaks into lines itself go through `Speech.In` or `Ui.Broken`.
+- **Names stay English**: units, buildings, creatures, abilities, upgrades, gifts and resources, and the words Familiar and Myth. What people write in the chat is never translated (`Ui.BrokenRaw`).
+- **Words**: supply *dân số*, Lookout *trinh sát*, hidden *tàng hình*, burrowed *ẩn dưới đất*, shield *khiên*, armor *giáp*, energy *năng lượng*, Splash *sát thương lan*, power *điện*, add-on *nhà phụ*, rally point *điểm tập kết*, worker *công nhân*, caster *quân phép*, creature *sinh vật*, match *trận*, host *chủ phòng*.
+- The letters are in `pixel_font_vi.png`, drawn by `art-src/ui/make_ui.py`. They are two pixels higher than the English ones, so a text has to fit with fewer lines.
+- `--lang=vi` or `--lang=en` starts the game in that language without changing the setting. `--missing=file` writes down every text that has no translation: run the self-tests with both after a change of texts. `SpeechTest.cs` also goes through texts that are rarely seen.
 
 ## Settings
 
 SETTINGS in the main menu or while paused. Every change works at once and is kept in `settings.cfg`, next to the saved games.
 
+- **Language**: English or Vietnamese, see [Languages](#languages). A list that opens with a click (`DropDown.cs`); it always uses the font with Vietnamese marks.
 - **Sound**: off, 25, 50, 75 or 100.
 - **Screen**: full screen, or a window of a size that fits on the screen. `F11` or `Alt` + `Enter` switches between the two at any time. In full screen the mouse cannot leave the game, so that the edges work with a second monitor too.
 - **Camera speed**: how fast the arrow keys and the edges move the camera.
@@ -165,7 +178,18 @@ SETTINGS in the main menu or while paused. Every change works at once and is kep
 
 ## Tutorial
 
-TUTORIAL in the main menu: a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 17 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+TUTORIAL in the main menu opens a list of five lessons in three parts, in any order: BASICS, FACTIONS (ADVENT, JUSTICE and PROMISE) and CREATURES. A finished one has a tick (`tutorial/done` in the settings, one bit for each).
+
+**BASICS** is a match on Duet as Justice against an opponent that only builds an Abyss Cave and four Ruffians. A panel gives 17 tasks, one after another, and an arrow points at the right place, for an attack together with a red circle on the minimap; SKIP goes on without doing it, and BACK shows the task before once more: if that is done already, it stays until NEXT. A task is done when everything on its list is; dim rows without a tick are only hints. The keys are pictures, and the text beside them says what they do, not what to press. A building that its worker has left gets a small box of its own at the right edge and an orange arrow, in every task. The first six are for people who have never played such a game: what it is about, moving the view, the minimap, left click, right click, several units at once. Every task has a list of what to press, with pictures of the keys and the mouse, and ticks off what has been done. Coloured words show what they mean when the mouse is on them. It follows the faction data, so names, prices and keys in the text are always those of the game. It can be saved and loaded like any match and goes on at the same task.
+
+**The other four** (`Lessons.cs`, `LessonSteps.cs`) are for people who know the basics. They begin with a base that stands already and plenty of resources, and nobody attacks it by itself. Buildings, units and upgrades are finished 3 times as fast as in a match.
+
+- **Economy and buildings** are shown row by row, as in BASICS.
+- **Units are taught by trials** (`Trials.cs`): two sentences about what a unit can do, units to use, a real situation and a goal. Any way that reaches the goal counts. The enemy waits until the player gives the first order, or for one minute. Whoever loses gets new units after 4 seconds and a hint. The hint also comes after 45 seconds without progress, or with the button HINT. Afterwards one sentence says why it worked.
+- Every trial can be won in the way of its hint, and nearly all are lost by just attacking. `Trials.cs` does not need Godot, so a small console program can try out other numbers.
+- A lesson that was saved begins its current task again. Lessons leave no replays, because they put units on the map that no order has made.
+- CREATURES: they come only when a task needs them, and its Bloop has 3000 health instead of 5000.
+- Self-tests: `-- --selftest --tutorial --course=1` (Advent), `2` (Justice), `3` (Promise), `4` (pets). They press only what the rows say and click where the arrow points.
 
 ## End of a match
 
@@ -187,15 +211,17 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 - The files are in `%APPDATA%\Godot\app_userdata\Mascot Mayhem- Pet Party`, folders `saves` and `replays` (the button OPEN FOLDER goes there). The folder has the former name of this version, so that nobody loses anything and version 0.9 keeps its own; `custom_user_dir_name` in `project.godot` says which one it is.
 - Saved games and replays work only with the version of the game that made them. After any change of `game.json` or of a file in `src/Game.Sim`, older ones are still listed but cannot be opened.
 
-## Pets
+## Creatures
 
-- **Who comes**: every match draws 4 of the 11 small pets (2 that suit the beginning, 2 of the later ones) and 3 of the 5 giants. Small ones: the first at 3:00, then every 3 minutes, the same pet at the mirrored place for everybody, 600 health. Giants: the first at 7:00, the next 4 minutes after the last was beaten, announced 40 seconds before, 5000 health.
+The small ones are called **Familiars** in the game, the giant ones **Myths**, all together creatures. In the code, in `game.json` and in the options of the commands they are still pets, small and giant.
+
+- **Who comes**: every match draws 4 of the 11 Familiars (2 that suit the beginning, 2 of the later ones) and 3 of the 5 Myths. Familiars: the first at 3:00, then every 3 minutes, the same creature at the mirrored place for everybody, 600 health. Myths: the first at 7:00, the next 4 minutes after the last was beaten, announced 40 seconds before, 5000 health.
 - **Fighting**: they sleep until they are attacked, and only on an explicit order. They strike back at that side alone, follow for at most 8 cells, then go back to sleep and heal. One blow takes at most 100 health, so that a single shot of a big gun does not end it. Geow (a laser) and Bloop (waves) reach 4 cells, all the others have to come close.
-- **Skills of the giants**: one about every 9 seconds, never the same twice in a row, and always with a sign on the ground 1 to 2 seconds before. They touch only the sides that attack the giant. The fourth comes once, below 40 % health (the egg of Kotori when its health is gone). A strong blow of the giant itself does 10 damage.
-- **The box** stays for 60 seconds. The first side to touch it has the gift, a giant's box opens after 3 seconds of standing there alone. In teams everybody has it.
+- **Skills of the Myths**: one about every 9 seconds, never the same twice in a row, and always with a sign on the ground 1 to 2 seconds before. They touch only the sides that attack the Myth. The fourth comes once, below 40 % health (the egg of Kotori when its health is gone). A strong blow of the Myth itself does 10 damage.
+- **The box** stays for 60 seconds. The first side to touch it has the gift, a Myth's box opens after 3 seconds of standing there alone. In teams everybody has it.
 - **Gifts** are percentages and count for units, not for buildings (Nemu also mends buildings). Lasting ones count once. Everybody sees who has what.
 
-| Pet | Gift | What it does |
+| Creature | Gift | What it does |
 |---|---|---|
 | Mr. Squeaks | Secret Stash | 200 Penlight at once |
 | Boros | Shed Skin | all units get back 40 % of their health and shield at once |
@@ -214,7 +240,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 | **Takodachi** | Call of the Ancient One | once: tentacles for 20 s, in sight of one's own side and away from buildings |
 | **Death-sensei** | Last Lesson | 2 min: enemies below 8 % health fall at once |
 
-| Giant | Skill | What it does | What helps |
+| Myth | Skill | What it does | What helps |
 |---|---|---|---|
 | **Bloop** | Tidal Wave | a wave 3 cells wide rolls 8 cells ahead: 25 damage, carries units back | step out of its lane |
 | | Bubble Trap | 3 units float for 3 s: they cannot fight, nothing hurts them | leave the circles, shoot the bubbles (60 health) |
@@ -237,7 +263,7 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 | | Lost Souls | up to 6 units that fell here rise for 10 s | hit many at once |
 | | Final Exam (last) | 40 damage within 6 cells except in 2 bright circles, 2 s of warning | run into the light |
 
-How much the first giant decides, in 236 matches of equal factions: whoever takes it wins 67 of 100. With gifts that do nothing it is 56, because the stronger side gets there first anyway.
+How much the first Myth decides, in 236 matches of equal factions: whoever takes it wins 67 of 100. With gifts that do nothing it is 56, because the stronger side gets there first anyway.
 
 ## Log
 

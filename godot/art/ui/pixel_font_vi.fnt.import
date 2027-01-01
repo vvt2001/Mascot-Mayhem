@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://bf5m0q1jqswfp"
+path="res://.godot/imported/pixel_font_vi.fnt-8fefa82b1eb6e21c53a78bc1e0bfe730.fontdata"
+
+[deps]
+
+source_file="res://art/ui/pixel_font_vi.fnt"
+dest_files=["res://.godot/imported/pixel_font_vi.fnt-8fefa82b1eb6e21c53a78bc1e0bfe730.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

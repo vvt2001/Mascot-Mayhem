@@ -57,7 +57,7 @@ public partial class SearchPage(Main main, Action<string> open) : CenterContaine
         scroll.AddChild(_list = Ui.Column(2));
         _list.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _none = Ui.Text("\nLooking for games...\n\nIs your friend hosting, but the game does not appear here? Allow it\nthrough the Windows firewall on the host's computer, for private and\npublic networks. Or enter the address shown in the host's lobby.", 1, Ui.Dim);
-        _none.AddThemeConstantOverride("line_spacing", 3);
+        Ui.Airy(_none);
         _list.AddChild(_none);
 
         HBoxContainer line = Ui.Line(6);
@@ -220,6 +220,7 @@ public partial class RoomPage(Main main, Action<string> open) : CenterContainer
         talk.AddChild(chat);
         chat.AddChild(_said = Ui.Text("", 1, new Color("e6e1ff"), HorizontalAlignment.Left));
         _said.CustomMinimumSize = new Vector2(Wide, Said * 12);
+        _said.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         _said.VerticalAlignment = VerticalAlignment.Bottom;
         chat.AddChild(_line = new LineEdit { MaxLength = Wire.TextLength, PlaceholderText = "Message to all players", CustomMinimumSize = new Vector2(Wide, 20), KeepEditingOnTextSubmit = true });
         Hud.Fold(_line);
@@ -329,7 +330,7 @@ public partial class RoomPage(Main main, Action<string> open) : CenterContainer
 
         if (_drawn != room.Map) { _drawn = room.Map; _picture.Texture = Minimap.Portrait(MapData.Of(room.Map)); }
         Set(_map, $"{Archive.MapName(room.Map).ToUpperInvariant()}  {MapData.PlayersOn(room.Map)}P", host);
-        Set(_pets, room.Pets ? "PETS: ON" : "PETS: OFF", host);
+        Set(_pets, room.Pets ? "CREATURES: ON" : "CREATURES: OFF", host);
         Set(_rules, room.Teams ? "TWO TEAMS" : "FREE FOR ALL", host);
         _pets.Visible = _rules.Visible = room.Seats.Length > 2;
         Set(_about, host ? _addresses == "" ? "" : $"Other players see this lobby in their\nlist, or enter the address:\n{_addresses}" : "The host chooses the map");
@@ -338,7 +339,7 @@ public partial class RoomPage(Main main, Action<string> open) : CenterContainer
         string trouble = room.Trouble;
         Set(_go, host ? "START" : me?.Ready == true ? "CANCEL READY" : "READY", host ? trouble == "" && !room.Playing : !room.Playing);
         Set(_trouble, Ui.Broken(room.Playing ? "Match in progress" : host ? trouble : me?.Ready == true ? trouble == "" ? "Waiting for the host to start" : trouble : "Choose your faction, then press READY", Side));
-        string[] lines = [.. main.Talk.TakeLast(Said + 2).SelectMany(t => Ui.Broken(t.Who == "" ? $"* {t.Text}" : $"{t.Who}: {t.Text}", Wide - 4).Split('\n')).TakeLast(Said)];
+        string[] lines = [.. main.Talk.TakeLast(Said + 2).SelectMany(t => Ui.BrokenRaw(t.Who == "" ? $"* {Speech.In(t.Text)}" : $"{t.Who}: {t.Text}", Wide - 4).Split('\n')).TakeLast(Said)];
         Set(_said, string.Join("\n", lines));
     }
 

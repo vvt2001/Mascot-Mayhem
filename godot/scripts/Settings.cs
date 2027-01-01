@@ -18,7 +18,7 @@ public static class Settings
     public static readonly int[] Speeds = [50, 75, 100, 150, 200];
 
     private static readonly ConfigFile Kept = new();
-    private static bool _full, _edge = true, _words = true;
+    private static bool _full, _edge = true, _words = true, _vietnamese;
     private static Vector2I _size = AllSizes[1];
     private static int _speed = 100;
 
@@ -35,6 +35,8 @@ public static class Settings
         _edge = Get("camera", "edge_scroll", true);
         _speed = Mathf.Clamp(Get("camera", "speed", 100), Speeds[0], Speeds[^1]);
         _words = Get("help", "words", true);
+        _vietnamese = Get("help", "language", "en") == "vi";
+        Speech.Use(Speech.Forced ?? _vietnamese);
         ApplyWindow();
     }
 
@@ -97,12 +99,17 @@ public static class Settings
 
     /// <summary>Are the words of the game explained next to the texts they are used in?</summary>
     public static bool WordHelp { get => _words; set { _words = value; Set("help", "words", value); } }
+
+    /// <summary>English otherwise.</summary>
+    public static bool Vietnamese { get => _vietnamese; set { _vietnamese = value; Set("help", "language", value ? "vi" : "en"); Speech.Use(value); } }
 }
 
 /// <summary>The settings, in the main menu and in the pause menu.</summary>
-public partial class SettingsPage(Action back) : CenterContainer
+public partial class SettingsPage(Action back, Action? again = null) : CenterContainer
 {
     private const int Width = 380, Name = 84;
+    /// <summary>The page has to be made anew when the language changes, and so has the rest of the menu.</summary>
+    private readonly Action? _again = again;
     private Control _screen = null!;
     private Vector2I[] _sizes = [];
 
@@ -121,6 +128,13 @@ public partial class SettingsPage(Action back) : CenterContainer
         VBoxContainer rows = Ui.Column(5);
         panel.AddChild(rows);
 
+        HBoxContainer language = Ui.Line(3);
+        language.Alignment = BoxContainer.AlignmentMode.Center;
+        Label title = Ui.Text("LANGUAGE", 1, Ui.Gold, HorizontalAlignment.Right);
+        title.CustomMinimumSize = new Vector2(Name, 0);
+        language.AddChild(title);
+        language.AddChild(new DropDown(["English", "Tiếng Việt"], Settings.Vietnamese ? 1 : 0, Width - 3, i => { Settings.Vietnamese = i == 1; if (_again != null) Callable.From(_again).CallDeferred(); }));
+        rows.AddChild(language);
         rows.AddChild(Ui.Choice("SOUND", [.. Array.ConvertAll(Sound.Steps, s => s == 0 ? "OFF" : $"{s}")], Array.FindIndex(Sound.Steps, s => s >= Sound.Volume), i => Sound.Volume = Sound.Steps[i], Width, Name));
         rows.AddChild(_screen = Ui.Choice("SCREEN", ["FULL", .. Array.ConvertAll(_sizes, s => $"{s.X}x{s.Y}")], Lit, i => { if (i == 0) Settings.FullScreen = true; else Settings.WindowSize = _sizes[i - 1]; }, Width, Name));
         rows.AddChild(Note("F11 switches between full screen and window at any time"));
@@ -131,12 +145,12 @@ public partial class SettingsPage(Action back) : CenterContainer
         rows.AddChild(Ui.Choice("KEYWORD TIPS", ["ON", "OFF"], Settings.WordHelp ? 0 : 1, i => Settings.WordHelp = i == 0, Width, Name));
         HBoxContainer below = Ui.Line(4);
         below.Alignment = BoxContainer.AlignmentMode.Center;
-        below.AddChild(Ui.Button("BACK", back, 110));
-        below.AddChild(Ui.Button("LOG FOLDER", Journal.Show, 110));
+        below.AddChild(Ui.Button("BACK", back, 130));
+        below.AddChild(Ui.Button("LOG FOLDER", Journal.Show, 130));
         box.AddChild(below);
     }
 
-    private static Label Note(string text) { Label l = Ui.Text(text, 1, Ui.Dim); l.AddThemeConstantOverride("line_spacing", 3); return l; }
+    private static Label Note(string text) => Ui.Airy(Ui.Text(text, 1, Ui.Dim));
 
     /// <summary>Which of the buttons for the screen is lit: the first for full screen, none for a size that is not offered here.</summary>
     private int Lit => Settings.FullScreen ? 0 : Array.IndexOf(_sizes, Settings.WindowSize) is >= 0 and var i ? i + 1 : -1;

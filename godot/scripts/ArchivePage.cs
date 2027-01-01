@@ -49,7 +49,7 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
         top.AddChild(_picture = Ui.Picture(null, 92));
         top.AddChild(_players = Ui.Column(2));
         details.AddChild(_about = Ui.Text("", 1, new Color("e6e1ff")));
-        _about.AddThemeConstantOverride("line_spacing", 3);
+        Ui.Airy(_about);
         details.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
         details.AddChild(_trouble = Ui.Text("", 1, new Color("ff9a80")));
         details.AddChild(_open = Ui.Button(replays ? "WATCH" : "LOAD", Open, 190));
@@ -73,7 +73,7 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
         if (_all.Count == 0)
         {
             Label none = Ui.Text(replays ? "\n\nNo replays yet.\n\nEvery match you play or watch\nis recorded automatically." : "\n\nNo saved games yet.\n\nThe game saves automatically every\nthree minutes and when you leave.\nF5 or SAVE GAME saves at once.", 1, Ui.Dim);
-            none.AddThemeConstantOverride("line_spacing", 3);
+            Ui.Airy(none);
             _rows.AddChild(none);
         }
         Choose(_all.FirstOrDefault());
@@ -112,8 +112,8 @@ public partial class ArchivePage(Main main, bool replays, Action back) : CenterC
     private static string When(long ticks)
     {
         var t = new DateTime(ticks);
-        string day = t.Date == DateTime.Today ? "Today" : t.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : t.ToString(t.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        return $"{day} {t:HH:mm}";
+        string day = t.Date == DateTime.Today ? "Today" : t.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : t.ToString((t.Year == DateTime.Today.Year, Speech.Vietnamese) switch { (true, false) => "d MMM", (false, false) => "d MMM yyyy", (true, true) => "d/M", _ => "d/M/yyyy" }, System.Globalization.CultureInfo.InvariantCulture);
+        return $"{Speech.In(day)} {t:HH:mm}";
     }
 
     private void Choose(Archive.Entry? e)

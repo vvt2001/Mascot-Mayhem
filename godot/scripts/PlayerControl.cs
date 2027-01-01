@@ -69,6 +69,9 @@ public partial class PlayerControl(Main main) : Control
 
     private void Prune() => Selection.RemoveAll(id => Sim.Get(id) is not { } e || !main.World.Visible_(e));
 
+    /// <summary>The building that waits for a place.</summary>
+    public EntityDef? Placing => _placing;
+
     private void SetMode(InputMode mode, EntityDef? placing = null, CommandType there = CommandType.Build)
     {
         Mode = mode;

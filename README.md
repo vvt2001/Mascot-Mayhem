@@ -4,9 +4,7 @@
 
 A real-time strategy game in which the mascots of **hololive English** go to war. Mine Penlight, draw Kirameki, raise an army of rats, clocks, puppies and gremlins, and flatten every building the other side owns.
 
-It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe. And then there are the **pets**: they sleep all over the map, and whoever wakes and beats one gets a gift.
-
-This is the `pets` branch, with the newest version. The older one, without pets, is on [main](../../tree/main).
+It plays like the classics: the rules and numbers follow *StarCraft: Brood War*, drawn as chunky 2.5D pixel art on a flowery steppe. And then there are the **creatures**: they sleep all over the map, and whoever wakes and beats one gets a gift.
 
 > **Status: Early Access 0.11.** All three factions are playable from start to finish, against the computer and with friends in the same network, but expect rough edges: balance is not final, playing over the internet is not there yet, and there is no music. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
 
@@ -26,16 +24,16 @@ Every mascot attacks in its own way. Brats swing a sword, Kronies throw time off
 
 ![Promise attacks an Advent outpost](docs/images/battle.png)
 
-## Pets
+## Creatures
 
-Sixteen pets of the talents, and no two matches have the same ones: each draws four small pets and three giants by lot. They belong to nobody, harm nobody and only strike back at the side that attacks them. A beaten pet leaves a gift box; the first side to touch it keeps what is inside.
+Sixteen pets of the talents, and no two matches have the same ones: each draws four small ones, the **Familiars**, and three giant ones, the **Myths**, by lot. They belong to nobody, harm nobody and only strike back at the side that attacks them. A beaten creature leaves a gift box; the first side to touch it keeps what is inside.
 
-- **Small pets** come every 3 minutes, one at the same distance from every base. Their gifts help at once or for 90 seconds: Penlight, healing, a crystal coat, night eyes, faster training and more.
-- **Giants** come from minute 7 on, one at a time, in the middle between all bases, and are announced 40 seconds before. It takes about 30 supply to beat one, and its box has to be guarded for 3 seconds. Bloop and Bubba make an army stronger for the rest of the match, Kotori lets the fallen come back, Takodachi calls tentacles, Death-sensei finishes the weak.
+- **Familiars** come every 3 minutes, one at the same distance from every base. Their gifts help at once or for 90 seconds: Penlight, healing, a crystal coat, night eyes, faster training and more.
+- **Myths** come from minute 7 on, one at a time, in the middle between all bases, and are announced 40 seconds before. It takes about 30 supply to beat one, and its box has to be guarded for 3 seconds. Bloop and Bubba make an army stronger for the rest of the match, Kotori lets the fallen come back, Takodachi calls tentacles, Death-sensei finishes the weak.
 
-**Every giant fights in its own way**, with four skills of its own: Bloop rolls waves and catches units in bubbles, Bubba barks an army away and digs under it, Kotori sets the ground on fire and takes to the air, Takodachi opens gates into the void, whose arms hold units, and blinds them with ink, Death-sensei hands out deadlines and a final exam. Every skill shows on the ground before it strikes, and the message above the console says what helps against it. The fourth comes only once, when the giant is in trouble.
+**Every Myth fights in its own way**, with four skills of its own: Bloop rolls waves and catches units in bubbles, Bubba barks an army away and digs under it, Kotori sets the ground on fire and takes to the air, Takodachi opens gates into the void, whose arms hold units, and blinds them with ink, Death-sensei hands out deadlines and a final exam. Every skill shows on the ground before it strikes, and the message above the console says what helps against it. The fourth comes only once, when the Myth is in trouble.
 
-`F1` shows which pets are in the match, what everybody has and, with the mouse on a giant, its skills. Attack a pet with `A` + click or a right click; nobody does it by mistake. PETS under the maps switches them off for a match without surprises.
+`F1` shows which creatures are in the match, what everybody has and, with the mouse on a Myth, its skills. Attack a creature with `A` + click or a right click; nobody does it by mistake. CREATURES under the maps switches them off for a match without surprises.
 
 ## With others
 
@@ -50,7 +48,8 @@ Sixteen pets of the talents, and no two matches have the same ones: each draws f
 
 ## What is in it
 
-- A tutorial for people who have never played a strategy game: from what the mouse does to the first victory in a few minutes
+- In English and Vietnamese (**SETTINGS** > **LANGUAGE**)
+- Five tutorials: one for people who have never played a strategy game, one for each faction, and one for Familiars and Myths
 - Words such as Penlight, Kirameki or Supply are explained in a small box next to every text they are used in
 - Three full tech trees with their own units, buildings, spells and upgrades
 - Four maps for 2 to 8 players, free for all or in two teams, alone or with friends in the same network
@@ -64,7 +63,7 @@ Sixteen pets of the talents, and no two matches have the same ones: each draws f
 
 Builds for 64-bit Windows 10 and 11 are published as pre-releases under [Releases](../../releases). Unzip the whole folder and start `MascotMayhem.exe`; nothing has to be installed. The game has no paid signature, so Windows may show a blue "Windows protected your PC" window the first time: click **More info**, then **Run anyway**.
 
-New to the genre? Start with **TUTORIAL** in the main menu; it takes nothing for granted. **HOW TO PLAY** has the basics, every key and all the words of the game on three pages. Full screen, window size, sound and the speed of the view are under **SETTINGS**.
+New to the genre? Start with **TUTORIAL** > **BASICS** in the main menu; it takes nothing for granted. The other tutorials there show how each faction and the creatures work. **HOW TO PLAY** has the basics, every key and all the words of the game on three pages. Full screen, window size, sound and the speed of the view are under **SETTINGS**.
 
 ## Run it from source
 
@@ -90,7 +89,7 @@ You need Windows, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [
 | `Space` | Jump to the last alarm, or to your base when all is quiet |
 | `Backspace` | Back to your base |
 | `Shift` | Queue orders |
-| `F1` / `F2` | The list of pets / call the tentacles, once you have them |
+| `F1` / `F2` | The list of creatures / call the tentacles, once you have them |
 | `F5` / `F10` | Quick save / pause |
 | `Enter` | Write to the others, in a match with friends |
 | `F11` | Full screen on and off |

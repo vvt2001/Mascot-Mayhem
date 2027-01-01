@@ -146,7 +146,7 @@ public sealed partial class SelfTest
         // A giant: announced, there, beaten, opened
         for (int i = 0; i < rules.GiantFirst && main.Sim.Coming < 0; i++) Tick(1);
         await Frames(2);
-        Check(main.Sim.Coming >= 0 && main.Hud.PetWords[1] is "0:40" or "0:39" && main.Hud.Message.Contains("Giant pet approaching"), $"a giant is announced ({main.Hud.Message}, {main.Hud.PetWords[1]})");
+        Check(main.Sim.Coming >= 0 && main.Hud.PetWords[1] is "0:40" or "0:39" && main.Hud.Message.Contains("Myth approaching"), $"a Myth is announced ({main.Hud.Message}, {main.Hud.PetWords[1]})");
         main.World.Focus(main.World.At(main.Sim.ComingAt));
         for (int i = 0; i < rules.Notice + 1; i++) { Tick(1); if (i % 40 == 0) await Frames(1); }
         await Frames(2);
