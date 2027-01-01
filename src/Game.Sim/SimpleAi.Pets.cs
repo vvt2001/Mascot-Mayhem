@@ -33,14 +33,15 @@ public sealed partial class SimpleAi
         if (pet == null) { _quarry = 0; return false; }
         if (_quarry != pet.Id) (_quarry, _quarrySince) = (pet.Id, sim.Tick);
         bool seen = sim.IsVisible(_player, pet);
+        if (seen && pet.Stasis > 0) return true;   // out of reach for a while: its helpers come first
         _picks.Clear();
         foreach (int id in _army)
-            if (sim.Get(id) is { Container: 0 } e && (e.Def.WeaponAgainst(pet.Def) != null || e.Def.Heal > Fix.Zero)
+            if (sim.Get(id) is { Container: 0 } e && (e.Def.WeaponAgainst(pet.Def) != null || e.Def.Heal > Fix.Zero) && !Fled(e) && !Helps(sim, e)
                 && (seen && e.Def.Weapon != null ? e.Order.Type != OrderType.Attack || e.Order.Target != pet.Id : e.Order.Type is OrderType.None or OrderType.Move)) _picks.Add(id);
         if (_picks.Count == 0) return true;
         if (!seen) { output.Add(new Command { Player = _player, Type = CommandType.AttackMove, Units = [.. _picks], Pos = pet.Pos }); return true; }
         // Whoever only heals walks along.
-        int[] fighters = _picks.FindAll(id => sim.Get(id)!.Def.Weapon != null).ToArray(), others = _picks.FindAll(id => sim.Get(id)!.Def.Weapon == null).ToArray();
+        int[] fighters = _picks.FindAll(id => sim.Get(id)!.Def.WeaponAgainst(pet.Def) != null).ToArray(), others = _picks.FindAll(id => sim.Get(id)!.Def.WeaponAgainst(pet.Def) == null).ToArray();
         if (fighters.Length > 0) output.Add(new Command { Player = _player, Type = CommandType.Attack, Units = fighters, Target = pet.Id });
         if (others.Length > 0) output.Add(new Command { Player = _player, Type = CommandType.AttackMove, Units = others, Pos = pet.Pos });
         return true;

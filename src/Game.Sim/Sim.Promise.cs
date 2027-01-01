@@ -21,7 +21,7 @@ public sealed partial class Sim
         {
             // Nobody blows it away in one go.
             Provoke(t, by);
-            Fix blows = Fix.Min(Rules.MostBlow, Reduce(power, type, Fix.Zero, t.Def.Size) * Fix.FromInt(hits) * share);
+            Fix blows = Tender(t, Fix.Min(Rules.MostBlow, Reduce(power, type, Fix.Zero, t.Def.Size) * Fix.FromInt(hits) * share));
             _damage[t.Slot] += blows;
             return blows;
         }
@@ -46,7 +46,7 @@ public sealed partial class Sim
     {
         if (t.Stasis > 0 || t.Def.IsShot) return;
         t.Bane = by;
-        if (t.Def.IsPet) Provoke(t, by);
+        if (t.Def.IsPet) { Provoke(t, by); damage = Tender(t, damage); }
         if (t.Phantom) damage += damage;
         if (t.Shield >= Fix.One && t.Matrix == Fix.Zero)
         {

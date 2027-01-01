@@ -39,9 +39,13 @@ public static class Archive
 
     private static MatchInfo? Info(string path)
     {
-        try { using FileStream f = File.OpenRead(path); return MatchFile.ReadInfo(f); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }   // InvalidDataException is one of them
+        try { using FileStream f = File.OpenRead(path); return MatchFile.ReadInfo(f) is var info && Sane(info) ? info : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
+
+    /// <summary>A damaged file can still look like one: then it says things that cannot be.</summary>
+    private static bool Sane(MatchInfo i) => i is { Kind: not null, Name: not null, Rules: not null, Setup: not null, Picture: not null, Start: { Factions: { Length: >= 2 and <= 8 } f } s }
+        && Enum.IsDefined(s.Map) && f.All(x => x is >= 0 and < 3) && s.Levels?.Length == f.Length && (s.Teams == null || s.Teams.Length == f.Length) && i.Human >= 0 && i.Human < f.Length && i.Winner < f.Length && i.Written >= 0 && i.Written <= DateTime.MaxValue.Ticks;
 
     public static MatchFile Read(string path) { Flush(); using FileStream f = File.OpenRead(path); return MatchFile.Read(f); }
 

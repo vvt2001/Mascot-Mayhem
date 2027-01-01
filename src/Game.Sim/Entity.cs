@@ -69,6 +69,21 @@ public sealed class Entity
     public int Bane, Irradiator;
     /// <summary>For a pet: the players it is angry with, one bit each, and for how many ticks still. Way is its place.</summary>
     public int Grudge, Anger;
+    /// <summary>For a giant (see Sim.Skills.cs): the skill it is busy with, plus one (0 = none), and since when; ticks until the next one, the one before it, plus one,
+    /// and whether it has used its last one.</summary>
+    public int Skill, SkillTime, SkillNext, SkillBefore;
+    public bool LastDone;
+    /// <summary>Ticks left without its bubble, and in another shape.</summary>
+    public int Bare, Shaped;
+    /// <summary>Its health when the skill began, where the skill points to and where it began.</summary>
+    public Fix Mark;
+    public FixVec2 Aim, From;
+    /// <summary>For those who help a giant: whom this one holds. Held, on the other side: by whom.</summary>
+    public int Holds, Held;
+    /// <summary>Carried away for so many ticks, this far in each of them. Afraid: runs by itself.</summary>
+    public int Shoved;
+    public FixVec2 ShoveStep;
+    public bool Afraid;
     /// <summary>Gifts of pets: damage its crystal can still take, and whether it has come back from the dead before.</summary>
     public Fix Shell;
     public bool Revived;
@@ -140,6 +155,8 @@ public sealed class Entity
         Stim = Lockdown = Ensnare = Plague = Irradiate = MatrixTime = AcidTime = Acid = Shift = Parasites = Detected = Research = ResearchProgress = 0;
         Matrix = BillMinerals = BillGas = Fix.Zero;
         Stasis = Stun = Mother = Pass = Ammo = Grudge = Anger = 0;
+        Skill = SkillTime = SkillNext = SkillBefore = Bare = Shaped = Holds = Held = Shoved = 0;
+        LastDone = Afraid = false; Mark = Fix.Zero; Aim = From = ShoveStep = default;
         Shell = Fix.Zero; Revived = false;
         Way = default;
         Bane = -1; Irradiator = 0;
@@ -230,9 +247,10 @@ public sealed class Command
 /// Launch: an interceptor or a scarab leaves. Recalled: a unit was pulled from one place to another. Lifted, Landed: a building starts to rise or to settle down.
 /// Tunneled: a unit went in at one end of a tunnel (From) and came out at the other (To).
 /// PetNear: a giant will be there soon. PetCame, PetLeft: one is there, or has gone by itself. PetBeaten: it left a box. GiftTaken: the side of the owner opened it. GiftLost: nobody did.
-/// GiftOver: one has worn off. Called: a gift was used at a place. What: always the kind of pet. Revived: a unit fell at one place (From) and is back at another (To). Finished: a weak one fell at once.</summary>
+/// GiftOver: one has worn off. Called: a gift was used at a place. What: always the kind of pet. Revived: a unit fell at one place (From) and is back at another (To). Finished: a weak one fell at once.
+/// SkillNear: a giant (What) starts one of its skills (Target). SkillHit: it strikes at a place (To). SkillOver: it has come to an end that is worth seeing: the bone is dropped, the arms are cut down, the whirlpool bursts.</summary>
 public enum SimEventType : byte { Attack, Death, Spawn, BuildingDone, BuildFailed, Heal, Cast, ResearchDone, NukeLaunched, NukeLanded, Bounce, Taken, Eliminated, Launch, Recalled, Lifted, Landed, Tunneled,
-    PetNear, PetCame, PetLeft, PetBeaten, GiftTaken, GiftLost, GiftOver, Called, Revived, Finished }
+    PetNear, PetCame, PetLeft, PetBeaten, GiftTaken, GiftLost, GiftOver, Called, Revived, Finished, SkillNear, SkillHit, SkillOver }
 
 public struct SimEvent
 {

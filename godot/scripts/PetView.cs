@@ -25,23 +25,31 @@ public partial class WorldView
         m.SetShaderParameter("sprite", sprite = GD.Load<Texture2D>($"res://art/pets/{id}.png"));
         m.SetShaderParameter("sheet", new Vector2(columns, rows));
         m.SetShaderParameter("sides", Ui.SideRims);
-        return new Batch(this, m, capacity);
+        return new Batch(this, m, capacity, later: true);
     }
 
     private void LoadPet(EntityDef d)
     {
-        string id = d.Id["pet_".Length..];
+        LoadPet(d, d.Index, Console.PetArt(d));
+        if (d.Id == "pet_bloop") LoadPet(d, Bare, "bloop_bare");
+    }
+
+    private void LoadPet(EntityDef d, int key, string id)
+    {
         Godot.Collections.Dictionary a = PetSheet(id);
         (int w, int h, int below) = ((int)a["w"], (int)a["h"], (int)a["below"]);
-        _unitBatches[d.Index] = PetBatch(id, 8, PetRows, 64, out Texture2D sprite);
+        _unitBatches[key] = PetBatch(id, 8, PetRows, 64, out Texture2D sprite);
         ShaderMaterial hidden = Shaded("hidden_unit");
         hidden.SetShaderParameter("sprite", sprite);
         hidden.SetShaderParameter("sheet", new Vector2(8, PetRows));
-        _hiddenBatches[d.Index] = new Batch(this, hidden, 64, 1);
+        _hiddenBatches[key] = new Batch(this, hidden, 64, 1);
         Rect2I used = sprite.GetImage().GetRegion(new Rect2I(0, 0, w * 8, h)).GetUsedRect();
-        _petHeight[d.Index] = (h - below - used.Position.Y) / ArtPixels * Tall;
+        _petHeight[key] = (h - below - used.Position.Y) / ArtPixels * Tall;
         float reach = d.Radius.Raw / 65536f * ArtPixels;
-        _art[d.Index] = new UnitArt { W = w, H = h, Below = below, Variants = 1, Muzzle = [.. Enumerable.Range(0, 8).Select(k => new Vector2(Mathf.Cos(k * Mathf.Pi / 4) * reach, reach * 0.8f - Mathf.Sin(k * Mathf.Pi / 4) * reach * 0.6f))] };
+        // Those that shoot say where from; for the others somewhere at the front will do
+        Vector2[] mouth = a.ContainsKey("muzzle") ? [.. a["muzzle"].AsGodotArray<float[]>().Select(v => new Vector2(v[0], v[1]))]
+            : [.. Enumerable.Range(0, 8).Select(k => new Vector2(Mathf.Cos(k * Mathf.Pi / 4) * reach, reach * 0.8f - Mathf.Sin(k * Mathf.Pi / 4) * reach * 0.6f))];
+        _art[key] = new UnitArt { W = w, H = h, Below = below, Variants = 1, Muzzle = mouth };
     }
 
     private void LoadBoxes()
@@ -68,19 +76,26 @@ public partial class WorldView
 
     private void DrawPet(Entity e, bool selected, float dt)
     {
-        int i = e.Slot;
+        if (e.Mother != 0) { DrawHelper(e, selected, dt); return; }
+        int i = e.Slot, sheet = e.Bare > 0 ? Bare : e.Def.Index;
         float radius = e.Def.Radius.Raw / 65536f;
-        bool wants = Settle(e, dt), moving = Walks(e, wants, dt), giant = radius > 1;
+        bool wants = Settle(e, dt), moving = Walks(e, wants, dt), giant = radius > 0.8f, fly = e.Def.Flying;
+        SkillDef? skill = Sim.Performs(e);
         _keep[i] -= dt;
         _struck[i] += dt;
         _hit[i] = Mathf.Max(0, _hit[i] - dt * 6);
-        if (wants && e.Windup == 0) Follow(i, Flat(e.Step), false, dt);
+        if (skill != null && skill.Kind != SkillKind.Egg) Turn(i, skill.Kind == SkillKind.Fetch && e.SkillTime >= skill.Warn + skill.Lasts ? e.From - e.Pos : e.Aim, 23);
+        else if (wants && e.Windup == 0) Follow(i, Flat(e.Step), false, dt);
         else if (Sim.Get(e.Target) is { } foe && foe != e) Turn(i, foe.Pos - e.Pos, 26);
+        Raise(e, dt);
+        Vector3 ground = Ground(e, main.Alpha);
+        _altitude[i] = fly ? Mathf.Lerp(_altitude[i], AirFloor(ground), 1 - Mathf.Exp(-dt * 7)) : ground.Y;
 
-        Vector3 p = Stand(e, main.Alpha), flat = p + Vector3.Up * (Sim.Map.Ramp[Sim.CellOf(e.Pos)] ? 0.25f : 0.05f);
+        Vector3 p = Stand(e, main.Alpha), flat = ground + Vector3.Up * (Sim.Map.Ramp[Sim.CellOf(e.Pos)] ? 0.25f : 0.05f);
+        if (skill != null && !DrawBusy(e, skill, p, _petHeight[sheet], selected)) return;
         void Flat_(float wide, Color c, float ring = 0, float lift = 0)
         {
-            if (giant) Spread(p, wide, c, ring, 0.07f + lift);
+            if (giant) Spread(ground, wide, c, ring, 0.07f + lift);
             else _markers.Add(flat + Vector3.Up * lift, new Vector3(wide, 0, 0), new Vector3(0, 0, -wide), c, ring);
         }
         Flat_(radius * 2.9f, new Color(0.03f, 0.06f, 0.1f, 0.42f));
@@ -88,8 +103,10 @@ public partial class WorldView
         if (selected) Flat_(radius * 3.6f, new Color(0.4f, 1, 0.5f), 1, 0.02f);
         if (main.Control.MarkOn(e) is { } blink) Blink(flat, radius * 4f, radius * 4f, blink);
 
-        PetPicture(e.Def, p, Tint(e), _direction[i], PetFrame(e, moving), _hit[i] * 0.35f, true);
-        float high = _petHeight[e.Def.Index];
+        int row = skill != null && Acts(e, skill) is >= 0 and var acts ? acts : PetFrame(e, moving || fly);
+        PetPicture(sheet, p, skill?.Kind == SkillKind.Call && e.Stasis > 0 ? new Color(0.7f, 0.6f, 1.05f) : Tint(e), _direction[i], row, _hit[i] * 0.35f, !fly, 1, fly);
+        float high = _petHeight[sheet];
+        if (e.Stun > 0) Dazed(p + Vector3.Up * (high + 0.1f), radius * 1.1f);
         DrawConditions(e, p + Vector3.Up * (high * 0.45f), radius * 2.6f);
         if (selected || e.Hp < e.Def.MaxHp) Bar(p + Vector3.Up * (high + 0.35f), radius * 2.8f, Ratio(e), HpColor(Ratio(e)));
         // Fast asleep until somebody wakes it
@@ -101,13 +118,13 @@ public partial class WorldView
             }
     }
 
-    private void PetPicture(EntityDef d, Vector3 p, Color tint, int direction, int row, float flash, bool silhouette)
+    private void PetPicture(int sheet, Vector3 p, Color tint, int direction, int row, float flash, bool silhouette, float scale = 1, bool fly = false)
     {
-        UnitArt art = _art[d.Index];
-        float w = art.W / ArtPixels, h = art.H / ArtPixels * Tall, below = art.Below / ArtPixels * Tall;
-        Vector3 at = Snap(p) + ToCamera * (below / ToCamera.Y + 0.1f) + Vector3.Up * (h / 2 - below);
-        _unitBatches[d.Index].Add(at, new Vector3(w, 0, 0), new Vector3(0, h, 0), tint, direction, flash, row);
-        if (silhouette) _hiddenBatches[d.Index].Add(at, new Vector3(w, 0, 0), new Vector3(0, h, 0), PetGold, direction, 0, row);
+        UnitArt art = _art[sheet];
+        float w = art.W / ArtPixels * scale, h = art.H / ArtPixels * Tall * scale, below = art.Below / ArtPixels * Tall * scale;
+        Vector3 at = Snap(p) + ToCamera * (fly ? 14 : below / ToCamera.Y + 0.1f) + Vector3.Up * (h / 2 - below);
+        _unitBatches[sheet].Add(at, new Vector3(w, 0, 0), new Vector3(0, h, 0), tint, direction, flash, row);
+        if (silhouette) _hiddenBatches[sheet].Add(at, new Vector3(w, 0, 0), new Vector3(0, h, 0), PetGold, direction, 0, row);
     }
 
     /// <summary>Everybody is told where the pets are, so those in the dark are drawn as well, only faintly. The boxes and the place where a giant is about to come are for everybody too.</summary>
@@ -115,7 +132,7 @@ public partial class WorldView
     {
         foreach (Camp c in Sim.Camps)
             if (!Sees(c.At) && InView(Flat(c.At)) && Sim.Get(c.Pet) is { } pet && !Visible_(pet))
-                PetPicture(pet.Def, At(c.At), new Color(0.45f, 0.5f, 0.75f, 0.5f), 1, 0, 0, false);
+                PetPicture(pet.Def.Index, At(c.At), new Color(0.45f, 0.5f, 0.75f, 0.5f), 1, 0, 0, false);
 
         foreach (GiftBox b in Sim.Boxes)
         {
@@ -152,7 +169,7 @@ public partial class WorldView
             Spread(p, 6.5f, PetGold with { A = 0.18f + 0.08f * Mathf.Sin(_clock * 3) });
             Spread(p, 6.5f, PetGold, 1);
             Spread(p, 6.5f * turn, PetGold with { A = 0.7f * (1 - turn) + 0.2f }, 1);
-            PetPicture(main.Data.Entities[main.Data.Pets.Kinds[Sim.Coming].Unit], p, new Color(1, 0.85f, 0.5f, 0.15f + 0.45f * (1 - left)), 1, 0, 0, false);
+            PetPicture(main.Data.Pets.Kinds[Sim.Coming].Unit, p, new Color(1, 0.85f, 0.5f, 0.15f + 0.45f * (1 - left)), 1, 0, 0, false);
             Bar(p + Vector3.Up * 1.2f + ToCamera * 16, 4, 1 - left, PetGold);
         }
     }
@@ -163,12 +180,13 @@ public partial class WorldView
 
     // ---- News of the simulation ----
 
-    private void Burst(string pic, Vector3 at, int n, float size, float far, float life, Color c, float spin = 1) { for (int k = 0; k < n; k++) Fling(pic, at, k * Mathf.Tau / n + 0.4f, size, far * (0.7f + k % 3 * 0.2f), life + k % 2 * 0.1f, 0, c, spin, k); }
+    private void Burst(string pic, Vector3 at, int n, float size, float far, float life, Color c, float spin = 1, float delay = 0) { for (int k = 0; k < n; k++) Fling(pic, at, k * Mathf.Tau / n + 0.4f, size, far * (0.7f + k % 3 * 0.2f), life + k % 2 * 0.1f, delay, c, spin, k); }
     private void Cloud(Vector3 at, float size, float life, Color c, float delay = 0) => _puffs.Add(new Puff { At = at, Age = -delay, Life = life, Size = size, Color = c });
     private void Stay(string pic, Vector3 at, float size, float life, int frame, Color c, float angle = 0, float rise = 0, float delay = 0) => _live.Add(new Shot { From = at, To = at + Vector3.Up * rise, Age = -delay, Life = life, Size = size, Color = c, Pic = pic, Frame = frame, Angle = rise != 0 ? angle - Mathf.Pi / 2 : angle });
 
     private void PetEvent(SimEvent e, bool seen, Entity? who)
     {
+        if (e.Type is SimEventType.SkillNear or SimEventType.SkillHit or SimEventType.SkillOver) { SkillEvent(e, seen); return; }
         bool giant = e.Type is not (SimEventType.Revived or SimEventType.Finished) && main.Data.Pets.Kinds[e.What].Giant;
         Vector3 at = At(e.To) + Vector3.Up * 0.3f;
         switch (e.Type)
@@ -218,7 +236,7 @@ public partial class WorldView
     {
         float toward = Mathf.Atan2(-(to.Z - from.Z) * ToCamera.Y + (to.Y - from.Y) / Tall, to.X - from.X);
         void Hit(string pic, float size, int frame, Color? c = null, float angle = 0, float life = 0.18f, float delay = 0) => Stay(pic, to, size, life, frame, c ?? Colors.White, angle, 0, delay);
-        if (e.Def.Radius > Fix.One)
+        if (e.Def.Radius > Fix.One && e.Def.Id != "pet_bloop")
         {
             Vector3 ground = At(e.To) + Vector3.Up * 0.2f;
             Cloud(ground, 3.4f, 0.4f, new Color(0.85f, 0.75f, 0.6f, 0.75f));
@@ -226,17 +244,30 @@ public partial class WorldView
         }
         switch (e.Def.Id)
         {
-            case "pet_bloop": Hit("swing", 2.8f, Once, new Color(0.7f, 1.05f, 1.6f), toward); break;
+            case "pet_bloop":   // waves that roll on to the target, each bigger than the last, and break there
+                for (int k = 0; k < 3; k++) _live.Add(new Shot { From = from, To = to, Age = -k * 0.07f, Life = 0.22f, Size = 1.5f + k * 0.55f, Color = Colors.White, Pic = "wave", Frame = Loop });
+                Cloud(to, 3.2f, 0.4f, new Color(0.55f, 0.85f, 1.3f, 0.8f), 0.2f);
+                Burst("drop", to, 9, 0.85f, 1.8f, 0.42f, Colors.White, 0, 0.2f);
+                Burst("drop", to, 6, 0.6f, 1.0f, 0.36f, Colors.White, 0, 0.32f);
+                break;
             case "pet_bubba": Hit("scratch", 2.4f, 0, new Color(1.2f, 0.9f, 0.7f), toward * 0.3f); break;
-            case "pet_kotori": Blast(to + Vector3.Down * 0.5f, 3, 0); Burst("fire", to, 6, 0.9f, 1.5f, 0.4f, Colors.White, 0); break;
+            case "pet_kotori":
+            case "pet_kotori_air": Blast(to + Vector3.Down * 0.5f, 3, 0); Burst("fire", to, 6, 0.9f, 1.5f, 0.4f, Colors.White, 0); break;
+            case "pet_ghost": Hit("fire_blue", 1, Loop, new Color(1.1f, 0.95f, 1.5f), Mathf.Pi / 2, 0.25f); break;
+            case "pet_big_arm": Clods(to, 1.5f, 6); break;
             case "pet_takodachi": Hit("ink", 2.2f, 0, new Color(0.8f, 0.5f, 1.4f), toward); Burst("ember", to, 5, 0.7f, 1.4f, 0.35f, new Color(0.9f, 0.6f, 1.6f)); break;
             case "pet_death_sensei": Hit("cut", 3.4f, Once, new Color(1.2f, 0.8f, 1.9f), toward); Hit("cut", 2.8f, Once, new Color(1.2f, 0.8f, 1.9f), toward + 1.7f, 0.18f, 0.06f); break;
             case "pet_nemu": Hit("star", 1.1f, 0, new Color(0.9f, 0.9f, 1.7f)); Hit("sleep", 0.9f, 0, null, 0, 0.35f); break;
             case "pet_hootsie": Burst("feather", to, 4, 0.8f, 0.9f, 0.3f, Colors.White); Hit("scratch", 1.2f, 0, null, toward * 0.3f); break;
             case "pet_immergold": Hit("note", 1, 0, new Color(1.5f, 1.2f, 0.5f), 0, 0.3f); Cloud(to, 1.4f, 0.25f, new Color(1.2f, 1, 0.4f, 0.8f)); break;
-            case "pet_geow": Hit("shard", 1.3f, 0, null, toward); Hit("shard", 1, 1, null, toward + 0.5f, 0.18f, 0.05f); break;
+            case "pet_geow":   // the laser of a Pebble, only a bit thicker, out of the crystal on its forehead
+                _lasers.Add(new Beam { From = from, To = to, Life = 0.18f, Width = 0.85f, Color = new Color(0.8f, 0.4f, 1.7f), Core = new Color(1.25f, 0.8f, 1.9f) });
+                Hit("star", 1, 0, new Color(1.3f, 1.05f, 1.6f), 0, 0.16f, 0.02f);
+                break;
             case "pet_popo": Hit("cut", 1.6f, Once, new Color(1.3f, 1.2f, 1), toward); break;
-            case "pet_yorick": Hit("dart", 1.1f, 0, null, toward); Cloud(to, 1.1f, 0.2f, new Color(1, 0.9f, 0.7f, 0.6f)); break;
+            case "pet_yorick": Hit("dart", 1.1f, 0, null, toward); Burst("ink", to, 5, 0.65f, 0.9f, 0.35f, new Color(0.42f, 0.38f, 0.62f), 0.4f); break;
+            case "pet_squeaks": Hit("bite", 1.25f, Once, null, 0, 0.24f); break;
+            case "pet_boros": Hit("fangs", 1.25f, Once, null, 0, 0.28f); break;
             default: Hit("scratch", 1.2f, e.Entity % 2, null, toward * 0.3f); break;
         }
     }

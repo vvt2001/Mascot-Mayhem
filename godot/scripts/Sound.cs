@@ -226,8 +226,43 @@ public partial class Sound(Main main) : Node
     /// <summary>Work on a building has begun.</summary>
     public static void Placed(Main m, EntityDef d, Vector3 at) { if (!Off(m)) _it!.At(d.Faction >= 0 && m.Data.Factions[d.Faction].WarpsIn ? "warp" : "place", at); }
 
+    /// <summary>First the warning, then the skill itself, each in its own way.</summary>
+    private void Skill(Main m, SimEvent e, Vector3 at)
+    {
+        SkillKind kind = m.Data.Pets.Kinds[e.What].Skills[e.Target].Kind;
+        Vector3 from = m.World.At(e.From);
+        if (e.Type == SimEventType.SkillNear)
+        {
+            if (kind == SkillKind.Egg) { At("poof_big", from, 1.1f, 0.7f); At("flame", from, 1, 0.7f); return; }
+            At("omen", from, 0.9f, 1, 400);
+            if (kind == SkillKind.Exam) At("bell", from, 1.1f, 1, 400);
+            else if (kind == SkillKind.Souls) At("wail", from, 1, 1, 400);
+            return;
+        }
+        if (e.Type == SimEventType.SkillOver)
+        {
+            if (kind == SkillKind.Whirlpool) At("surf", at, 1.2f, 0.8f);
+            else if (kind == SkillKind.Bone) At("bark", from, 0.7f, 1.5f);
+            else At("giga", from, 0.8f, 0.8f);
+            return;
+        }
+        (string name, float volume, float pitch) = kind switch
+        {
+            SkillKind.Wave => ("surf", 1.3f, 0.75f), SkillKind.Bubbles => ("bubble", 1, 1), SkillKind.Whirlpool => ("whirl", 1.1f, 1), SkillKind.Pop => ("bubble_pop", 1.3f, 0.6f),
+            SkillKind.Fetch => ("burrow", 1.2f, 1.2f), SkillKind.Bark => ("bark", 1.3f, 1), SkillKind.Dig => ("boom", 1.2f, 0.8f), SkillKind.Bone => ("heal", 1.2f, 0.8f),
+            SkillKind.Sweep => ("sword", 1.3f, 0.5f), SkillKind.Deadline => ("chime", 1.2f, 0.7f), SkillKind.Souls => ("curse", 0.9f, 1.2f), SkillKind.Exam => ("boom_big", 1, 1.1f),
+            SkillKind.Breath => ("flame", 1.4f, 0.7f), SkillKind.Feathers => ("fireball", 1, 1.1f), SkillKind.Updraft => ("gust", 1.3f, 1), SkillKind.Egg => ("fireball_big", 1.2f, 0.8f),
+            SkillKind.Ink => ("splat", 1.3f, 0.7f), SkillKind.Call => ("giga", 1, 0.7f), _ => ("tentacle", 1.1f, 0.8f),
+        };
+        At(name, at, volume, pitch, 70);
+        if (kind == SkillKind.Egg) At("crack", at, 1.2f);
+        else if (kind == SkillKind.Pop) At("surf", at, 0.9f, 1.1f);
+        else if (kind is SkillKind.Ring or SkillKind.Call) At("dig", at, 1, 0.7f);
+    }
+
     private void Pet(Main m, SimEvent e, Vector3 at)
     {
+        if (e.Type is SimEventType.SkillNear or SimEventType.SkillHit or SimEventType.SkillOver) { Skill(m, e, at); return; }
         bool giant = e.Type is not (SimEventType.Revived or SimEventType.Finished) && m.Data.Pets.Kinds[e.What].Giant;
         switch (e.Type)
         {
@@ -255,7 +290,8 @@ public partial class Sound(Main main) : Node
             "adv_sunken" => ("tentacle", 1, 1), "adv_spore" => ("spore", 1, 1), "jus_turret" => ("firework", 1, 1),
             "sapling" => ("seed", 1, 1), "brat" => ("sword", 1, 1), "kronie" => ("orb", 1, 1), "hooman" => ("stab", 1, 1), "irystocrat_seraph" => ("sing", 1, 1), "bun" => ("bun", 1, 1),
             "brat_pilot" => e.Air ? ("cheese", 1, 1) : ("laser", 0.8f, 1.15f), "brat_dicer" => ("dice", 0.9f, 1), "sanallite_pup" => ("comet", 0.8f, 1), "kronie_timekeeper" => ("chime", 1, 1), "pro_cannon" => ("sunbeam", 1, 1),
-            "ancient_arm" => ("tentacle", 1.1f, 0.75f), "pet_takodachi" => ("tentacle", 1.1f, 0.85f), "pet_bloop" => ("heavy", 1.1f, 0.7f), "pet_bubba" => ("bite", 1.2f, 0.6f), "pet_kotori" => ("fireball_big", 1, 0.9f), "pet_death_sensei" => ("sword", 1.1f, 0.6f),
+            "ancient_arm" or "pet_big_arm" => ("tentacle", 1.1f, 0.75f), "pet_takodachi" => ("tentacle", 1.1f, 0.85f), "pet_bloop" => ("surf", 1.1f, 1), "pet_bubba" => ("bite", 1.2f, 0.6f), "pet_kotori" or "pet_kotori_air" => ("fireball_big", 1, 0.9f), "pet_death_sensei" => ("sword", 1.1f, 0.6f),
+            "pet_ghost" => ("curse", 0.5f, 1.5f),
             "pet_geow" => ("gem", 0.9f, 1.1f), "pet_hootsie" => ("feather", 1, 0.9f), "pet_nemu" => ("orb", 0.8f, 0.8f), "pet_popo" or "pet_yorick" => ("stab", 0.9f, e.Def.Id == "pet_popo" ? 1.15f : 0.85f), "pet_immergold" => ("chime", 0.9f, 1.2f),
             "pet_boros" or "pet_shadow" => ("bite", 0.9f, 0.85f), "pet_squeaks" or "pet_bloom_gloom" or "pet_pero" => ("bite", 0.8f, 1.35f),
             _ => ("bite", 0.8f, 1f),
@@ -266,6 +302,8 @@ public partial class Sound(Main main) : Node
     private void Death(EntityDef d, Vector3 at)
     {
         if (d.IsMine || d.IsMissile || d.IsShot) return;
+        if (d.Id == "pet_bubble") { At("bubble_pop", at); return; }
+        if (d.Id is "pet_arm" or "pet_big_arm") { At("splat", at, 0.9f, 0.9f); return; }
         if (d.Kind == EntityKind.Building) At(d.Faction switch { 0 => "crumble", 1 => "boom_big", _ => "shatter" }, at, 1.1f);
         else if (d.Id is "chattini_cruiser" or "sanallite_big") At("boom_big", at, 1, 1.15f);
         else if (d.IsLaunched) At("poof", at, 0.6f, 1.35f);

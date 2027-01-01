@@ -26,14 +26,15 @@ public readonly record struct Motion(Act Act, float T)
 /// Each keeps the shape it has there and moves in its own way.</summary>
 public static partial class Mascots
 {
-    public sealed record Pet(string Id, string Name, Action<Shape, Motion> Build, float Size = 2);
+    /// <summary>Shoots: the place where its shots start goes with the sheet.</summary>
+    public sealed record Pet(string Id, string Name, Action<Shape, Motion> Build, float Size = 2, bool Shoots = false);
 
     /// <summary>The pets of Myth, whose fans have no faction, are the giants.</summary>
     private const float Giant = 3.2f;
 
     public static Pet[] Pets =>
     [
-        new("bloop", "Bloop", Bloop, Giant),
+        new("bloop", "Bloop", Bloop, Giant, true),
         new("bubba", "Bubba", Bubba, Giant),
         new("death_sensei", "Death-sensei", DeathSensei, Giant),
         new("takodachi", "Takodachi", Takodachi, Giant),
@@ -43,7 +44,7 @@ public static partial class Mascots
         new("nemu", "Nemu", Nemu, 1.7f),
         new("boros", "Boros", Boros),
         new("hootsie", "Hootsie", Hootsie),
-        new("geow", "Geow", Geow),
+        new("geow", "Geow", Geow, 2, true),
         new("yorick", "Yorick", Yorick),
         new("pero", "Pero", Pero),
         new("shadow", "Shadow", Shadow),
@@ -96,48 +97,78 @@ public static partial class Mascots
         for (int k = 0; k < 3; k++) s.Tube(V(-0.01f, 0.04f, side * (0.18f + k * 0.21f)), V(-0.01f, -0.25f + k * 0.05f, side * (0.20f + k * 0.24f)), 0.10f, 0.01f, skin);
     });
 
-    // ---- Bloop: a shark that stands up on two tiny feet ----
+    // ---- Bloop: a small shark that lives in a big bubble, with some of the sea in it ----
 
     private static void Bloop(Shape s, Motion m)
     {
-        Mat skin = M(0x667aa6), fin = M(0x50628c), light = M(0xfbfdff), teal = M(0x86cfc4), red = M(0xc8432b), trim = M(0xffb347), brim = M(0xa39db0), iris = M(0x5b78e0);
-        float open = MathF.Max(m.Wind * 0.7f, m.Hit), wag = m.Sway(0.1f) * 0.14f;
-        PetFeet(s, m, 0.06f, 0.24f, 0.18f, 0.12f, teal, 0.16f, 0.16f);
-        s.In(Turn(m.Gait() * 8, 0, m.Wind * 18 - m.Hit * 26) * Move(-0.10f * m.Wind + 0.36f * m.Hit, 0.07f + m.Hop * 0.08f + m.Hit * 0.10f, 0), () =>
+        const float round = 0.68f;
+        bool swims = m.Act == Act.Walk;
+        // The bubble swells before the blow and gives way when the waves leave it
+        float wide = 1 + m.Breath * 0.012f + m.Wind * 0.05f - m.Hit * 0.06f + m.Gait(0.25f) * 0.035f;
+        Vector3 at = V(m.Hit * 0.08f - m.Wind * 0.10f, round + 0.05f + m.Sway(0.25f) * 0.035f + m.Hop * 0.05f + m.Wind * 0.06f, 0);
+        s.Bubbles.Add(new Bubble(at, round * wide, round / wide, -0.34f + m.Wind * 0.46f - m.Hit * 0.22f, m.T));
+        s.In(Move(0.16f, -0.74f, 0) * Size(0.53f) * Turn(m.Sway(0.4f) * 6, 0, (swims ? -20 : 0) + m.Wind * 20 - m.Hit * 24) * Move(at.X + m.Hit * 0.10f - m.Wind * 0.06f, at.Y + 0.02f + m.Sway() * 0.035f, 0), () => Shark(s, m));
+        s.Muzzle = V(at.X + round, at.Y - 0.06f, 0);
+        // A wave breaks out of the front. In the game more of them roll on to the target
+        if (m.Hit <= 0) return;
+        float gone = (m.T - 0.4f) * 0.8f;
+        for (int i = 0; i < 2; i++) if (m.Hit > 0.5f || i > 0) Wave(s, 0.98f + i * 0.30f + gone, 0.30f + i * 0.09f - gone * 0.3f, 0.52f - i * 0.10f);
+    }
+
+    /// <summary>A crest of water that rolls ahead: blue at the back, foam along the top.</summary>
+    private static void Wave(Shape s, float x, float size, float y)
+    {
+        Mat deep = Glow(0x3f93e6), light = Glow(0x7fcbff), foam = Glow(0xf2fcff);
+        const int n = 8;
+        Vector3 Along(int k) { float t = k / (float)n * 2 - 1; return V(x - t * t * size * 0.75f, y - t * t * size * 0.25f, t * size * 1.55f); }
+        for (int k = 0; k < n; k++)
         {
-            float puff = 1 + m.Breath * 0.025f;
-            s.Blend(0.12f, () =>
+            float t = MathF.Abs((k + 0.5f) / n * 2 - 1), r = size * 0.36f * (1.02f - t * 0.75f);
+            Vector3 a = Along(k), b = Along(k + 1);
+            s.Limb(a, b, r, r, k % 3 == 1 ? light : deep);
+            s.Limb(a + V(r * 0.55f, r * 0.75f, 0), b + V(r * 0.55f, r * 0.75f, 0), r * 0.55f, r * 0.55f, foam);
+        }
+        for (int k = 0; k < 4; k++) s.Ball(x + size * (0.55f + k % 2 * 0.25f), y + size * (0.55f + (k * 7 % 4) * 0.12f), (k - 1.5f) * size * 0.62f, 0.035f, foam);
+    }
+
+    /// <summary>The shark itself, as if it stood on the ground.</summary>
+    private static void Shark(Shape s, Motion m)
+    {
+        Mat skin = M(0x667aa6), fin = M(0x50628c), light = M(0xfbfdff), teal = M(0x86cfc4), red = M(0xc8432b), trim = M(0xffb347), brim = M(0xa39db0), iris = M(0x5b78e0);
+        float open = MathF.Max(m.Wind * 0.25f, m.Hit), wag = m.Sway(0.1f) * (m.Act == Act.Walk ? 0.30f : 0.16f);
+        // Its feet paddle in the water
+        for (int side = -1; side <= 1; side += 2) s.Egg(0.02f + m.Sway(side * 0.25f) * 0.09f, 0.07f + m.Sway(side * 0.25f + 0.25f) * 0.04f, side * 0.24f, 0.17f, 0.10f, 0.12f, teal);
+        float puff = 1 + m.Breath * 0.025f;
+        s.Blend(0.12f, () =>
+        {
+            s.Egg(0, 0.70f, 0, 0.54f * puff, 0.67f / puff, 0.58f * puff, n =>
             {
-                s.Egg(0, 0.70f, 0, 0.54f * puff, 0.67f / puff, 0.58f * puff, n =>
-                {
-                    if (n.X < 0.02f + MathF.Abs(n.Z) * 0.35f || n.Y > 0.50f - n.Z * n.Z * 0.7f) return skin;
-                    float u = n.Z, v = n.Y + 0.24f;
-                    return MathF.Abs(u) < 0.27f && MathF.Abs(MathF.Abs(u) - MathF.Abs(v)) < 0.055f ? teal : light;
-                });
-                s.Limb(V(-0.34f, 0.44f, 0), V(-0.86f, 0.34f, wag), 0.30f, 0.10f, skin);
+                if (n.X < 0.02f + MathF.Abs(n.Z) * 0.35f || n.Y > 0.50f - n.Z * n.Z * 0.7f) return skin;
+                float u = n.Z, v = n.Y + 0.24f;
+                return MathF.Abs(u) < 0.27f && MathF.Abs(MathF.Abs(u) - MathF.Abs(v)) < 0.055f ? teal : light;
             });
-            for (int up = -1; up <= 1; up += 2) s.Tube(V(-0.84f, 0.34f, wag), V(-1.14f, 0.36f + up * 0.30f, wag * 1.9f), 0.12f, 0.02f, fin);
-            s.In(Turn(0, 0, 58) * Move(-0.44f, 0.86f, 0), () => s.Egg(0.02f, 0.14f, 0, 0.18f, 0.28f, 0.06f, fin));
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float flap = 32 + m.Gait() * side * 14 + m.Breath * 5 + open * 52;
-                s.In(Turn(-side * flap, side * 18, 0) * Move(0.10f, 0.72f, side * 0.50f), () => s.Egg(0, -0.18f, 0, 0.14f, 0.27f, 0.06f, fin));
-                GogglyEye(s, 0.34f, 1.10f, side * 0.35f, 0.185f, V(0.9f, m.Blink ? 0.35f : -0.05f, -side * 0.14f), iris);
-            }
-            // The grin becomes all of its face when it bites
-            s.Egg(0.48f, 0.90f - open * 0.10f, 0, 0.11f, 0.10f + 0.17f * open, 0.20f + 0.10f * open, open > 0 ? Throat : M(0xef7678));
-            for (int k = 0; k < 4; k++)
-            {
-                float z = (k - 1.5f) * (0.09f + open * 0.05f), top = 0.99f + open * 0.06f - MathF.Abs(z) * 0.2f;
-                s.Tube(V(0.575f - z * z, top, z), V(0.59f - z * z, top - 0.09f - open * 0.05f, z), 0.05f, 0.015f, White);
-                if (open > 0) s.Tube(V(0.56f - z * z, 0.60f, z), V(0.58f - z * z, 0.60f + 0.10f * open, z), 0.05f, 0.01f, White);
-            }
-            // The cap, worn backwards
-            s.In(Turn(0, 0, 14) * Move(-0.08f, 1.17f, 0), () =>
-            {
-                s.Dome(0, 0, 0, 0.42f, 0.30f, 0.44f, n => n.Y < 0.20f || n.X > 0 && MathF.Abs(MathF.Abs(n.Z) - 0.45f) < 0.07f || n.X > 0 && MathF.Abs(n.Y - 0.80f) < 0.05f ? trim : red);
-                s.Egg(-0.44f, 0.05f, 0, 0.20f, 0.055f, 0.30f, n => MathF.Abs(MathF.Abs(n.Z) - 0.35f) < 0.10f ? M(0x837d92) : brim);
-            });
+            s.Limb(V(-0.34f, 0.44f, 0), V(-0.86f, 0.34f, wag), 0.30f, 0.10f, skin);
+        });
+        for (int up = -1; up <= 1; up += 2) s.Tube(V(-0.84f, 0.34f, wag), V(-1.14f, 0.36f + up * 0.30f, wag * 1.9f), 0.12f, 0.02f, fin);
+        s.In(Turn(0, 0, 58) * Move(-0.44f, 0.86f, 0), () => s.Egg(0.02f, 0.14f, 0, 0.18f, 0.28f, 0.06f, fin));
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float flap = 32 + m.Gait() * 26 + m.Breath * 9 + m.Wind * 74 + m.Hit * 20;
+            s.In(Turn(-side * flap, side * (18 + m.Hit * 40), 0) * Move(0.10f, 0.72f, side * 0.50f), () => s.Egg(0, -0.18f, 0, 0.14f, 0.27f, 0.06f, fin));
+            GogglyEye(s, 0.34f, 1.10f, side * 0.35f, 0.185f, V(0.9f, m.Blink ? 0.35f : -0.05f, -side * 0.14f), iris);
+        }
+        // The grin opens to blow the waves
+        s.Egg(0.48f, 0.90f - open * 0.06f, 0, 0.11f, 0.10f + 0.12f * open, 0.20f + 0.04f * open, open > 0 ? Throat : M(0xef7678));
+        if (open < 0.5f) for (int k = 0; k < 4; k++)
+        {
+            float z = (k - 1.5f) * 0.09f, top = 0.99f - MathF.Abs(z) * 0.2f;
+            s.Tube(V(0.575f - z * z, top, z), V(0.59f - z * z, top - 0.09f, z), 0.05f, 0.015f, White);
+        }
+        // The cap, worn backwards
+        s.In(Turn(0, 0, 14) * Move(-0.08f, 1.17f, 0), () =>
+        {
+            s.Dome(0, 0, 0, 0.42f, 0.30f, 0.44f, n => n.Y < 0.20f || n.X > 0 && MathF.Abs(MathF.Abs(n.Z) - 0.45f) < 0.07f || n.X > 0 && MathF.Abs(n.Y - 0.80f) < 0.05f ? trim : red);
+            s.Egg(-0.44f, 0.05f, 0, 0.20f, 0.055f, 0.30f, n => MathF.Abs(MathF.Abs(n.Z) - 0.35f) < 0.10f ? M(0x837d92) : brim);
         });
     }
 
@@ -219,7 +250,7 @@ public static partial class Mascots
         if (m.Hit > 0.75f) for (int i = 0; i < 6; i++) { float a = 0.35f + i * 0.24f; s.Ball(0.62f + MathF.Cos(a) * 1.02f, 0.62f + MathF.Sin(a) * 1.02f, 0.40f, 0.075f - i * 0.009f, Glow(0xc9a4ff)); }
     }
 
-    // ---- Takodachi, with the arms of the Ancient One coming out of the ground around it ----
+    // ---- Takodachi. It has no arms of its own: those of the Ancient One come out of the ground when it is angry ----
 
     /// <summary>An arm that starts at the ground. Its angle over the ground is given along the arm.</summary>
     private static void AncientArm(Shape s, float around, float from, float length, Func<float, float> angle, float thick)
@@ -289,16 +320,8 @@ public static partial class Mascots
     {
         Mat skin = M(0x8f7f9e), low = M(0x7a6b8b), light = M(0xb3a5c2), halo = Glow(0xffb45e), tick = Glow(0xffb060);
         float squash = 1 + m.Breath * 0.03f - m.Wind * 0.10f + m.Hit * 0.06f + (m.Hop - 0.5f) * (m.Act == Act.Walk ? 0.12f : 0);
-        // Behind it they stand up high, at the sides they reach out
-        (float Around, float From, float Length, float Phase)[] arms = [(122, 0.56f, 1.45f, 0.1f), (180, 0.62f, 1.75f, 0.35f), (238, 0.56f, 1.45f, 0.6f), (66, 0.70f, 1.00f, 0.8f), (294, 0.70f, 1.00f, 0.3f)];
-        foreach ((float around, float from, float length, float phase) in arms)
-        {
-            bool front = around is < 90 or > 270;
-            if (front && m.Hit > 0) AncientArm(s, around < 90 ? 24 : -24, 0.62f, 1.60f, t => 112 - (130 + 40 * m.Hit) * t * (0.5f + m.Hit * 0.5f), 0.15f);
-            else if (front) AncientArm(s, around, from, length, t => 40 + 34 * MathF.Sin((m.T + phase + t * 0.7f) * MathF.Tau) * t * (m.Act == Act.Attack ? 0 : 1) + 90 * t * t + m.Wind * 50, 0.13f);
-            else AncientArm(s, around, from, length, t => 80 + 26 * MathF.Sin((m.T + phase + t * 0.6f) * MathF.Tau) * t * (m.Act == Act.Attack ? 0.3f : 1) + (70 - m.Wind * 60 + m.Hit * 40) * t * t, 0.15f);
-        }
-        s.In(Turn(m.Gait() * 6, 0, m.Wind * 8 - m.Hit * 9) * Move(0.12f, 0.02f + m.Hop * 0.05f, 0), () =>
+        if (m.Act == Act.Attack) TakenByArms(s, m);
+        s.In(Turn(m.Gait() * 6, 0, m.Wind * 12 - m.Hit * 9) * Move(-0.04f - m.Wind * 0.06f, 0.02f + m.Hop * 0.05f + m.Wind * 0.05f, 0), () =>
         {
             float top = 0.62f * squash;
             s.Blend(0.14f, () =>
@@ -322,7 +345,24 @@ public static partial class Mascots
             }
             s.Ring(V(-0.02f, top + 0.66f + m.Sway(0.2f) * 0.03f + m.Wind * 0.08f, 0), V(0.10f, 1, 0), 0.30f, 0.05f, halo);
         });
-        if (m.Hit > 0.75f) for (int i = -2; i <= 2; i++) s.Gem(1.80f - MathF.Abs(i) * 0.10f, 0.12f, i * 0.24f, 0.10f, 0.20f, 0.10f, _ => Glow(0xd9a2ff));
+    }
+
+    /// <summary>The arms break through the ground in a ring around the target, close over it like a hand, and sink back.</summary>
+    private static void TakenByArms(Shape s, Motion m)
+    {
+        Mat earth = M(0x6b4a34), clod = M(0x8a6444), rune = Glow(0xb98cff), spark = Glow(0xd9a2ff);
+        float grown = m.T switch { < 0.1f => 0.42f, < 0.3f => 1, < 0.7f => 1, _ => 0.50f }, shut = m.T switch { < 0.3f => 0, < 0.5f => 1, < 0.7f => 0.92f, _ => 0.35f };
+        const float middle = 1.16f;
+        s.Ring(V(middle, 0.03f, 0), V(0, 1, 0), 0.50f + m.Wind * 0.06f, 0.035f, rune);
+        (float Around, float Length, float Thick)[] arms = [(28, 1.10f, 0.135f), (84, 1.35f, 0.15f), (138, 1.05f, 0.12f), (222, 1.05f, 0.12f), (276, 1.35f, 0.15f), (332, 1.10f, 0.135f)];
+        foreach ((float around, float length, float thick) in arms)
+            s.In(Turn(0, -around, 0) * Move(middle, 0, 0), () =>
+            {
+                for (int i = 0; i < 5; i++) { float a = i * MathF.Tau / 5 + around; s.Egg(0.52f + MathF.Cos(a) * 0.17f, 0.03f, MathF.Sin(a) * 0.17f, 0.10f, 0.05f + (i + (int)around) % 2 * 0.05f, 0.09f, i % 2 == 0 ? earth : clod); }
+                // Rearing outwards with a curled tip, then down over the middle
+                AncientArm(s, 0, 0.52f, length * grown, t => (72 + 46 * t * t * (1 - shut) - 34 * t * (1 - shut)) + shut * (18 + 128 * t), thick * (0.75f + 0.25f * grown));
+            });
+        if (m.Hit > 0.75f) for (int i = 0; i < 6; i++) { float a = i * MathF.Tau / 6 + 0.5f; s.Gem(middle + MathF.Cos(a) * 0.74f, 0.16f, MathF.Sin(a) * 0.74f, 0.07f, 0.17f, 0.07f, _ => spark); }
     }
 
     // ---- Kotori: a plump orange phoenix, eyes squeezed shut, with teal feathers ----

@@ -36,7 +36,7 @@ button[aria-pressed=true]{background:var(--pick);border-color:var(--pick);color:
 @media(max-width:900px){.all{grid-template-columns:repeat(2,minmax(0,1fr))}#giants{grid-template-columns:minmax(0,1fr)}#giants button:nth-child(n){grid-column:auto}#sides{grid-template-columns:repeat(4,minmax(0,1fr))}#text{grid-template-columns:minmax(0,1fr)}.gap{margin-left:0}}
 @media(max-width:560px){#sides.wide{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
-<header><h1>Pet animation preview</h1><p>Five giants from Myth and eleven small pets, each with 4 resting, 6 moving and 5 attacking frames in 8 directions. The Brat is always at the same scale. Looks and motion only: no gifts and no rules yet.</p></header>
+<header><h1>Pet animation preview</h1><p>Five giants from Myth and eleven small pets, each with 4 resting, 6 moving and 5 attacking frames in 8 directions. The Brat is always at the same scale. Looks and motion only, for checking the pictures of the game by eye.</p></header>
 <main>
 <div id="stage"><canvas id="big" aria-label="The chosen pet on the meadow"></canvas></div>
 <div id="info">
@@ -53,22 +53,22 @@ button[aria-pressed=true]{background:var(--pick);border-color:var(--pick);color:
 <script>
 {
 const pets = [
-  {"id": "takodachi", "name": "Takodachi", "w": 182, "h": 152, "below": 53, "giant": true, "move": "Shuffles on its ruffled hem while the Ancient One's arms sway around it.", "attack": "The arms rear up, then slam the ground in front."},
+  {"id": "takodachi", "name": "Takodachi", "w": 206, "h": 152, "below": 54, "giant": true, "move": "Shuffles on its ruffled hem, half asleep. No arms to be seen.", "attack": "The arms of the Ancient One break out of the ground around the target and close over it."},
   {"id": "death_sensei", "name": "Death-sensei", "w": 174, "h": 129, "below": 21, "giant": true, "move": "Drifts over the ground; the scythe floats behind it by itself.", "attack": "The scythe comes over the top and down in front."},
   {"id": "kotori", "name": "Kotori", "w": 198, "h": 140, "below": 42, "giant": true, "move": "Sits when it rests, flaps its teal wings to fly.", "attack": "Feathers catch fire and it breathes a flame."},
   {"id": "bubba", "name": "Bubba", "w": 150, "h": 103, "below": 22, "giant": true, "move": "Lies flat like a loaf of bread, trots after you, never stops wagging.", "attack": "Crouches, jumps forward and barks."},
-  {"id": "bloop", "name": "Bloop", "w": 144, "h": 138, "below": 44, "giant": true, "move": "Waddles on two tiny feet, its cap on backwards.", "attack": "Opens its mouth over its whole face and lunges to bite."},
+  {"id": "bloop", "name": "Bloop", "w": 190, "h": 114, "below": 31, "giant": true, "move": "A small shark that swims inside its own bubble, which floats a little above the ground.", "attack": "Fills the bubble, then blows waves that roll on to the target.", "muzzle": [[35.5, 20.7], [24.0, 12.8], [-0.0, 8.5], [-24.0, 12.8], [-35.5, 20.7], [-28.9, 42.9], [0.0, 49.7], [28.9, 42.9]]},
   {"id": "bloom_gloom", "name": "Bloom & Gloom", "w": 88, "h": 72, "below": 14, "giant": false, "move": "Hop in turn, hand in hand.", "attack": "A pink and blue star grows between them and flies off."},
-  {"id": "squeaks", "name": "Mr. Squeaks", "w": 78, "h": 64, "below": 10, "giant": false, "move": "Bounds along, paws leaving the ground two by two.", "attack": "Leaps with its front teeth out."},
-  {"id": "nemu", "name": "Nemu", "w": 110, "h": 89, "below": 17, "giant": false, "move": "Walks on long legs, ears and tail swinging.", "attack": "Rears up and strikes with its antlers; petals scatter."},
-  {"id": "boros", "name": "Boros", "w": 90, "h": 74, "below": 20, "giant": false, "move": "Slides in waves and shows its tongue at rest.", "attack": "Draws back and shoots forward with a zigzag grin."},
+  {"id": "squeaks", "name": "Mr. Squeaks", "w": 96, "h": 61, "below": 15, "giant": false, "move": "A mouse on four legs, low and quick, with the bow on its tail behind it.", "attack": "Darts ahead with its mouth open and bites."},
+  {"id": "nemu", "name": "Nemu", "w": 110, "h": 89, "below": 17, "giant": false, "move": "Walks on long legs; a short plume of a tail floats behind it.", "attack": "Rears up and strikes with its antlers; petals scatter."},
+  {"id": "boros", "name": "Boros", "w": 90, "h": 74, "below": 20, "giant": false, "move": "Slides in waves and shows its tongue at rest.", "attack": "Draws back, drops its jaw and strikes with its two fangs."},
   {"id": "hootsie", "name": "Hootsie", "w": 114, "h": 84, "below": 17, "giant": false, "move": "Rolls from foot to foot with its wings half open.", "attack": "Leaps up and hoots rings of sound."},
-  {"id": "geow", "name": "Geow", "w": 110, "h": 111, "below": 28, "giant": false, "move": "Takes long hops and sails on its ears.", "attack": "Whips both ears down; crystals shoot out of the ground."},
-  {"id": "yorick", "name": "Yorick", "w": 112, "h": 81, "below": 22, "giant": false, "move": "Drags itself along on its flippers, eyes melting.", "attack": "Goes flat, then gapes, grows its spikes and spits needles."},
+  {"id": "geow", "name": "Geow", "w": 98, "h": 70, "below": 0, "giant": false, "move": "Floats all the time. Its long ears hang down and curl up at the ends.", "attack": "Light gathers at the crystal on its forehead and leaves it as a laser.", "muzzle": [[16.9, 42.5], [11.4, 38.8], [-0.0, 36.7], [-11.4, 38.8], [-16.9, 42.5], [-13.8, 53.1], [0.0, 56.3], [13.8, 53.1]]},
+  {"id": "yorick", "name": "Yorick", "w": 112, "h": 86, "below": 27, "giant": false, "move": "Drags itself along on its flippers; ink runs off it and flows over the ground.", "attack": "Goes flat, then gapes, grows its spikes and splashes ink."},
   {"id": "pero", "name": "Pero", "w": 86, "h": 83, "below": 13, "giant": false, "move": "Always in the air on small bat wings.", "attack": "Climbs, dives and bites."},
-  {"id": "shadow", "name": "Shadow", "w": 94, "h": 103, "below": 24, "giant": false, "move": "Stands with folded wings, flies with all its feathers spread.", "attack": "Swoops down and throws feathers."},
+  {"id": "shadow", "name": "Shadow", "w": 146, "h": 125, "below": 24, "giant": false, "move": "Stands with folded wings, flies on long narrow ones.", "attack": "Swoops down and throws feathers."},
   {"id": "immergold", "name": "Immergold", "w": 118, "h": 76, "below": 11, "giant": false, "move": "A stiff tin walk; the key on its head never stops turning.", "attack": "The jaw drops open and it sings notes that hurt."},
-  {"id": "popo", "name": "Popo", "w": 94, "h": 82, "below": 9, "giant": false, "move": "Hops on thin legs, ears like sails.", "attack": "Jumps and pecks a cross into you."}
+  {"id": "popo", "name": "Popo", "w": 94, "h": 84, "below": 9, "giant": false, "move": "Its one hair turns like a propeller and carries it over the ground.", "attack": "Jumps and pecks a cross into you."}
 ];
 const brat = { w: 40, h: 35, below: 9 };
 const $ = id => document.getElementById(id);
@@ -90,6 +90,27 @@ function sprite(g, s, row, dir, x, y) {
   g.fillStyle = 'rgba(20,45,20,.28)';
   g.beginPath(); g.ellipse(x, y, Math.min(44, s.w * .2 + 5), Math.min(22, s.w * .1 + 2.5), 0, 0, 7); g.fill();
   if (s.img.complete && s.img.naturalWidth) g.drawImage(s.img, dir * s.w, row * s.h, s.w, s.h, Math.round(x - s.w / 2), Math.round(y - s.h + s.below), s.w, s.h);
+  if (s.muzzle && row > 11) shot(g, s, row, dir, x, y);
+}
+// What the game adds to the sheets: the beam of Geow and the waves of Bloop, on their way to somebody in front of them
+const ways = [0, 45, 90, 135, 180, 225, 270, 315].map(a => [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180) * .62]);
+function shot(g, s, row, dir, x, y) {
+  const [dx, dy] = ways[dir], ax = x + s.muzzle[dir][0], ay = y - s.muzzle[dir][1], far = s.giant ? 62 : 58, bx = ax + dx * far, by = ay + dy * far + (s.giant ? 8 : 14);
+  if (s.id === 'geow') {
+    if (row > 12) return;
+    g.lineCap = 'round';
+    for (const [w, c] of [[5, 'rgba(160,90,255,.4)'], [3, '#b070ff'], [1, '#fff']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
+    return;
+  }
+  const turn = Math.atan2(by - ay, bx - ax);
+  for (let k = 0; k < 3; k++) {
+    const t = (row - 12) * .36 + .28 - k * .16;
+    if (t < 0 || t > 1) continue;
+    g.save(); g.translate(ax + (bx - ax) * t, ay + (by - ay) * t); g.rotate(turn);
+    const r = 9 + k * 4;
+    for (const [w, c, o] of [[5, '#2f7fd6', -3], [4, '#5fb4ff', -1], [2, '#fff', 1]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(o - r * .6, 0, r, -1.05, 1.05); g.stroke(); }
+    g.restore();
+  }
 }
 // Grass that is the same every time
 function meadow(g, w, h) {

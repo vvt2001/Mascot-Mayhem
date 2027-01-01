@@ -8,7 +8,7 @@ It plays like the classics: the rules and numbers follow *StarCraft: Brood War*,
 
 This is the `pets` branch, a game of its own next to Mascot Mayhem. The game without pets is on [main](../../tree/main).
 
-> **Status: Early Access 0.10.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
+> **Status: Early Access 0.10.1.** All three factions are playable from start to finish against the computer, but expect rough edges: balance is not final, and there is no multiplayer and no music yet. If something breaks or just looks odd, please [open an issue](../../issues). After a crash, add the newest file from SETTINGS > LOG FOLDER.
 
 ## Three factions
 
@@ -33,7 +33,9 @@ Sixteen pets of the talents, and no two matches have the same ones: each draws f
 - **Small pets** come every 3 minutes, one at the same distance from every base. Their gifts help at once or for 90 seconds: Penlight, healing, a crystal coat, night eyes, faster training and more.
 - **Giants** come from minute 7 on, one at a time, in the middle between all bases, and are announced 40 seconds before. It takes about 30 supply to beat one, and its box has to be guarded for 3 seconds. Bloop and Bubba make an army stronger for the rest of the match, Kotori lets the fallen come back, Takodachi calls tentacles, Death-sensei finishes the weak.
 
-`F1` shows which pets are in the match and what everybody has. Attack a pet with `A` + click or a right click; nobody does it by mistake. PETS under the maps switches them off for a match without surprises.
+**Every giant fights in its own way**, with four skills of its own: Bloop rolls waves and catches units in bubbles, Bubba barks an army away and digs under it, Kotori sets the ground on fire and takes to the air, Takodachi holds units with arms and hides in ink, Death-sensei hands out deadlines and a final exam. Every skill shows on the ground before it strikes, and the message above the console says what helps against it. The fourth comes only once, when the giant is in trouble.
+
+`F1` shows which pets are in the match, what everybody has and, with the mouse on a giant, its skills. Attack a pet with `A` + click or a right click; nobody does it by mistake. PETS under the maps switches them off for a match without surprises.
 
 ## What is in it
 

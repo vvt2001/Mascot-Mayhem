@@ -679,6 +679,207 @@ bbbbbccccc.b
 .abbb.bccbb.
 ..aabbbbaa..
 .....aa....."""]),
+'wave': (dict(d='2f7fd6', b='5fb4ff', c='a8e0ff', w='ffffff'), True, ["""
+.wcw......
+..wwcw....
+b..cwwc...
+..b.bcww..
+.b.dbbcww.
+b.d.dbbcww
+.b.dbbbcww
+b.d.dbbcww
+..b.dbbcww
+.b.dbbcww.
+b...bbcw..
+...bcwwc..
+..wwcw....
+.wcw......""", """
+wcw.......
+.cwwcw....
+..bcwwc...
+.b.dbcww..
+b.d.bbcww.
+.b.dbbbcww
+b.d.dbbcww
+.b.dbbbcww
+b.d.bbbcww
+..b.dbcww.
+.b..bbcw..
+..bccwwc..
+.wwcw.....
+..w......."""]),
+'drop': (dict(b='4fa6f6', c='a8e0ff', w='ffffff'), True, ["""
+..b..
+..b..
+.bcb.
+.bcb.
+bccwb
+bcccb
+.bbb.""", """
+.b..
+.cb.
+bcwb
+.bb.""", """
+.bb.
+bwcb
+.bb."""]),
+'bite': (dict(w='ffffff', s='d4cfe6', r='f0566a'), True, ["""
+.www..www.
+wwwwwwwwww
+wwsw.wwsww
+.ww...ww..
+..........
+..........
+..........
+..........
+.ww...ww..
+wwsw.wwsww
+wwwwwwwwww
+.www..www.""", """
+..........
+..........
+.www..www.
+wwwwwwwwww
+wwsw.wwsww
+.ww...ww..
+..........
+.ww...ww..
+wwsw.wwsww
+wwwwwwwwww
+.www..www.
+..........""", """
+....rr....
+..r....r..
+..........
+.www..www.
+wwwwwwwwww
+wwswwwwsww
+wswwswwwsw
+wwwwwwwwww
+.www..www.
+..........
+..r....r..
+....rr...."""]),
+'fangs': (dict(w='fffdf2', s='d8d0c0', r='f0566a', d='a8243c'), True, ["""
+ww.......ww
+wws.....sww
+.ws.....sw.
+.ww.....ww.
+.ww.....ww.
+..w.....w..
+..w.....w..""", """
+...........
+...........
+ww.......ww
+wws.....sww
+.ws.....sw.
+.ww.....ww.
+.ww.....ww.
+..w.....w..
+..w.....w..""", """
+...........
+...........
+...........
+...........
+...........
+..r.....r..
+.rdr...rdr.
+.rdr...rdr.
+..r.....r..
+..r.....r..
+........r.."""]),
+# For the skills of the giants
+'bone': (dict(w='fffdf0', s='ddd0b4', d='b8a684'), True, ["""
+.ww.......ww.
+wwww.....wwww
+wwwwwwwwwwwww
+.wwwwwwwwwww.
+.sssssssssss.
+sssssssssssss
+ssdd.....ssdd
+.dd.......dd."""]),
+'alert': (dict(y='ffe24a', o='ff9a2e', w='fff8d0'), True, ["""
+.www.
+wyyyw
+wyyyo
+wyyyo
+.yyo.
+.yyo.
+..o..
+.....
+.yyo.
+.yyo.""", """
+wwwww
+wyyyw
+wyyyo
+wyyyo
+wyyyo
+.yyo.
+.yyo.
+.....
+.yyo.
+.yyo."""]),
+'plume': (dict(r='c8321c', o='ff7a24', y='ffc23e', w='fff3b8'), True, ["""
+.rr.ooo.o...
+.rrrroooooyw
+.rrrrrrrryyw
+rr.rrroooyw.
+...rr.oo.y..""", """
+...rr.oo.y..
+rr.rrroooyw.
+.rrrrrrrryyw
+.rrrroooooyw
+.rr.ooo.o..."""]),
+'bubble': (dict(b='6fb8f0', c='bfe6ff', w='ffffff'), False, ["""
+...bccb...
+.bc....cb.
+.c.ww...c.
+b.ww.....b
+c.w......c
+c........c
+b........b
+.c.....w.c
+.bc...w.b.
+...bccb...""", """
+..bcb..
+.b.w.b.
+b.w...b
+c.....c
+b.....b
+.b...b.
+..bcb..""", """
+b...c...b
+.........
+..c...b..
+.........
+c.......c
+.........
+..b...c..
+.........
+b...c...b"""]),
+'paper': (dict(w='fffef4', s='d9d3c0', l='9aa6d8', r='e0263c'), True, ["""
+wwwwwwww..
+wllllllws.
+wwwwwwwwww
+wlllwrrrrw
+wwwwwrwwww
+wlllwrrrww
+wwwwwrwwww
+wlllwrwwww
+wwwwwwwwww
+wllllllllw
+ssssssssss""", """
+..wwwwwwww
+.swrrrrlww
+wwwrwwwwww
+wllrrrwllw
+wwwrwwwwww
+wllrwwwllw
+wwwwwwwwww
+wllllllllw
+wwwwwwwwww
+wllllllllw
+ssssssssss"""]),
 }
 SHOTS['shard'][0].update(v='a05cf5', u='dcc0ff', e='4f2fa8', b='4f9bf5', c='c0e8ff', f='234f9c')
 

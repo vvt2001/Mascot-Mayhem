@@ -27,6 +27,7 @@ else if (mode == "pets")
     }
     PetFights();
 }
+else if (mode == "bosses") Bosses(args.Contains("plain"));
 else if (mode == "giants")
 {
     // giants [matches] [faction] [plain]: plain = the gifts of the giants do nothing, to see how often the stronger side is simply the first there
@@ -153,6 +154,62 @@ void PetFights()
         }
         Console.WriteLine($"{pet,-8} {supply,2} supply: {string.Join("  ", line)}");
     }
+}
+
+// What it costs to beat each giant with a mixed army, once by an army that only attacks and once by the computer player, who steps out of the way. plain: without their skills.
+void Bosses(bool plain)
+{
+    // hit=10000: another normal attack, in thousandths. skill=sweep:30000 (several with commas): other damage for these skills
+    if (plain) foreach (PetDef p in data.Pets.Kinds) p.Skills = [];
+    foreach (PetDef p in data.Pets.Kinds.Where(p => p.Giant)) if (args.FirstOrDefault(x => x.StartsWith("hit=")) is { } hit) data.Entities[p.Unit].Weapon!.Damage = Fix.FromMilli(long.Parse(hit[4..]));
+    foreach (string change in (args.FirstOrDefault(x => x.StartsWith("skill=")) ?? "skill=")[6..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+        data.Pets.Kinds.SelectMany(p => p.Skills).Single(k => k.Id == change.Split(':')[0]).Damage = Fix.FromMilli(long.Parse(change.Split(':')[1]));
+    string[][] armies = [["ruffian", "ruffian", "pebble", "novelite", "jailbird"], ["otomo_marine", "otomo_marine", "otomo_hellbat", "grem", "rosarian"], ["brat", "brat", "kronie", "hooman", "brat"]];
+    Console.WriteLine("Mixed armies against a giant: beaten in n of 12 fights, seconds until then, supply lost" + (plain ? " (no skills)" : ""));
+    foreach (int supply in new[] { 30, 45 })
+        foreach (bool clever in new[] { false, true })
+        {
+            var line = new List<string>();
+            foreach (PetDef p in data.Pets.Kinds.Where(p => p.Giant))
+            {
+                var rows = new (bool Won, double Time, double Lost)[12];
+                Parallel.For(0, rows.Length, i =>
+                {
+                    int f = i % 3;
+                    MapData map = MapData.Of(MapKind.Duet);
+                    var s = new S(data, map, [f, f], (ulong)i + 1, startingBases: false, pets: true);
+                    (int x, int y) = map.Stages[i / 3 % map.Stages.Count];
+                    // The computer needs a home and somebody to be against.
+                    for (int side = 0; side < 2; side++)
+                    {
+                        s.PlaceStatic(data.Entities[data.Factions[f].Hq], side, map.Bases[side].X, map.Bases[side].Y);
+                        s.SpawnNear(data.Entities[data.Factions[f].Worker], side, S.CellCenter(map.Bases[side].X + 5, map.Bases[side].Y));
+                    }
+                    var army = new List<int>();
+                    for (int n = 0, half = 0; half < 2 * supply; n++)
+                    {
+                        EntityDef d = Def(armies[f][n % armies[f].Length]);
+                        army.Add(s.SpawnNear(d, 0, S.CellCenter(x - 7 - n / 8, y - 4 + n % 8)).Id);
+                        half += d.SupplyHalves;
+                    }
+                    Entity target = s.Settle(p.Index, -1, S.CellCenter(x, y));
+                    var ai = new SimpleAi(0);
+                    var c = new List<Command>();
+                    int start = 0;
+                    for (int t = 0; t < 24 * 150 && target.Alive && army.Exists(id => s.Get(id) != null); t++)
+                    {
+                        c.Clear();
+                        if (clever) ai.Think(s, c);
+                        else if (t % 24 == 5) c.Add(new Command { Player = 0, Type = CommandType.Attack, Units = [.. army.Where(id => s.Get(id) is { Order.Type: OrderType.None })], Target = target.Id });
+                        s.Step(c);
+                        if (start == 0 && target.Hp < target.Def.MaxHp) start = t;
+                    }
+                    rows[i] = (!target.Alive, (s.Tick - start) / 24.0, army.Where(id => s.Get(id) == null).Count() * (double)supply / army.Count);
+                });
+                line.Add($"{p.Name} {rows.Count(r => r.Won)} {(rows.Any(r => r.Won) ? rows.Where(r => r.Won).Average(r => r.Time) : 0):F0}s -{rows.Average(r => r.Lost):F1}");
+            }
+            Console.WriteLine($"  {supply} supply, {(clever ? "computer " : "only attacks")}: {string.Join("   ", line)}");
+        }
 }
 
 // Is it too good to have the first giant? The same faction on both sides, and how often its owner wins. Also what the gifts are worth one by one.

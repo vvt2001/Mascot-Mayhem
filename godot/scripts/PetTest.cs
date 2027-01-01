@@ -154,9 +154,10 @@ public sealed partial class SelfTest
         Choose(army);
         await Frames(2);
         await Click(Screen(main.World.Center(giant)), MouseButton.Right);
-        for (int i = 0; i < 400 && giant.Alive; i++)
+        for (int i = 0; i < 1500 && giant.Alive; i++)
         {
             Tick(1);
+            foreach (Entity e in army) if (e.Alive) e.Hp = e.Def.MaxHp;   // its skills would be too much for six
             if (giant.Anger > 0) giant.Hp = Fix.Min(giant.Hp, Fix.FromInt(20));   // asleep it would heal at once
             if (i % 5 == 0) await Frames(1);
         }
@@ -168,12 +169,14 @@ public sealed partial class SelfTest
         ulong hash = main.Sim.Hash();
         main.LoadGame(Archive.Read(Archive.List(false).First(e => e.Info.Kind == "quick").Path));
         main.Match.Computers = [];
+        main.Control.EdgeScroll = false;
         main.Running = false;
         await Frames(3);
         Check(main.Sim.Hash() == hash && main.Sim.WithPets && main.Hud.PetWords[1] == "box!", "a loaded match has the same pets, boxes and gifts");
         FixVec2 big = main.Sim.Boxes.First(b => rules.Kinds[b.Kind].Giant).At;
         PetDef gift = rules.Kinds[main.Sim.Boxes.First(b => rules.Kinds[b.Kind].Giant).Kind];
-        Choose(Mine(e => e.Def == marine && (e.Pos - big).LengthSquared < Fix.FromInt(200)));
+        // Fresh ones: what the giant left of the others may be held or on the run.
+        Choose([.. Enumerable.Range(0, 3).Select(i => main.Sim.SpawnNear(marine, 0, big + new FixVec2(Fix.FromInt(4), Fix.FromInt(i - 1))))]);
         main.World.Focus(main.World.At(big));
         await Frames(2);
         await Click(Screen(main.World.At(big)), MouseButton.Right);
@@ -204,6 +207,56 @@ public sealed partial class SelfTest
         Check(struck.All(s => s), $"every pet strikes back ({string.Join(" ", all.Where((_, k) => !struck[k]).Select(e => e.Def.Id))})");
         foreach (Entity e in all) { Choose(e); await Frames(1); }
         Check(main.Control.Selection.Count <= 1, "and each can be looked at");
+
+        // The skills of the giants: the player hears what comes and what helps, and every one of them is drawn from the first sign to the end
+        foreach (Entity e in all) if (e.Alive) main.Sim.Remove(e);
+        foreach (Entity e in baits) if (e.Alive) main.Sim.Remove(e);
+        main.Sim.Camps.Clear();
+        main.World.Zoom(-3);
+        FixVec2 field = GameSim.CellCenter(62, 60);
+        main.World.Focus(main.World.At(field));
+        string silent = "", quiet = "";
+        int helpers = 0, held = 0;
+        foreach (PetDef p in rules.Kinds.Where(p => p.Giant))
+        {
+            Entity boss = main.Sim.Settle(p.Index, -1, field);
+            Entity[] foes = [];
+            foreach (SkillDef s in p.Skills)
+            {
+                foreach (Entity e in foes) if (e.Alive) main.Sim.Remove(e);
+                boss.Pos = boss.Way = field;   // some of them carry it away
+                foes = [.. Enumerable.Range(0, 9).Select(i => main.Sim.SpawnNear(main.Data.Entities.First(d => d.Id == (i % 3 == 0 ? "grem_mech" : i % 3 == 1 ? "otomo_marine" : "novelknight")), 0, boss.Pos + new FixVec2(Fix.FromInt(3 + i % 3), Fix.FromInt(i / 3 * 2 - 2))))];
+                foreach (Entity e in foes) (e.Order, e.Cooldown) = (new Order { Type = OrderType.Hold }, 100_000);
+                (boss.Grudge, boss.Anger, boss.Skill, boss.Hp) = (main.Sim.Players[0].Allies, 100_000, 0, s.Kind == SkillKind.Egg ? Fix.One : boss.Def.MaxHp / Fix.FromInt(2));
+                if (s.Kind == SkillKind.Souls) for (int i = 0; i < 4; i++) main.Sim.Graves.Add(new Grave { Pet = boss.Id, At = boss.Pos + new FixVec2(Fix.FromInt(-3), Fix.FromInt(i - 2)) });
+                boss.SkillNext = 1000;
+                Tick(12);   // until they see it
+                if (s.Kind == SkillKind.Egg) foreach (Entity e in foes) (e.Order, e.Cooldown) = (new Order { Type = OrderType.Attack, Target = boss.Id }, 0);
+                else { boss.Skill = 0; main.Sim.Omens.Clear(); if (!main.Sim.Announce(boss, p.Index, s.Index)) silent += $" {s.Id}"; main.World.OnTick(); main.Hud.OnTick(); }
+                bool said = main.Hud.Message.Contains(s.Name) && main.Hud.Message.Contains(s.Counter);
+                for (int i = 0; i < s.Warn + s.Lasts + 40 && boss.Alive; i++)
+                {
+                    (boss.Anger, boss.SkillNext) = (100_000, 1000);
+                    Sound.Hush();   // minutes go by in seconds here: every sound shall find a free voice
+                    Tick(1);
+                    if (s.Kind == SkillKind.Egg && said) foreach (Entity e in foes) (e.Order, e.Cooldown) = (new Order { Type = OrderType.Hold }, 100_000);
+                    said |= main.Hud.Message.Contains(s.Name) && main.Hud.Message.Contains(s.Counter);
+                    if (i % 3 == 0) await Frames(1);
+                    if (i == s.Warn + 5) { helpers += main.Sim.Entities.Count(e => e.Alive && e.Mother == boss.Id); Choose(foes.FirstOrDefault(e => e.Held != 0) ?? boss); held += foes.Count(e => e.Held != 0); await Frames(1); }
+                    else if (i == s.Warn + 9 && main.Sim.Entities.FirstOrDefault(e => e.Alive && e.Mother == boss.Id) is { } friend) { Choose(friend); await Frames(1); }
+                }
+                if (!said) quiet += $" {s.Id}";
+            }
+            if (boss.Alive) main.Sim.Remove(boss);
+            foreach (Entity e in foes) if (e.Alive) main.Sim.Remove(e);
+            foreach (Entity e in main.Sim.Entities.Where(e => e.Alive && e.Mother != 0 && e.Def.IsPet).ToArray()) main.Sim.Remove(e);
+            main.Sim.Camps.Clear();
+            main.Sim.Omens.Clear();
+        }
+        Check(silent == "" && quiet == "", $"every skill of a giant is announced together with what helps against it (not used:{silent}, not told:{quiet})");
+        Check(helpers > 12 && held >= 4, $"bubbles, arms and lost souls are there and hold units ({helpers}, {held})");
+        string[] mute = [.. new[] { "omen", "bark", "bell", "bubble", "whirl", "gust", "wail", "crack" }.Where(n => !Heard(n))];
+        Check(mute.Length == 0, $"and they are heard (not: {string.Join(" ", mute)})");
 
         // The menu
         main.ShowMenu("maps");

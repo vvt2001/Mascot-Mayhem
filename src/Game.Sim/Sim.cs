@@ -144,6 +144,7 @@ public sealed partial class Sim
         UpdateZones();
         WearOff();
         UpdatePets();
+        UpdateSkills();
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
@@ -203,7 +204,9 @@ public sealed partial class Sim
     /// what a spell calls up for a while are not worth counting.</summary>
     private void Fall(Entity e)
     {
-        if (e.Def.IsPet) { Beaten(e); return; }
+        if (e.Def.IsPet && e.Mother != 0) { Leave(e); return; }
+        if (e.Def.IsPet) { if (!TurnsToEgg(e)) Beaten(e); return; }
+        if (Camps.Count > 0) Bury(e);
         if (Revive(e)) return;
         Player p = Players[e.Owner];
         if (!p.Defeated && !e.Phantom && !e.Def.IsMine && !e.Def.IsShot && !e.Def.IsLaunched && e.Def.LifeTicks == 0)
@@ -215,7 +218,7 @@ public sealed partial class Sim
         Remove(e);
     }
 
-    private void Remove(Entity e)
+    public void Remove(Entity e)
     {
         Events.Add(new SimEvent { Type = SimEventType.Death, Entity = e.Id, Owner = e.Owner, Def = e.Def, From = e.Pos, To = e.Pos });
         if (e.IsBuilding) StopResearch(e, false);
@@ -844,6 +847,7 @@ public sealed partial class Sim
             h.Add((e.Cloaked ? 1 : 0) | (e.Burrowed ? 2 : 0) | (e.Blind ? 4 : 0) | (e.Loaded ? 8 : 0) | (e.Phantom ? 16 : 0) | (e.Veiled ? 32 : 0) | (e.Forming ? 64 : 0) | (e.Unpowered ? 128 : 0));
             h.Add(e.Shield); h.Add(e.Stasis); h.Add(e.Stun); h.Add(e.Mother); h.Add(e.Pass); h.Add(e.Way); h.Add(e.Ammo);
             h.Add(e.Grudge); h.Add(e.Anger); h.Add(e.Shell); h.Add(e.Revived ? 1 : 0);
+            HashSkills(ref h, e);
         }
         return h.Value;
     }

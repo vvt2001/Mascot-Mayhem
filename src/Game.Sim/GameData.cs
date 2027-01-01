@@ -231,8 +231,11 @@ public sealed class GameData
     private sealed record CallDto(string Unit, int Count, int RadiusMilli, int SpreadMilli);
     private sealed record GiftDto(int Lasts = 0, bool Lasting = false, int Penlight = 0, int Heal = 0, int Energy = 0, int Shell = 0, int Damage = 0, int Speed = 0, int Sight = 0, int Dim = 0, bool Detects = false,
         int Train = 0, int Research = 0, int Mend = 0, int Leech = 0, int Raze = 0, int Thorns = 0, int Finish = 0, bool Revive = false, CallDto? Call = null);
-    private sealed record PetDto(string Id, string Name, string Unit, string Gift, string Tip, GiftDto Effect, bool Giant = false, bool Late = false);
-    private sealed record PetsDto(int First, int Every, int GiantFirst, int GiantAgain, int Notice, int Calm, int Early, int Late, int Giants, int BoxLasts, int BoxOpens, int LeashMilli, int MostBlowMilli, PetDto[] Kinds);
+    private sealed record SkillDto(string Id, string Name, SkillKind Kind, string Tip, string Counter, bool Last = false, int Warn = 0, int Lasts = 0, int Stun = 0, int Count = 0, int Percent = 0,
+        int DamageMilli = 0, int LengthMilli = 0, int RadiusMilli = 0, int InnerMilli = 0, int ShoveMilli = 0, int CosMilli = 0, string? Unit = null);
+    private sealed record PetDto(string Id, string Name, string Unit, string Gift, string Tip, GiftDto Effect, bool Giant = false, bool Late = false, SkillDto[]? Skills = null);
+    private sealed record PetsDto(int First, int Every, int GiantFirst, int GiantAgain, int Notice, int Calm, int Early, int Late, int Giants, int BoxLasts, int BoxOpens, int LeashMilli, int MostBlowMilli,
+        int SkillFirst, int SkillEvery, int LastAt, PetDto[] Kinds);
     private sealed record RootDto(FactionDto[] Factions, EntityDto[] Entities, UpgradeDto[] Upgrades, AbilityDto[] Abilities, PetsDto Pets, int ExtraSight = 0);
 
     public static GameData Parse(string json)
@@ -358,13 +361,21 @@ public sealed class GameData
         {
             First = r.First, Every = r.Every, GiantFirst = r.GiantFirst, GiantAgain = r.GiantAgain, Notice = r.Notice, Calm = r.Calm, Early = r.Early, Late = r.Late, Giants = r.Giants,
             BoxLasts = r.BoxLasts, BoxOpens = r.BoxOpens, Leash = Fix.FromMilli(r.LeashMilli), MostBlow = Fix.FromMilli(r.MostBlowMilli),
-            Kinds = [.. r.Kinds.Select((p, i) => new PetDef { Index = i, Id = p.Id, Name = p.Name, Unit = Find(p.Unit), Giant = p.Giant, Late = p.Late, Gift = p.Gift, Tip = p.Tip, Effect = ParseGift(p.Effect) })],
+            SkillFirst = r.SkillFirst, SkillEvery = r.SkillEvery, LastAt = r.LastAt,
+            Kinds = [.. r.Kinds.Select((p, i) => new PetDef { Index = i, Id = p.Id, Name = p.Name, Unit = Find(p.Unit), Giant = p.Giant, Late = p.Late, Gift = p.Gift, Tip = p.Tip, Effect = ParseGift(p.Effect),
+                Skills = [.. (p.Skills ?? []).Select(ParseSkill)] })],
         };
         foreach (PetDef p in pets.Kinds)
         {
             if (defs[p.Unit] is not { Kind: EntityKind.Unit, Weapon: not null, AirWeapon: not null }) throw new FormatException($"{p.Id} cannot fight back");
             defs[p.Unit].IsPet = true;
+            foreach (SkillDef s in p.Skills) if (s.Unit >= 0) defs[s.Unit].IsPet = true;
         }
+        SkillDef ParseSkill(SkillDto s, int i) => new()
+        {
+            Index = i, Id = s.Id, Name = s.Name, Kind = s.Kind, Tip = s.Tip, Counter = s.Counter, Last = s.Last, Warn = s.Warn, Lasts = s.Lasts, Stun = s.Stun, Count = s.Count, Percent = s.Percent, Unit = FindOrNone(s.Unit),
+            Damage = Fix.FromMilli(s.DamageMilli), Length = Fix.FromMilli(s.LengthMilli), Radius = Fix.FromMilli(s.RadiusMilli), Inner = Fix.FromMilli(s.InnerMilli), Shove = Fix.FromMilli(s.ShoveMilli), Cos = Fix.FromMilli(s.CosMilli),
+        };
         GiftDef ParseGift(GiftDto g) => new()
         {
             Lasts = g.Lasts, Lasting = g.Lasting, Penlight = g.Penlight, Heal = g.Heal, Energy = g.Energy, Shell = g.Shell, Damage = g.Damage, Speed = g.Speed, Sight = g.Sight, Dim = g.Dim, Detects = g.Detects,

@@ -20,6 +20,8 @@ public sealed partial class SimpleAi
             if (e.Owner == _player) { if (e.IsUnit && !e.Phantom) _friends.Add(e); }
             else if (sim.Hostile(_player, e.Owner) && sim.IsVisible(_player, e)) _seen.Add(e);
         }
+        Rescue(sim, output);
+        Dodge(sim, output);
         Search(sim, output);
         Refill(sim, output);
         Merge(sim, output);

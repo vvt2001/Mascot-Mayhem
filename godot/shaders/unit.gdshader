@@ -28,6 +28,7 @@ void fragment() {
 			t.rgb = sides[int(team + 0.5) - 1];
 	}
 	ALBEDO = shown(mix(t.rgb * COLOR.rgb, vec3(1.0), flash));
-	if (t.a < 0.5) discard;
-	ALPHA = COLOR.a;
+	if (t.a < 0.05) discard;
+	// Glowing pixels are marked with a little less than full; only what is far below that, such as the bubble of Bloop, is see-through.
+	ALPHA = t.a > 0.9 ? COLOR.a : COLOR.a * t.a;
 }

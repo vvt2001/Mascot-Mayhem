@@ -11,8 +11,8 @@ public sealed class Batch
     private readonly int _capacity;
     private int _count;
 
-    /// <summary>With folds, every picture is a cloth with that many of them per side, for a shader that bends it.</summary>
-    public Batch(Node3D parent, Material material, int capacity, int priority = 0, int folds = 1)
+    /// <summary>With folds, every picture is a cloth with that many of them per side, for a shader that bends it. Later: drawn after the others of the same priority, for pictures that are partly see-through.</summary>
+    public Batch(Node3D parent, Material material, int capacity, int priority = 0, int folds = 1, bool later = false)
     {
         _capacity = capacity;
         int start = System.Math.Min(capacity, 32);
@@ -27,6 +27,7 @@ public sealed class Batch
         {
             Multimesh = _mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             CustomAabb = new Aabb(new Vector3(-20, -10, -20), new Vector3(300, 60, 300)),   // any map
+            SortingOffset = later ? 1 : 0,
         });
     }
 

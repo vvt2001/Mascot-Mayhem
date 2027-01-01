@@ -133,6 +133,12 @@ public sealed partial class Sim
     {
         e.Step = default;
         e.Inside = false;
+        if (e.Shoved > 0)
+        {
+            e.Step = e.ShoveStep;
+            if (--e.Shoved == 0) e.Afraid = false;
+            return;
+        }
         if (e.Disabled) { e.Inside = e.Container != 0; return; }
         if (Morph(e)) return;
         if (e.Def.IsPet) { Guard(e); return; }
@@ -362,6 +368,7 @@ public sealed partial class Sim
     {
         Stats s = StatsOf(e);
         Fix range = w == e.Def.Weapon ? s.Range : s.AirRange;
+        if (Omens.Count > 0 && e.Container == 0 && Inked(e) is { } near) return Fix.Min(range, near);
         return e.Container != 0 ? range + Fix.FromInt(2) : range;
     }
 
@@ -756,8 +763,9 @@ public sealed partial class Sim
         for (int i = 0; i < SlotCount; i++)
         {
             Entity a = Entities[i];
-            _push[i] = default;
-            if (!a.Alive || !a.IsUnit || a.Container != 0 || a.Burrowed || a.Def.IsMine || a.Def.IsLaunched || a.Def.SpeedPerTick == Fix.Zero || a.Order.Type == OrderType.Gather || a.Stasis > 0 || a.Forming || a.Def.IsPet) continue;   // miners pass through each other
+            _push[i] = _drift[i];
+            _drift[i] = default;
+            if (!a.Alive || !a.IsUnit || a.Container != 0 || a.Burrowed || a.Def.IsMine || a.Def.IsLaunched || a.Def.SpeedPerTick == Fix.Zero || a.Order.Type == OrderType.Gather || a.Stasis > 0 || a.Forming || a.Def.IsPet || a.Held != 0) continue;   // miners pass through each other
             int c = CellOf(a.Pos), bx = c % N / Bucket, by = c / N / Bucket;
             FixVec2 push = default;
             for (int y = Math.Max(0, by - 1); y <= Math.Min(B - 1, by + 1); y++)
@@ -765,7 +773,7 @@ public sealed partial class Sim
                     for (int k = _bucketHead[y * B + x]; k >= 0; k = _bucketNext[k])
                     {
                         Entity b = Entities[k];
-                        if (k == i || b.Aloft || b.Burrowed || b.Def.IsMine || b.Def.IsLaunched || b.Order.Type == OrderType.Gather || b.Def.Flying != a.Def.Flying) continue;
+                        if (k == i || b.Aloft || b.Burrowed || b.Def.IsMine || b.Def.IsLaunched || b.Order.Type == OrderType.Gather || b.Def.Flying != a.Def.Flying || b.Holds != 0 || b.Def.IsPet && b.Stasis > 0) continue;
                         FixVec2 d = a.Pos - b.Pos;
                         Fix min = a.Def.Radius + b.Def.Radius, d2 = d.LengthSquared;
                         if (d2 >= min * min) continue;
@@ -781,13 +789,13 @@ public sealed partial class Sim
                     }
             if (a.Order.Type == OrderType.Hold || a.Windup > 0 || a.MorphTo != 0) push = push * Fix.FromMilli(250);
             Fix pl = push.Length;
-            _push[i] = pl > maxPush ? push * (maxPush / pl) : push;
+            _push[i] += pl > maxPush ? push * (maxPush / pl) : push;
         }
 
         for (int i = 0; i < SlotCount; i++)
         {
             Entity e = Entities[i];
-            if (!e.Alive || !e.Roams || e.Container != 0) continue;
+            if (!e.Alive || !e.Roams || e.Container != 0 || e.Def.IsPet && e.Stasis > 0) continue;
             if (e.Def.Flying) { e.Pos = Clamp(e.Pos + e.Step + _push[i]); continue; }
             int cell = CellOf(e.Pos);
             if (Occupancy[cell] != 0)
@@ -799,6 +807,7 @@ public sealed partial class Sim
             }
             FixVec2 move = e.Step + _push[i];
             FixVec2 to = e.Pos + move;
+            if (Omens.Count > 0) to = Fenced(e, to);
             if (Occupancy[CellOf(to)] == 0) e.Pos = to;
             else if (Occupancy[CellOf(new FixVec2(to.X, e.Pos.Y))] == 0) e.Pos = new FixVec2(to.X, e.Pos.Y);
             else if (Occupancy[CellOf(new FixVec2(e.Pos.X, to.Y))] == 0) e.Pos = new FixVec2(e.Pos.X, to.Y);

@@ -113,7 +113,10 @@ public partial class Console(Main main) : Control
         return t;
     }
 
-    public static string PictureOf(EntityDef d, string size) => d.IsPet ? $"pets/{d.Id["pet_".Length..]}_{size}" : $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{(d.Lands >= 0 ? d.Id[..^4] : d.Id)}_{size}";   // in the air they look the same
+    /// <summary>The file with the pictures of a pet. In the air Kotori has the same ones.</summary>
+    public static string PetArt(EntityDef d) => d.Id == "pet_kotori_air" ? "kotori" : d.Id["pet_".Length..];
+
+    public static string PictureOf(EntityDef d, string size) => d.IsPet ? $"pets/{PetArt(d)}_{size}" : $"{(d.Kind == EntityKind.Unit ? "units" : "buildings")}/{(d.Lands >= 0 ? d.Id[..^4] : d.Id)}_{size}";   // in the air they look the same
 
     private void Frame(string name, Rect2 at)
     {
@@ -494,9 +497,24 @@ public partial class Console(Main main) : Control
     {
         if (e.Def.IsGeyser) { yield return $"Build a {string.Join(" or ", main.Data.Factions.Select(f => main.Data.Entities[f.Refinery].Name))} on top to harvest it"; yield break; }
         if (e.IsResource) { yield return "Choose workers and right click here to harvest it"; yield break; }
-        if (Array.Find(main.Data.Pets.Kinds, p => p.Unit == e.Def.Index) is { } pet)
+        if (e.Def.IsPet && e.Mother != 0)
         {
-            yield return e.Anger > 0 ? "Awake and angry" : "Asleep: hurts nobody who leaves it alone";
+            // Somebody who helps a giant
+            if (Sim.Get(e.Mother) is not { } boss || Sim.KindOf(boss) is not (>= 0 and var whose)) yield break;
+            PetDef leader = main.Data.Pets.Kinds[whose];
+            yield return $"Helps {leader.Name} for {e.Life / GameSim.TicksPerSecond + 1} s";
+            if (Array.Find(leader.Skills, s => s.Unit == e.Def.Index && (s.Kind is SkillKind.Ring) == (e.Holds == 0 && Array.Exists(leader.Skills, o => o.Unit == e.Def.Index && o.Kind == SkillKind.Ring))) is { } trick) yield return $"{trick.Name}: {trick.Counter}";
+            yield break;
+        }
+        if (Sim.KindOf(e) is >= 0 and var kind && main.Data.Pets.Kinds[kind] is var pet)
+        {
+            if (Sim.Performs(e) is { } skill)
+            {
+                yield return $"{skill.Name}: {skill.Tip}";
+                yield return skill.Counter;
+                yield break;
+            }
+            yield return e.Stun > 0 ? $"Dazed for {e.Stun / GameSim.TicksPerSecond + 1} s: strike now" : e.Bare > 0 ? $"Without its bubble for {e.Bare / GameSim.TicksPerSecond + 1} s: takes more damage" : e.Anger > 0 ? "Awake and angry" : "Asleep: hurts nobody who leaves it alone";
             yield return $"{pet.Gift}: {pet.Tip}";
             yield return "Beat it to get its box. No single hit takes more than " + (main.Data.Pets.MostBlow.Raw >> 16);
             yield break;
@@ -537,7 +555,10 @@ public partial class Console(Main main) : Control
         string For(int ticks) => $" {ticks / GameSim.TicksPerSecond + 1}s";
         Add(Sim.Burns(e), own ? "On fire: repair it before it burns down" : "On fire"); Add(e.Burrowed, "Burrowed"); Add(e.Cloaked, "Cloaked"); Add(e.Blind && !e.Def.Detector, "Blinded");
         Add(e.Def.AlwaysCloaked, "Always hidden"); Add(e.Veiled && !e.Cloaked && !e.Def.AlwaysCloaked && own, "Hidden by a Timekeeper");
-        Add(e.Stasis > 0, "Stopped in time" + For(e.Stasis)); Add(e.Stun > 0, "Asleep" + For(e.Stun));
+        if (e.Held != 0) Add(true, (e.Stasis > 0 ? "In a bubble: shoot it to let it out" : "Held by an arm: cut it down") + For(Sim.Get(e.Held)?.Life ?? 0));
+        else { Add(e.Stasis > 0, "Stopped in time" + For(e.Stasis)); Add(e.Stun > 0, "Asleep" + For(e.Stun)); }
+        Add(e.Shoved > 0, e.Afraid ? "Scared: runs away" : "Swept away"); Add(e.IsUnit && Sim.Omens.Count > 0 && Sim.Inked(e) != null, "In the ink: cannot shoot far");
+        foreach (Omen o in Sim.Omens) if (o.Target == e.Id && o.Warn > 0) Add(true, $"Deadline: {Sim.SkillOf(o).Percent}% of its health" + For(o.Warn));
         Add(own && e.IsUnit && e.Container == 0 && Sim.Webbed(e), "Bad Roll: cannot attack");
         Add(e.Stim > 0, "Energized" + For(e.Stim)); Add(e.Lockdown > 0, "Handcuffed" + For(e.Lockdown)); Add(e.Ensnare > 0, "Sticky" + For(e.Ensnare));
         Add(e.Plague > 0, "Cursed" + For(e.Plague)); Add(e.Irradiate > 0, "Toxic" + For(e.Irradiate)); Add(e.Acid > 0, $"Shocked x{e.Acid}");

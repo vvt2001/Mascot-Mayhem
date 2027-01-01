@@ -49,6 +49,8 @@ public sealed class PetDef
     /// <summary>One of the big ones for everybody, not one of the small ones next to each base. Late: only in the second half of the waves.</summary>
     public bool Giant, Late;
     public GiftDef Effect = new();
+    /// <summary>Giants only: see Sim.Skills.cs.</summary>
+    public SkillDef[] Skills = [];
 }
 
 /// <summary>When pets come and how they behave. All times in ticks.</summary>
@@ -66,6 +68,8 @@ public sealed class PetRules
     public Fix Leash;
     /// <summary>The most that one blow takes off a pet, however strong.</summary>
     public Fix MostBlow;
+    /// <summary>Skills of giants: from the first blow to the first one, and from one to the next. LastAt: health in percent below which the last one comes.</summary>
+    public int SkillFirst, SkillEvery, LastAt;
 }
 
 /// <summary>A pet on the map. Everybody knows about it. Side: the starting place it was put near to, or -1 for a giant.</summary>
@@ -214,6 +218,7 @@ public sealed partial class Sim
         PetDef p = Rules.Kinds[kind];
         Entity e = SpawnNear(Data.Entities[p.Unit], Wild, at);
         e.Way = e.Pos;
+        e.SkillNext = Rules.SkillFirst;
         Camps.Add(new Camp { Pet = e.Id, Kind = kind, Side = p.Giant ? -1 : side, At = e.Pos });
         Tell(SimEventType.PetCame, e.Id, Wild, kind, e.Pos);
         return e;
@@ -228,6 +233,7 @@ public sealed partial class Sim
     private void Provoke(Entity pet, int by)
     {
         if (by < 0 || pet.Order.Type == OrderType.Move) return;   // on its way home it minds nobody
+        if (Get(pet.Mother) is { } giant) pet = giant;            // whoever hurts its helpers hurts the giant
         pet.Grudge |= Players[by].Allies;
         pet.Anger = Rules.Calm;
     }
@@ -235,6 +241,7 @@ public sealed partial class Sim
     /// <summary>Sleeps at its place until somebody hurts it. Then it fights that side, but never goes far, and whoever runs away finds it as healthy as before.</summary>
     private void Guard(Entity e)
     {
+        if (e.Skill > 0 || e.Mother != 0 && !e.Def.Armed) return;
         if (Striking(e)) return;
         FixVec2 back = e.Way - e.Pos;
         if (e.Order.Type == OrderType.Move)
@@ -250,7 +257,9 @@ public sealed partial class Sim
         if (foe != null && !Suits(e, foe)) foe = null;
         if (foe == null || (Tick + e.Slot) % 12 == 0) foe = Nearest(e);
         if (foe != null && e.Anger > 0 && back.LengthSquared <= Rules.Leash * Rules.Leash) { Engage(e, foe, true); return; }
+        if (e.Mother != 0) return;
         // Nobody within reach: whoever shoots from farther away than it may go achieves nothing.
+        Forget(e);
         e.Anger = e.Grudge = 0;
         Begin(e, new Order { Type = OrderType.Move, Goal = e.Way, Slot = e.Way });
     }
@@ -280,7 +289,8 @@ public sealed partial class Sim
     /// <summary>Out of breath: it runs off and leaves its gift.</summary>
     private void Beaten(Entity pet)
     {
-        int kind = Array.FindIndex(Rules.Kinds, p => p.Unit == pet.Def.Index);
+        int kind = KindOf(pet);
+        Forget(pet);
         pet.Alive = false;
         Camps.RemoveAll(c => c.Pet == pet.Id);
         if (Rules.Kinds[kind].Giant) _nextGiant = Tick + Rules.GiantAgain;
@@ -436,8 +446,8 @@ public sealed partial class Sim
         e.Revived = true;
         e.Hp = e.Def.MaxHp * Half;
         e.Shield = e.Matrix = e.Shell = Fix.Zero;
-        e.Stim = e.Lockdown = e.Ensnare = e.Plague = e.Irradiate = e.MatrixTime = e.AcidTime = e.Acid = e.Stasis = e.Stun = e.Parasites = e.Detected = e.Shift = e.Container = 0;
-        e.Cloaked = e.Burrowed = e.Blind = e.Inside = e.Forming = false;
+        e.Stim = e.Lockdown = e.Ensnare = e.Plague = e.Irradiate = e.MatrixTime = e.AcidTime = e.Acid = e.Stasis = e.Stun = e.Parasites = e.Detected = e.Shift = e.Container = e.Held = e.Shoved = 0;
+        e.Cloaked = e.Burrowed = e.Blind = e.Inside = e.Forming = e.Afraid = false;
         e.Step = default;
         e.OrderQueue.Clear();
         int side = home.CellY > N / 2 ? home.CellY - 2 : home.CellY + home.Def.Height + 1;
@@ -500,6 +510,7 @@ public sealed partial class Sim
         foreach (int k in GiantKinds) h.Add(k);
         foreach (Camp c in Camps) { h.Add(c.Pet); h.Add(c.Kind); h.Add(c.Side); }
         foreach (GiftBox b in Boxes) { h.Add(b.Id); h.Add(b.Kind); h.Add(b.Left); h.Add(b.Opener); h.Add(b.Opening); h.Add(b.At); }
+        HashSkills(ref h);
         foreach (Player p in Players) for (int k = 0; k < p.Gifts.Length; k++) { h.Add(p.Gifts[k]); h.Add(p.Calls[k]); }
     }
 }

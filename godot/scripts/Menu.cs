@@ -282,7 +282,7 @@ public partial class Menu(Main main) : PixelLayer
             (Ui.Keys("A then @left"), "Attack: go there and fight on the way.\nWith a right click they only walk."),
             (Art("ui/badge_sight", 11), "It is dark where none of yours is.\nSend somebody to look what they are up to."),
             (Small(f.Hq), "Destroy every enemy building to win.\nGo on building at home while you fight.")));
-        page.AddChild(Ui.Text("Sleeping pets carry gifts. Beat one, then touch the box it leaves.", 1, new Color("ffe9a8")));
+        page.AddChild(Ui.Text("Sleeping pets carry gifts. Beat one, then touch the box it leaves. When a giant marks the ground, leave the mark.", 1, new Color("ffe9a8")));
         page.AddChild(Ui.Text("Rest the mouse on a button in a match to see what it does, what it costs and its key.\nNever played a game like this? The TUTORIAL shows all of it, one step at a time.", 1, Ui.Dim));
         return page;
 

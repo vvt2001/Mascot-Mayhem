@@ -152,7 +152,67 @@ public static class Render
                     if (n > 0) picture[x, y] = Pack(sum / n * 0.22f + new Vector3(0.05f, 0.03f, 0.10f));
                 }
             }
+        foreach (Bubble b in shape.Bubbles) Glaze(picture, b, view, pixelsPerCell, i => solid[i] ? hits[i].Depth : null);
         return picture;
+    }
+
+    /// <summary>Lays a bubble over the picture. Its glass and its water are see-through, so the ground shows behind them in the game.</summary>
+    private static void Glaze(Picture picture, Bubble b, View view, float pixelsPerCell, Func<int, float?> depth)
+    {
+        int size = picture.W;
+        Vector3 toCamera = view.ToModel(view.ToCamera);
+        float cosine = view.Up.Y, sine = -view.Up.Z;
+        Vector3 middle = view.ToWorld(b.Center);
+        float cx = size / 2f + middle.X * pixelsPerCell, cy = size / 2f - Vector3.Dot(middle, view.Up) * pixelsPerCell;
+        float rx = b.Wide * pixelsPerCell, ry = MathF.Sqrt(b.High * b.High * cosine * cosine + b.Wide * b.Wide * sine * sine) * pixelsPerCell;
+        // The face of the water: a circle that is seen from the side, so an ellipse
+        float wide = rx * MathF.Sqrt(MathF.Max(0, 1 - b.Water * b.Water)), flat = wide * sine, level = cy - b.Water * b.High * cosine * pixelsPerCell;
+        Vector3 rim = Rgb(0xdff6ff), low = Rgb(0x6fb4ea), air = Rgb(0xbfe6ff), water = Rgb(0x4aa6ee), face = Rgb(0xa9e4ff), white = new(1, 1, 1), rose = Rgb(0xffc6ea), dark = Rgb(0x1c3560);
+        void Over(int x, int y, Vector3 c, float a)
+        {
+            uint old = picture[x, y];
+            float under = (old >> 24) / 255f;
+            if (under > 0.9f) under = 1;
+            Vector3 was = new Vector3(old & 255, old >> 8 & 255, old >> 16 & 255) / 255;
+            float sum = a + under * (1 - a);
+            Vector3 now = (c * a + was * under * (1 - a)) / sum;
+            static uint B(float f) => (uint)Math.Clamp(MathF.Round(f * 255), 0, 255);
+            picture[x, y] = B(sum) << 24 | B(now.Z) << 16 | B(now.Y) << 8 | B(now.X);
+        }
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float qx = (x + 0.5f - cx) / rx, qy = (cy - y - 0.5f) / ry, d = MathF.Sqrt(qx * qx + qy * qy), edge = (1 - d) * rx;
+                if (edge < -1) continue;
+                bool wet = false;
+                if (depth(y * size + x) is { } far)
+                {
+                    Vector3 p = view.ToModel(Vector3.UnitX * ((x + 0.5f - size / 2f) / pixelsPerCell) + view.Up * ((size / 2f - y - 0.5f) / pixelsPerCell)) + toCamera * far, off = p - b.Center;
+                    if (Vector3.Dot(off, toCamera) > 0 && off.Length() > MathF.Max(b.Wide, b.High) * 1.03f) continue;   // in front of the bubble
+                    wet = off.Y < b.Water * b.High;
+                }
+                float turn = MathF.Atan2(qy, qx) * 180 / MathF.PI;
+                if (edge < 0) { Over(x, y, dark, 0.55f); continue; }
+                // Water first, then the glass in front of it
+                float ripple = MathF.Sin(qx * 9 + b.Phase * MathF.Tau) * 0.9f, across = (x + 0.5f - cx) / wide, bow = MathF.Abs(across) < 1 ? flat * MathF.Sqrt(1 - across * across) : -1;
+                float below = y + 0.5f - level - ripple;
+                if (wet || bow >= 0 && below > bow || bow < 0 && y + 0.5f > level) Over(x, y, water, 0.40f);
+                else if (bow >= 0 && below > -bow) Over(x, y, face, 0.42f);
+                if (bow >= 0 && MathF.Abs(below - bow) < 0.7f) Over(x, y, white, 0.75f);
+                else if (bow >= 0 && !wet && MathF.Abs(below + bow) < 0.6f) Over(x, y, white, 0.35f);
+                Over(x, y, air, 0.08f + 0.26f * d * d * d * d);
+                if (edge < 1.5f) Over(x, y, turn is > 20 and < 200 ? rim : low, 0.95f);
+                else if (edge is > 2.6f and < 5.2f && turn is > 104 and < 166) Over(x, y, white, 0.90f);
+                else if (edge is > 2.6f and < 4.2f && turn is > -62 and < -18) Over(x, y, rose, 0.70f);
+                else if (edge is > 2.6f and < 5.2f && turn is > 86 and < 96) Over(x, y, white, 0.80f);
+            }
+        // Little bubbles of air climb to the face of the water
+        for (int k = 0; k < 5; k++)
+        {
+            float rise = (b.Phase + k * 0.41f) % 1, r = 1.2f + k % 3 * 0.55f, y0 = -0.82f + rise * (b.Water + 0.78f), x0 = (k - 2) * 0.24f + MathF.Sin(rise * 6 + k) * 0.03f;
+            float px = cx + x0 * rx, py = cy - y0 * ry;
+            for (int y = (int)(py - 4); y <= py + 4; y++) for (int x = (int)(px - 4); x <= px + 4; x++) { float o = MathF.Sqrt((x + 0.5f - px) * (x + 0.5f - px) + (y + 0.5f - py) * (y + 0.5f - py)); if (o <= r + 0.35f && o > r - 0.75f) Over(x, y, rim, 0.85f); }
+        }
     }
 
     private static bool Trace(Shape shape, Vector3 from, Vector3 toCamera, Vector3 light, out Hit hit)

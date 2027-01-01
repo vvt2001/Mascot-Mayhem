@@ -12,9 +12,9 @@ For an introduction to the game see [README.md](../README.md). There are three f
 - `godot/art/units`: the pixel pictures of the units in 8 directions, with frames for standing, walking (or flying), aiming and striking, and small pictures for the console (`_icon`, `_small`). `art-src/unit-models` makes these files, so do not edit them by hand.
 - `godot/art/buildings`: the pictures of buildings and resources, also made by `art-src/unit-models`: the frames of a loop, then 3 frames of construction.
 - `art-src/unit-models`: the 3D models. Units are in `Mascots.cs` (after the reference pictures), `MascotVariants.cs` (variants), `PromiseMascots.cs` and `PromiseMascots2.cs` (Promise); buildings in `Buildings.cs`, `TechBuildings.cs` and `PromiseBuildings.cs`. Change them, then run the command below. `Render.cs` turns 3D into pixels.
-- `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. Open `pet-preview/index.html` in a browser to see them move.
-- `src/Game.Sim/Sim.Pets.cs`: the rules for pets, see Pets below. `SimpleAi.Pets.cs`: how the computer hunts them. The numbers are under `pets` in `game.json`.
-- `godot/scripts/PetView.cs`: pets, gift boxes and what a gift looks like on units. `PetBoard.cs`: the list behind `F1`. `PetTest.cs`: their part of the self-test. `godot/art/pets`: their pictures.
+- `art-src/unit-models/Pets.cs`, `Pets2.cs`, `Pets3.cs`: the sixteen pets, after the pictures in `ref images/mascots/mythical creature`: five giants (the pets of Myth, whose fans have no faction) and eleven small ones. `PetHelpers.cs`: what their skills need besides (bubble, lost soul, arms, egg, Bloop without its bubble). `PetSheets.cs` draws them: 8 directions, 4 frames at rest, 6 moving, 5 attacking. `Shape.Bubbles` are see-through and laid over the finished picture (Bloop). A pet that shoots (Geow, Bloop) has `muzzle` in its JSON file: where the shot leaves, for each direction. Open `pet-preview/index.html` in a browser to see them move.
+- `src/Game.Sim/Sim.Pets.cs`: the rules for pets, `Sim.Skills.cs`: the skills of the giants, see Pets below. `SimpleAi.Pets.cs` and `SimpleAi.Skills.cs`: how the computer hunts them and gets out of the way. The numbers are under `pets` in `game.json`.
+- `godot/scripts/PetView.cs`: pets, gift boxes and what a gift looks like on units. `SkillView.cs`: the signs on the ground (`shaders/spread.gdshader` draws them) and what a skill does to the picture. `PetBoard.cs`: the list behind `F1`. `PetTest.cs`: their part of the self-test. `godot/art/pets`: their pictures.
 - `godot/art/env`: pixel art of the landscape, drawn by `python art-src/make_environment_art.py`. Change colours or shapes in that file and run it again.
 - `godot/art/ui`: the pixel font, frames of buttons and panels, drawn by `python art-src/ui/make_ui.py`. `art-src/logos` draws the title of the game (`logo.png`, in `Title.cs`) and the logos of the factions (`logo_advent.png` and so on, in `Factions.cs`), the latter after the pictures in `ref images/faction title logo`.
 - `godot/art/hud`: icons of orders and abilities and the two posts of the console, drawn from the models in `art-src/unit-models/HudArt.cs` (id `hud`). The frames and slots of each faction are in `godot/art/ui`, drawn by `make_ui.py`.
@@ -45,6 +45,7 @@ dotnet run -c Release --project src/Game.Bench -- ai 60                    # 60 
 dotnet run -c Release --project src/Game.Bench -- watch 1                  # tells the story of one of them: buildings and units minute by minute
 dotnet run -c Release --project src/Game.Bench -- pets                     # how long small pets and giants last against armies of one kind, and what that costs
 dotnet run -c Release --project src/Game.Bench -- giants 240               # does the first giant decide a match? Add "plain" to see the same matches with gifts that do nothing
+dotnet run -c Release --project src/Game.Bench -- bosses                   # how often an army beats each giant, and what that costs. "plain" without skills, "hit=12 skill=exam:50" with other numbers
 dotnet run -c Release --project src/Game.Bench -- save                     # time and size of saving a match
 dotnet run -c Release --project src/Game.Bench -- levels                   # every level of the computer against the one below, same faction
 dotnet run -c Release --project src/Game.Bench -- map quartet              # prints the layout of a map (duet, quartet, grandlive, encore)
@@ -89,6 +90,8 @@ godot_console --headless --path . -- --selftest --pets             # waking, bea
 godot_console --path . -- --selftest --window                      # full screen and window sizes; needs a real window
 godot_console --headless --path . -- --storm=100 --seed=1          # random matches with random clicks and keys for 100 seconds, to find errors
 godot_console --path . -- --shot=picture.png --ticks=10 --parade=pets --gifts --zoom=0   # all pets of a match, with gifts for both sides
+godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=petfight --film=40 --focus=66,60   # every pet strikes at somebody
+godot_console --path . --fixed-fps 30 -- --shot=picture.png --ticks=10 --parade=skill --boss=bloop --which=0 --film=121 --every=10 --focus=64,60 --zoom=-1 --pets   # one skill of a giant, every tenth frame
 godot_console --path . -- --stress                                 # frame rate with 800 units
 godot_console --path . -- --stress --map=grandlive --ticks=14000   # frame rate in the middle of a match of 8 computer players
 godot_console --path . -- --shot=picture.png --map=quartet --players=4 --teams --play --ticks=3000   # picture of a match on another map
@@ -145,7 +148,8 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 ## Pets
 
 - **Who comes**: every match draws 4 of the 11 small pets (2 that suit the beginning, 2 of the later ones) and 3 of the 5 giants. Small ones: the first at 3:00, then every 3 minutes, the same pet at the mirrored place for everybody, 600 health. Giants: the first at 7:00, the next 4 minutes after the last was beaten, announced 40 seconds before, 5000 health.
-- **Fighting**: they sleep until they are attacked, and only on an explicit order. They strike back at that side alone, follow for at most 8 cells, then go back to sleep and heal. One blow takes at most 100 health, so that a single shot of a big gun does not end it.
+- **Fighting**: they sleep until they are attacked, and only on an explicit order. They strike back at that side alone, follow for at most 8 cells, then go back to sleep and heal. One blow takes at most 100 health, so that a single shot of a big gun does not end it. Geow (a laser) and Bloop (waves) reach 4 cells, all the others have to come close.
+- **Skills of the giants**: one about every 9 seconds, never the same twice in a row, and always with a sign on the ground 1 to 2 seconds before. They touch only the sides that attack the giant. The fourth comes once, below 40 % health (the egg of Kotori when its health is gone). A strong blow of the giant itself does 10 damage.
 - **The box** stays for 60 seconds. The first side to touch it has the gift, a giant's box opens after 3 seconds of standing there alone. In teams everybody has it.
 - **Gifts** are percentages and count for units, not for buildings (Nemu also mends buildings). Lasting ones count once. Everybody sees who has what.
 
@@ -168,7 +172,30 @@ A kill belongs to the player who did the last damage, also when it was a spell o
 | **Takodachi** | Call of the Ancient One | once: tentacles for 20 s, in sight of one's own side and away from buildings |
 | **Death-sensei** | Last Lesson | 2 min: enemies below 8 % health fall at once |
 
-How much the first giant decides, in 470 matches of equal factions: whoever takes it wins 66 of 100. With gifts that do nothing it is 56, because the stronger side gets there first anyway.
+| Giant | Skill | What it does | What helps |
+|---|---|---|---|
+| **Bloop** | Tidal Wave | a wave 3 cells wide rolls 8 cells ahead: 25 damage, carries units back | step out of its lane |
+| | Bubble Trap | 3 units float for 3 s: they cannot fight, nothing hurts them | leave the circles, shoot the bubbles (60 health) |
+| | Whirlpool | 4 cells around, pulls ground units in for 3 s, then 30 damage | leave the ring early |
+| | Pop! (last) | 30 damage 4 cells around, then 5 s without a bubble: takes 30 % more | step back, then strike |
+| **Bubba** | Fetch! | runs 8 cells ahead and back: 20 damage, 1 s of stars | leave the lane |
+| | Big Bark | units in front of it run away for 1.5 s | stand behind it |
+| | Dig | comes up after 3 s where most units are: 30 damage | spread out when the dust comes closer |
+| | Good Boy (last) | chews a bone for 3 s and gets back 10 % | 300 damage make it drop the bone |
+| **Kotori** | Fire Breath | the ground in front burns for 4 s, 6 damage a second | go around |
+| | Feather Rain | 6 feathers, 20 damage each | spread out, leave the circles |
+| | Updraft | blows units away and flies for 4 s | units that shoot at flyers |
+| | Phoenix Egg (last) | out of health it is an egg (600 health) for 8 s, then back with 25 % | break the egg |
+| **Takodachi** | Grasping Arms | holds 3 units for 2.5 s, 4 damage a second | leave the circles, cut the arms (80 health) |
+| | Ink Cloud | 6 s: units inside shoot only 2 cells far | step out |
+| | Ring of Arms | keeps ground units in for 5 s | cut down one arm; flyers pass |
+| | Ancient Call (last) | sleeps, unhurt, while 4 big arms fight for it, at most 6 s | cut down all four: it sees stars for 3 s |
+| **Death-sensei** | Reaper's Sweep | the half circle in front, 5 cells: 25 damage | get behind it |
+| | Deadline | the 3 most expensive units lose 40 % of their health after 6 s | 6 cells away from it |
+| | Lost Souls | up to 6 units that fell here rise for 10 s | hit many at once |
+| | Final Exam (last) | 40 damage within 6 cells except in 2 bright circles, 2 s of warning | run into the light |
+
+How much the first giant decides, in 236 matches of equal factions: whoever takes it wins 67 of 100. With gifts that do nothing it is 56, because the stronger side gets there first anyway.
 
 ## Log
 

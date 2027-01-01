@@ -428,6 +428,13 @@ public partial class Hud(Main main) : Control
         if (e.Type == SimEventType.Finished) return;
         if (e.Type == SimEventType.Revived) { if (e.Owner == main.Human) Report(e.To, new Color("ffb35a"), 0.35f); return; }
         PetDef p = main.Data.Pets.Kinds[e.What];
+        if (e.Type is SimEventType.SkillNear or SimEventType.SkillHit or SimEventType.SkillOver)
+        {
+            // Only for those who fight it: what comes, and what helps
+            SkillDef s = p.Skills[e.Target];
+            if (e.Type == SimEventType.SkillNear && main.Sim.Get(e.Entity) is { } giant && main.Sim.Fights(main.Human, giant)) Say($"{p.Name}: {s.Name}\n{s.Counter}", 2.6f);   // more urgent than an alarm
+            return;
+        }
         bool ours = e.Owner >= 0 && main.Sim.Allied(main.Human, e.Owner);
         string who = e.Owner >= 0 ? main.Sim.Players.Length > 2 ? Ui.SideNames[main.SideOf(e.Owner)] : "The enemy" : "";
         var gold = new Color("ffcf52");

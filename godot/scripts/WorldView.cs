@@ -318,7 +318,8 @@ public partial class WorldView(Main main) : Node3D
         foreach (SimEvent e in Sim.Events)
         {
             Entity? source = Sim.Get(e.Entity), target = Sim.Get(e.Target);
-            bool seen = main.Demo || Sim.Players[main.Human].Vision[Sim.CellOf(e.To)] == 2;
+            byte[] vision = Sim.Players[main.Human].Vision;
+            bool seen = main.Demo || vision[Sim.CellOf(e.To)] == 2 || e.Type == SimEventType.SkillNear && vision[Sim.CellOf(e.From)] == 2;
             if (seen || e.Type == SimEventType.NukeLanded) Sound.Event(main, e, At(e.To));
             seen &= InView(new Vector2(e.To.X.Raw / 65536f, e.To.Y.Raw / 65536f));
             if (e.Type >= SimEventType.PetNear) { PetEvent(e, seen, source); continue; }
@@ -394,9 +395,11 @@ public partial class WorldView(Main main) : Node3D
             }
             else if (e.Type == SimEventType.Cast) CastEffect(e, source, target, seen);
             else if (e.Type == SimEventType.NukeLanded) VerdictLands(At(e.To));
+            else if (e.Type == SimEventType.Death && seen && e.Def.IsPet && e.Def.FormOf < 0 && !Array.Exists(main.Data.Pets.Kinds, k => k.Unit == e.Def.Index)) HelperGone(e);
             else if (e.Type == SimEventType.Death && seen)
                 _puffs.Add(new Puff { At = e.Def.Flying ? Aloft(e.To) : At(e.To), Life = e.Def.Kind == EntityKind.Unit ? 0.45f : 1.1f, Size = e.Def.Kind == EntityKind.Unit ? 1.8f : e.Def.Width * 2.2f, Color = new Color(1, 1, 1, 0.8f) });
         }
+        if (Sim.Omens.Count > 0) WatchStars();
         if (Sim.Tick % 4 == 0) SyncStatics();
     }
 
@@ -919,8 +922,10 @@ public partial class WorldView(Main main) : Node3D
             if (Sim.Get(id) is { IsBuilding: true } b && b.Owner == main.Human && b.Def.Trains.Length > 0) DrawRally(b);
         DrawZones();
         DrawCamps();
+        DrawSkills();
         main.Control.DrawMarkers(_markers, real);
         DrawEffects(effects);
+        DrawFlashes(effects);
 
         _markers.End(); _spread.End(); _bars.End(); _shots.End(); _beams.End(); _pictures.End(); _claw.End();
         foreach (Batch b in _unitBatches.Values) b.End();
@@ -988,6 +993,7 @@ public partial class WorldView(Main main) : Node3D
         _slotId[i] = e.Id;
         _attack[i] = _hit[i] = _shell[i] = 0;
         _struck[i] = 100;
+        (_born[i], _starry[i], _lift[i], _flew[i]) = (_clock, 0, 0, e.Def.Flying);
         _direction[i] = e.Pos.X.Raw >> 16 < N / 2 ? 1 : 3;   // towards the middle, face to the camera
         _altitude[i] = e.Def.Flying ? AirFloor(At(e.Pos)) : At(e.Pos).Y;
         _raised[i] = e.IsBuilding ? Carried(e).Up : 0;
@@ -1110,6 +1116,7 @@ public partial class WorldView(Main main) : Node3D
         Vector3 p = Ground(e, alpha);
         float up = e.IsBuilding ? Carried(e).Up : e.Def.Flying ? 1 : 0;
         if (up > 0) p.Y = Mathf.Lerp(p.Y, _altitude[e.Slot] + FlyHeight + (e.Stasis > 0 ? 0 : 0.24f * Mathf.Sin(_clock * 2.4f + e.Slot * 1.7f)), up);
+        if (e.IsUnit) p.Y += _lift[e.Slot];
         return p;
     }
 
@@ -1257,8 +1264,9 @@ public partial class WorldView(Main main) : Node3D
         if (e.Irradiate > 0) c *= new Color(0.75f + 0.2f * pulse, 1.25f, 0.65f);
         if (e.Acid > 0) c *= new Color(1, 1 - 0.05f * e.Acid, 0.95f);
         if (e.Stim > 0) c *= new Color(1.12f + 0.12f * pulse, 0.88f, 0.85f);
-        if (e.Stun > 0) c *= new Color(0.72f, 0.62f, 1.0f);
-        if (e.Stasis > 0) return new Color(0.55f, 0.85f, 1.35f);
+        if (e.Stun > 0 && e.Held == 0 && _starry[e.Slot] <= _clock) c *= new Color(0.72f, 0.62f, 1.0f);
+        if (e.Stasis > 0 && e.Held == 0) return new Color(0.55f, 0.85f, 1.35f);
+        if (Sim.Omens.Count > 0 && Sim.Inked(e) != null) c *= new Color(0.55f, 0.48f, 0.75f);
         if (IsCopy(e)) c *= new Color(0.6f, 0.85f, 1.4f, 0.8f);
         if (e.Burrowed) c.A = 0.6f;
         else if (e.Hides) c = new Color(c.R * 0.8f, c.G * 1.05f, c.B * 1.2f, 0.42f + 0.08f * pulse);
@@ -1279,13 +1287,14 @@ public partial class WorldView(Main main) : Node3D
             Disc(p, size * 1.15f, new Color(0.35f, 1.0f, 1.3f, 0.30f * t));
             Disc(p, size * 1.15f, new Color(0.7f, 1.4f, 1.6f, 0.85f * t), 1);
         }
-        if (e.Stasis > 0)
+        if (!e.Def.IsPet) DrawTroubles(e, middle, size);
+        if (e.Stasis > 0 && e.Held == 0 && !e.Def.IsPet)
         {
             Disc(p, size * 1.2f, new Color(0.45f, 0.8f, 1.4f, 0.32f));
             Disc(p, size * 1.2f, new Color(0.9f, 1.3f, 1.7f, 0.9f), 1);
             Show("clock", p + Vector3.Up * (size * 0.62f + 0.4f) + ToCamera, 0.85f, 0, Colors.White);
         }
-        if (e.Stun > 0)
+        if (e.Stun > 0 && e.Held == 0 && !e.Def.IsPet && _starry[e.Slot] <= _clock)
             for (int k = 0; k < 2; k++) { float t = (_clock * 0.6f + k * 0.5f + e.Slot * 0.13f) % 1; Show("sleep", p + new Vector3(size * (0.25f + 0.2f * t), (0.35f + t * 0.5f) * size, 0) + ToCamera, 0.55f + 0.35f * t, k, Colors.White with { A = Mathf.Min(1, 2 * (1 - t)) }); }
         if (e.Matrix > Fix.Zero)
         {
@@ -1336,6 +1345,7 @@ public partial class WorldView(Main main) : Node3D
         _shell[i] = Mathf.Max(0, _shell[i] - dt * 4);
         Vector3 ground = Ground(e, main.Alpha);
         _altitude[i] = fly ? Mathf.Lerp(_altitude[i], AirFloor(ground), 1 - Mathf.Exp(-dt * 7)) : ground.Y;
+        Raise(e, dt);
         if (fly) ground.Y = Mathf.Max(ground.Y, Terrain.WaterLevel);   // its shadow falls on the water, not on the river bed
         Vector3 p = Stand(e, main.Alpha);
 

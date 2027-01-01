@@ -96,7 +96,7 @@ public partial class Console
         }
         return x;
 
-        string Gift(int kind) => $"{kinds[kind].Gift}: {kinds[kind].Tip}";
+        string Gift(int kind) => $"{kinds[kind].Gift}: {kinds[kind].Tip}\nSkills: {string.Join(", ", kinds[kind].Skills.Select(s => s.Name))}";
         void One(PetDef p, string word, Color color, string tip, FixVec2? place = null)
         {
             Rect2 at = PetBox(x, y, PetPicture(p), word, color, dark: place == null);
@@ -194,7 +194,7 @@ public partial class Console
         Frame(_look + "_screen", panel);
         _petAreas.Add(panel);
         Column(3, "NEAR EVERY BASE", $"every {main.Data.Pets.Every / GameSim.TicksPerSecond / 60} min", Sim.SmallKinds, Sim.NextSmall);
-        Column(3 + half, "GIANTS FOR EVERYBODY", "one at a time", Sim.GiantKinds, Sim.Coming);
+        Column(3 + half, "GIANTS FOR EVERYBODY", "point at one for its skills", Sim.GiantKinds, Sim.Coming);
 
         void Column(float left, string title, string when, List<int> list, int next)
         {
@@ -205,7 +205,10 @@ public partial class Console
             {
                 PetDef p = main.Data.Pets.Kinds[list[i]];
                 float top = y + 17 + i * PetRow;
-                Frame(_look + "_slot", new Rect2(left + 5, top, 30, 30));
+                var row = new Rect2(left + 5, top, half - 8, PetRow - 1);
+                bool hot = p.Skills.Length > 0 && Hover(row);
+                Frame(_look + (hot ? "_slot_on" : "_slot"), new Rect2(left + 5, top, 30, 30));
+                if (hot) PointBelow(new Tip($"What {p.Name} does", string.Join("\n", p.Skills.Select(s => $"{s.Name.ToUpperInvariant()}{(s.Last ? " (once, at the end)" : "")}\n{s.Tip}\n> {s.Counter}"))), new Rect2(left + 5, y - 2, 10, 0));
                 DrawTextureRect(Picture(PetPicture(p)), new Rect2(left + 6, top + 1, 28, 28), false);
                 Write(p.Name, left + 40, top, Text);
                 Write(p.Gift, left + 46 + Wide(p.Name), top, Good);

@@ -595,6 +595,23 @@ public sealed partial class SelfTest(Main main)
         }
         await Press(Key.Escape);
         Check(Shown().Any(c => c is Button { Text: "TUTORIAL" }), "Esc goes back to the title");
+
+        // Files that a crash or a full disk has left behind
+        Archive.Flush();
+        byte[] whole = System.IO.File.ReadAllBytes(System.IO.Directory.GetFiles(Archive.Folder(false), "*.save")[0]);
+        var broken = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < 24; i++)
+        {
+            byte[] bad = (byte[])whole.Clone();
+            if (i < 8) bad = bad[..(bad.Length * i / 8)]; else for (int k = 0; k < 40; k++) bad[(i - 8) * 5 + k * (i % 3 + 1)] ^= (byte)(k * 37 + i);
+            broken.Add(System.IO.Path.Combine(Archive.Folder(false), $"broken{i}.save"));
+            System.IO.File.WriteAllBytes(broken[^1], bad);
+        }
+        int good = Archive.List(false).Count;
+        await Click(Middle("LOAD"));
+        await Frames(3);
+        Check(good >= saves && Shown().Any(c => c is Button { Text: "OPEN FOLDER" }), $"the page of saved games opens in spite of damaged files ({good} of {saves + broken.Count} can be read)");
+        foreach (string f in broken) System.IO.File.Delete(f);
         main.ShowMenu();
         await Frames(3);
 

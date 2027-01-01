@@ -7,6 +7,10 @@ public enum Kind { Normal, Glow, Ink, Metal }
 
 public readonly record struct Mat(int Rgb, Kind Kind = Kind.Normal);
 
+/// <summary>A see-through bubble around something small: half as wide and high as given, with water in it up to a height that is
+/// counted from its middle in parts of its size. It is laid over the finished picture. Phase, in turns, moves the water and the air in it.</summary>
+public readonly record struct Bubble(Vector3 Center, float Wide, float High, float Water, float Phase);
+
 public sealed class Part
 {
     public required Func<Vector3, float> Distance;
@@ -23,6 +27,7 @@ public sealed class Part
 public sealed class Shape
 {
     public readonly List<(float K, List<Part> Parts)> Groups = [];
+    public readonly List<Bubble> Bubbles = [];
     /// <summary>Where shots leave the model.</summary>
     public Vector3 Muzzle = new(0.6f, 0.8f, 0);
     /// <summary>Half-built: everything added so far is cut off above this height and looks hollow, with walls around the

@@ -357,7 +357,7 @@
     { "id": "pet_hootsie", "name": "Hootsie", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "speedMilli": 4500, "radiusMilli": 550, "sight": 8,
       "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 7, "rangeMilli": 700, "splashMilli": [500, 500, 500], "hitsAir": true} },
     { "id": "pet_geow", "name": "Geow", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "speedMilli": 4500, "radiusMilli": 550, "sight": 8,
-      "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 7, "rangeMilli": 700, "splashMilli": [500, 500, 500], "hitsAir": true} },
+      "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 7, "rangeMilli": 4000, "splashMilli": [500, 500, 500], "hitsAir": true} },
     { "id": "pet_yorick", "name": "Yorick", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "speedMilli": 4500, "radiusMilli": 550, "sight": 8,
       "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 7, "rangeMilli": 700, "splashMilli": [500, 500, 500], "hitsAir": true} },
     { "id": "pet_pero", "name": "Pero", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "speedMilli": 4500, "radiusMilli": 550, "sight": 8,
@@ -369,15 +369,24 @@
     { "id": "pet_popo", "name": "Popo", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "speedMilli": 4500, "radiusMilli": 550, "sight": 8,
       "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 7, "rangeMilli": 700, "splashMilli": [500, 500, 500], "hitsAir": true} },
     { "id": "pet_bloop", "name": "Bloop", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10,
-      "weapon": {"damageMilli": 14000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 4000, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
     { "id": "pet_bubba", "name": "Bubba", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10,
-      "weapon": {"damageMilli": 14000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
     { "id": "pet_kotori", "name": "Kotori", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10,
-      "weapon": {"damageMilli": 14000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
     { "id": "pet_takodachi", "name": "Takodachi", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10,
-      "weapon": {"damageMilli": 14000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
     { "id": "pet_death_sensei", "name": "Death-sensei", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10,
-      "weapon": {"damageMilli": 14000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+    { "id": "pet_kotori_air", "name": "Kotori", "kind": "Unit", "maxHpMilli": 5000000, "size": "Medium", "speedMilli": 3800, "radiusMilli": 1200, "sight": 10, "flying": true, "formOf": "pet_kotori",
+      "weapon": {"damageMilli": 10000, "type": "Normal", "cooldownTicks": 36, "windupTicks": 7, "rangeMilli": 900, "splashMilli": [1000, 1000, 1000], "hitsAir": true} },
+    { "id": "pet_egg", "name": "Phoenix Egg", "kind": "Unit", "maxHpMilli": 600000, "size": "Medium", "radiusMilli": 900, "sight": 10, "formOf": "pet_kotori" },
+    { "id": "pet_bubble", "name": "Bubble", "kind": "Unit", "maxHpMilli": 60000, "size": "Medium", "radiusMilli": 700, "sight": 1 },
+    { "id": "pet_ghost", "name": "Lost Soul", "kind": "Unit", "maxHpMilli": 40000, "size": "Small", "speedMilli": 3000, "radiusMilli": 350, "sight": 5,
+      "weapon": {"damageMilli": 5000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 5, "rangeMilli": 500, "hitsAir": true} },
+    { "id": "pet_arm", "name": "Grasping Arm", "kind": "Unit", "maxHpMilli": 80000, "size": "Medium", "radiusMilli": 400, "sight": 1 },
+    { "id": "pet_big_arm", "name": "Ancient Arm", "kind": "Unit", "maxHpMilli": 200000, "size": "Large", "radiusMilli": 600, "sight": 5,
+      "weapon": {"damageMilli": 12000, "type": "Normal", "cooldownTicks": 30, "windupTicks": 6, "rangeMilli": 3000, "hitsAir": true} },
     { "id": "ancient_arm", "name": "Ancient Tentacle", "kind": "Unit", "maxHpMilli": 250000, "armorMilli": 1000, "size": "Large", "tags": ["Organic"], "radiusMilli": 500, "sight": 7,
       "summoned": true, "lifeTicks": 480,
       "weapon": {"damageMilli": 16000, "type": "Normal", "cooldownTicks": 24, "windupTicks": 5, "rangeMilli": 3000, "hitsAir": true} }
@@ -499,6 +508,7 @@
   "pets": {
     "first": 4320, "every": 4320, "giantFirst": 10080, "giantAgain": 5760, "notice": 960, "calm": 120, "early": 2, "late": 2, "giants": 3,
     "boxLasts": 1440, "boxOpens": 72, "leashMilli": 8000, "mostBlowMilli": 100000,
+    "skillFirst": 96, "skillEvery": 216, "lastAt": 40,
     "kinds": [
       {"id": "squeaks", "name": "Mr. Squeaks", "unit": "pet_squeaks", "gift": "Secret Stash", "tip": "200 Penlight at once", "effect": {"penlight": 200}},
       {"id": "boros", "name": "Boros", "unit": "pet_boros", "gift": "Shed Skin", "tip": "All units get back 40% of their health and shield at once", "effect": {"heal": 40}},
@@ -511,11 +521,41 @@
       {"id": "immergold", "name": "Immergold", "unit": "pet_immergold", "late": true, "gift": "Golden Tune", "tip": "50 energy for every caster at once, and research is 50% faster", "effect": {"lasts": 2160, "energy": 50, "research": 50}},
       {"id": "shadow", "name": "Shadow", "unit": "pet_shadow", "late": true, "gift": "Long Night", "tip": "The enemy sees 3 less far", "effect": {"lasts": 2160, "dim": 3}},
       {"id": "yorick", "name": "Yorick", "unit": "pet_yorick", "late": true, "gift": "Needle Coat", "tip": "Whoever hurts a unit gets 15% of the damage back", "effect": {"lasts": 2160, "thorns": 15}},
-      {"id": "bloop", "name": "Bloop", "unit": "pet_bloop", "giant": true, "gift": "Big Bite", "tip": "Units do 4% more damage for the rest of the match", "effect": {"lasting": true, "damage": 4}},
-      {"id": "bubba", "name": "Bubba", "unit": "pet_bubba", "giant": true, "gift": "Zoomies", "tip": "Units move 6% faster for the rest of the match", "effect": {"lasting": true, "speed": 6}},
-      {"id": "kotori", "name": "Kotori", "unit": "pet_kotori", "giant": true, "gift": "Rebirth", "tip": "For 1 minute every unit that falls comes back once at the main base with half its health", "effect": {"lasts": 1440, "revive": true}},
-      {"id": "takodachi", "name": "Takodachi", "unit": "pet_takodachi", "giant": true, "gift": "Call of the Ancient One", "tip": "Once: tentacles rise for 20 s where you want them, in your sight and away from buildings", "effect": {"call": {"unit": "ancient_arm", "count": 5, "radiusMilli": 6000, "spreadMilli": 2600}}},
-      {"id": "death_sensei", "name": "Death-sensei", "unit": "pet_death_sensei", "giant": true, "gift": "Last Lesson", "tip": "For 2 minutes enemy units with less than 8% health fall at once", "effect": {"lasts": 2880, "finish": 8}}
+      {"id": "bloop", "name": "Bloop", "unit": "pet_bloop", "giant": true, "gift": "Big Bite", "tip": "Units do 4% more damage for the rest of the match", "effect": {"lasting": true, "damage": 4},
+        "skills": [
+          {"id": "wave", "name": "Tidal Wave", "kind": "Wave", "tip": "A wave rolls 8 cells straight ahead: 25 damage, and it carries units back", "counter": "Step out of its lane", "warn": 28, "lasts": 16, "damageMilli": 25000, "lengthMilli": 8000, "radiusMilli": 1500, "shoveMilli": 3000},
+          {"id": "bubbles", "name": "Bubble Trap", "kind": "Bubbles", "tip": "Three units are caught in bubbles for 3 s: they cannot fight, and nothing can hurt them", "counter": "Leave the circles, or shoot the bubbles", "warn": 26, "lasts": 72, "count": 3, "radiusMilli": 1000, "unit": "pet_bubble"},
+          {"id": "whirlpool", "name": "Whirlpool", "kind": "Whirlpool", "tip": "Pulls ground units to its middle for 3 s, then bursts for 30 damage", "counter": "Leave the ring early", "warn": 28, "lasts": 72, "damageMilli": 30000, "radiusMilli": 4000, "shoveMilli": 3600},
+          {"id": "pop", "name": "Pop!", "kind": "Pop", "last": true, "tip": "Its own bubble bursts: 30 damage all around. For 5 s it has none and takes 30% more damage", "counter": "Step back, then hit it with all you have", "warn": 30, "lasts": 120, "damageMilli": 30000, "radiusMilli": 4000, "percent": 30}
+        ]},
+      {"id": "bubba", "name": "Bubba", "unit": "pet_bubba", "giant": true, "gift": "Zoomies", "tip": "Units move 6% faster for the rest of the match", "effect": {"lasting": true, "speed": 6},
+        "skills": [
+          {"id": "fetch", "name": "Fetch!", "kind": "Fetch", "tip": "Runs 8 cells straight ahead and back: 20 damage and 1 s of stars for whoever is in the way", "counter": "Leave the marked lane", "warn": 28, "lasts": 16, "damageMilli": 20000, "lengthMilli": 8000, "radiusMilli": 1200, "stun": 24},
+          {"id": "bark", "name": "Big Bark", "kind": "Bark", "tip": "Units in front of it run away for 1.5 s", "counter": "Stand behind it", "warn": 28, "lasts": 36, "lengthMilli": 6000, "cosMilli": 707},
+          {"id": "dig", "name": "Dig", "kind": "Dig", "tip": "Digs in and comes up 3 s later where most units are: 30 damage", "counter": "Spread out when the trail of dust comes closer", "warn": 20, "lasts": 72, "damageMilli": 30000, "radiusMilli": 2500},
+          {"id": "bone", "name": "Good Boy", "kind": "Bone", "last": true, "tip": "Chews a bone for 3 s and gets back 10% of its health", "counter": "Do 300 damage in that time and it drops the bone", "warn": 12, "lasts": 72, "percent": 10, "damageMilli": 300000}
+        ]},
+      {"id": "kotori", "name": "Kotori", "unit": "pet_kotori", "giant": true, "gift": "Rebirth", "tip": "For 1 minute every unit that falls comes back once at the main base with half its health", "effect": {"lasts": 1440, "revive": true},
+        "skills": [
+          {"id": "breath", "name": "Fire Breath", "kind": "Breath", "tip": "Sets the ground in front of it on fire for 4 s: 6 damage every second", "counter": "Go around it", "warn": 28, "lasts": 96, "damageMilli": 6000, "lengthMilli": 6000, "cosMilli": 766},
+          {"id": "feathers", "name": "Feather Rain", "kind": "Feathers", "tip": "Six burning feathers come down: 20 damage each", "counter": "Spread out and leave the circles", "warn": 26, "count": 6, "damageMilli": 20000, "radiusMilli": 1500},
+          {"id": "updraft", "name": "Updraft", "kind": "Updraft", "tip": "Blows units away and flies for 4 s: only units that can hit flyers reach it", "counter": "Bring units that shoot at flyers", "warn": 24, "lasts": 96, "radiusMilli": 3500, "shoveMilli": 2000, "unit": "pet_kotori_air"},
+          {"id": "egg", "name": "Phoenix Egg", "kind": "Egg", "last": true, "tip": "Out of health it turns into an egg with 600 health. After 8 s it is back with 25% of its health", "counter": "Break the egg in time", "lasts": 192, "percent": 25, "unit": "pet_egg"}
+        ]},
+      {"id": "takodachi", "name": "Takodachi", "unit": "pet_takodachi", "giant": true, "gift": "Call of the Ancient One", "tip": "Once: tentacles rise for 20 s where you want them, in your sight and away from buildings", "effect": {"call": {"unit": "ancient_arm", "count": 5, "radiusMilli": 6000, "spreadMilli": 2600}},
+        "skills": [
+          {"id": "arms", "name": "Grasping Arms", "kind": "Arms", "tip": "Three units are held for 2.5 s and take 4 damage every second", "counter": "Leave the circles, or cut the arms down", "warn": 26, "lasts": 60, "count": 3, "damageMilli": 4000, "radiusMilli": 1000, "unit": "pet_arm"},
+          {"id": "ink", "name": "Ink Cloud", "kind": "Ink", "tip": "For 6 s units inside shoot only 2 cells far", "counter": "Step out of the ink", "warn": 26, "lasts": 144, "radiusMilli": 4000, "innerMilli": 2000},
+          {"id": "ring", "name": "Ring of Arms", "kind": "Ring", "tip": "A ring of arms keeps ground units in for 5 s", "counter": "Cut down one arm and the ring is open", "warn": 30, "lasts": 120, "count": 12, "radiusMilli": 5000, "unit": "pet_arm"},
+          {"id": "call", "name": "Ancient Call", "kind": "Call", "last": true, "tip": "Sleeps, and nothing can hurt it, while four big arms fight for it for up to 6 s", "counter": "Cut down all four and it sees stars for 3 s", "warn": 24, "lasts": 144, "count": 4, "stun": 72, "radiusMilli": 4000, "unit": "pet_big_arm"}
+        ]},
+      {"id": "death_sensei", "name": "Death-sensei", "unit": "pet_death_sensei", "giant": true, "gift": "Last Lesson", "tip": "For 2 minutes enemy units with less than 8% health fall at once", "effect": {"lasts": 2880, "finish": 8},
+        "skills": [
+          {"id": "sweep", "name": "Reaper's Sweep", "kind": "Sweep", "tip": "Sweeps the half circle in front of it, 5 cells far: 25 damage", "counter": "Get behind it", "warn": 28, "damageMilli": 25000, "lengthMilli": 5000},
+          {"id": "deadline", "name": "Deadline", "kind": "Deadline", "tip": "Marks your three most expensive units. After 6 s each of them loses 40% of the health it has left", "counter": "Bring them 6 cells away from it", "warn": 20, "lasts": 144, "count": 3, "percent": 40, "radiusMilli": 6000},
+          {"id": "souls", "name": "Lost Souls", "kind": "Souls", "tip": "Up to 6 units that fell in this fight rise against you for 10 s", "counter": "Lose few units. They are weak: hit many at once", "warn": 28, "lasts": 240, "count": 6, "radiusMilli": 600, "unit": "pet_ghost"},
+          {"id": "exam", "name": "Final Exam", "kind": "Exam", "last": true, "tip": "40 damage everywhere within 6 cells, except in two bright circles", "counter": "Run into a bright circle", "warn": 48, "count": 2, "damageMilli": 40000, "radiusMilli": 6000, "innerMilli": 1800}
+        ]}
     ]
   }
 }

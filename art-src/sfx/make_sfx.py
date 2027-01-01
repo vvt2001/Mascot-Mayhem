@@ -271,10 +271,28 @@ def defeat(m):
 # New ones go here, at the end: the noise of each depends on its place in the file.
 def haul(m): m.hiss(1.6, 320, 1500, 1.1, 1, attack=.25, fall=.9, grain=2).tone(1.6, 68, 130, 'saw', .4, attack=.2, fall=.9, cut=700).tone(.16, 190, 250, 'saw', .35, .45, attack=.02, cut=1100, vibrato=.12, rate=38).tone(.2, 230, 180, 'saw', .3, .72, attack=.02, cut=1100, vibrato=.12, rate=34)
 def set_down(m): m.hiss(.40, 900, 140, .9, 1.1, grain=3).tone(.34, 120, 36, 'sine', 1.4).tone(.09, 640, 600, 'tri', .25, .05).tone(.08, 480, 450, 'tri', .2, .11).drive(1.4)
+def surf(m): m.hiss(.26, 420, 2100, 1.2, 1, attack=.07, fall=1.1, grain=2, band=True).tone(.24, 150, 330, "sine", .6, attack=.05, fall=1.2, vibrato=.06, rate=13).hiss(.42, 2900, 520, .9, .9, .20, attack=.02, fall=1.7, grain=3).tone(.22, 240, 62, "sine", .9, .20, fall=1.6)
+# The skills of the giants
+def omen(m):
+    for k in range(3): m.tone(.10, 330 * 1.26 ** k, 340 * 1.26 ** k, 'square', .45, k * .09, attack=.006, fall=1, cut=2400).tone(.12, 165 * 1.26 ** k, 165 * 1.26 ** k, 'tri', .5, k * .09, attack=.006, fall=1.2)
+    m.tone(.22, 660, 640, 'square', .4, .27, attack=.006, fall=1.6, cut=2600, vibrato=.03, rate=18)
+def bark(m):
+    for k in range(2): m.tone(.20, 190, 330, 'saw', 1, k * .24, attack=.008, bend=.35, cut=1500, fall=1.1, vibrato=.10, rate=42).tone(.20, 95, 120, 'sine', .8, k * .24, attack=.01).hiss(.12, 1300, 500, 1.4, .7, k * .24, grain=2)
+    m.drive(1.5).echo(.13, .3, 2)
+def bubble(m):
+    for k in range(4): m.tone(.09, 260 + 90 * k, 900 + 160 * k, 'sine', .8, k * .06, attack=.008, bend=1.3, fall=.9)
+def bubble_pop(m): m.tone(.05, 900, 2600, 'sine', .8, bend=.5, fall=1).hiss(.10, 4200, 1500, 1.4, .9, .04, band=True).tone(.09, 1500, 500, 'sine', .5, .05).tone(.08, 700, 1300, 'sine', .3, .12)
+def whirl(m): m.hiss(1.1, 300, 1500, 1.6, 1, attack=.25, fall=.7, grain=2, band=True).tone(1.1, 110, 260, 'sine', .5, attack=.2, vibrato=.22, rate=7, fall=.8).tone(1.0, 330, 560, 'sine', .2, .08, attack=.2, vibrato=.25, rate=9, fall=.8)
+def gust(m): m.hiss(.62, 420, 3200, 1.8, 1, attack=.12, fall=1.1, band=True).hiss(.5, 900, 300, 1, .5, .1, attack=.1, grain=2).tone(.4, 240, 620, 'sine', .25, attack=.1, vibrato=.08, rate=14)
+def bell(m):
+    for k in range(3): m.tone(.50, 1046, 1040, 'sine', .7, k * .20, attack=.002, fall=2.4).tone(.42, 2790, 2780, 'sine', .3, k * .20, attack=.002, fall=3).tone(.3, 4180, 4170, 'sine', .12, k * .20, attack=.002, fall=3.2)
+def wail(m): m.tone(.80, 520, 330, 'sine', .7, attack=.12, fall=.9, vibrato=.05, rate=6).tone(.80, 660, 415, 'sine', .4, .06, attack=.15, fall=.9, vibrato=.06, rate=5).hiss(.7, 1400, 700, 3, .25, attack=.15, band=True)
+def crack(m):
+    for k in range(5): m.hiss(.03, 3600, 1500, 1.2, 1, k * .07 + m.r.random() * .03).tone(.04, 1900 + 200 * k, 900, 'tri', .5, k * .07, fall=3)
 
 
 # How loud each group is. Fights must not drown the interface.
-LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.15: 'haul', 0.13: 'hover click bite tool heal dice comet refill seed',
+LOUD = {0.30: 'boom_big verdict siren victory defeat alarm', 0.24: 'bark gust whirl fireball_big fireball giga crumble boom heavy error built learned corrupt shatter bun', 0.15: 'haul', 0.13: 'hover click bite tool heal dice comet refill seed',
         0.17: 'rifle autogun ghost_rifle feather spore gem voice_bird voice_bird_order sword stab chime voice_rat voice_rat_order voice_note storm'}
 SOUNDS = {k: v for k, v in list(globals().items()) if callable(v) and getattr(v, '__code__', None) and v.__code__.co_varnames[:1] == ('m',)}
 

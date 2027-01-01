@@ -494,6 +494,8 @@ public partial class Main : Node3D
         if (_args["parade"] == "casts") { Casts(); return; }
         if (_args["parade"] == "moving") { Moving(); return; }
         if (_args["parade"] == "pets") { Pets(); return; }
+        if (_args["parade"] == "petfight") { PetFight(); return; }
+        if (_args["parade"] == "skill") { Skill(); return; }
         if (_args["parade"] == "slopes")   // what lies on the ground, on ramps
         {
             var ramps = new List<FixVec2>();
@@ -584,6 +586,47 @@ public partial class Main : Node3D
         if (_args.ContainsKey("gifts")) for (int k = 0; k < Data.Pets.Kinds.Length; k++) if (Sim.SmallKinds.Contains(k) || Sim.GiantKinds.Contains(k)) Sim.Reward(k % 2, k);
         if (_args.ContainsKey("gifts")) { Sim.Reward(0, 14); Sim.Reward(0, 11); }
         for (int i = 0; i < int.Parse(_args.GetValueOrDefault("wait", "14")); i++) TickOnce();
+    }
+
+    /// <summary>Every pet strikes at somebody who only stands there: the small ones in two rows, the giants below. Use with --film.</summary>
+    private void PetFight()
+    {
+        for (int k = 0; k < Data.Pets.Kinds.Length; k++)
+        {
+            bool giant = Data.Pets.Kinds[k].Giant;
+            int i = giant ? k - 11 : k, x = giant ? 47 + i * 8 : 47 + i % 6 * 7, y = giant ? 63 : 53 + i / 6 * 5;
+            Entity pet = Sim.Settle(k, giant ? -1 : 0, GameSim.CellCenter(x, y));
+            bool far = pet.Def.Weapon!.Range > Fix.FromInt(2);
+            Entity foe = Sim.SpawnNear(Data.Entities.First(d => d.Id == "novelknight"), 0, GameSim.CellCenter(x + (giant ? 3 : 2) + (far ? 1 : 0), y + (far ? 1 : 0)));
+            (foe.Cooldown, foe.Order) = (1_000_000, new Order { Type = OrderType.Hold });
+            (pet.Grudge, pet.Anger) = (Sim.Players[0].Allies, 100_000);
+        }
+        for (int i = 0; i < int.Parse(_args.GetValueOrDefault("wait", "14")); i++) TickOnce();
+    }
+
+    /// <summary>One skill of a giant, with units in front of it that only stand there: --boss=bloop --which=0. Use with --film.</summary>
+    private void Skill()
+    {
+        PetDef p = Data.Pets.Kinds.First(k => k.Id == _args.GetValueOrDefault("boss", "bloop"));
+        Entity pet = Sim.Settle(p.Index, -1, GameSim.CellCenter(62, 60));
+        (string, int, int)[] crowd = [("novelknight", 4, 0), ("otomo_marine", 5, 1), ("otomo_marine", 5, -1), ("ruffian", 3, 2), ("ruffian", 3, -2), ("pebble", 6, 0), ("jailbird", 6, 2), ("rosarian", 7, -2), ("otomo_marine", -4, 1)];
+        foreach ((string id, int x, int y) in crowd)
+        {
+            Entity foe = Sim.SpawnNear(Data.Entities.First(d => d.Id == id), 0, GameSim.CellCenter(62 + x, 60 + y));
+            (foe.Cooldown, foe.Order) = (1_000_000, new Order { Type = OrderType.Hold });
+        }
+        (pet.Grudge, pet.Anger, pet.Cooldown) = (Sim.Players[0].Allies, 100_000, 1_000_000);
+        TickOnce();
+        int which = int.Parse(_args.GetValueOrDefault("which", "0"));
+        for (int i = 0; i < 5; i++) Sim.Graves.Add(new Grave { Pet = pet.Id, At = GameSim.CellCenter(60 + i * 2, 57 + i % 2 * 7) });
+        if (p.Skills[which].Kind == SkillKind.Egg)
+        {
+            // It has to fall first
+            pet.Hp = Fix.One;
+            foreach (Entity e in Sim.Entities.Where(e => e.Alive && e.Owner == 0 && e.IsUnit)) (e.Cooldown, e.Order) = (0, new Order { Type = OrderType.Attack, Target = pet.Id });
+        }
+        else Sim.Announce(pet, p.Index, which);
+        for (int i = 0; i < int.Parse(_args.GetValueOrDefault("wait", "0")); i++) TickOnce();
     }
 
     /// <summary>Buildings on their way up, in the air, coming down and on fire, and a tunnel that is used. Use with --film, --play and Justice first.</summary>
@@ -776,6 +819,7 @@ public partial class Main : Node3D
             for (int i = 0; i < int.Parse(length); i++)
             {
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                if (i % int.Parse(_args.GetValueOrDefault("every", "1")) != 0) continue;   // --every=5: only every fifth of them
                 GetViewport().GetTexture().GetImage().SavePng(_args["shot"].Replace(".png", $"_{i:00}.png"));
             }
             GetTree().Quit();
