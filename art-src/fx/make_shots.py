@@ -765,34 +765,38 @@ wwwwwwwwww
 ..........
 ..r....r..
 ....rr...."""]),
-'fangs': (dict(w='fffdf2', s='d8d0c0', r='f0566a', d='a8243c'), True, ["""
-ww.......ww
-wws.....sww
-.ws.....sw.
-.ww.....ww.
-.ww.....ww.
+'fangs': (dict(w='fffdf2', s='d8d0c0', y='ffe27a'), True, ["""
+.wwwwwwwww.
+wwwwwwwwwww
+.www...www.
+.sww...wws.
 ..w.....w..
-..w.....w..""", """
-...........
-...........
-ww.......ww
-wws.....sww
-.ws.....sw.
-.ww.....ww.
-.ww.....ww.
-..w.....w..
-..w.....w..""", """
 ...........
 ...........
 ...........
+...w...w...
+..www.www..
+.wwwwwwwww.""", """
 ...........
 ...........
-..r.....r..
-.rdr...rdr.
-.rdr...rdr.
-..r.....r..
-..r.....r..
-........r.."""]),
+.wwwwwwwww.
+wwwwwwwwwww
+.www...www.
+.sww...wws.
+..w.w.w.w..
+...wwwww...
+.wwwwwwwww.
+...........
+...........""", """
+.....y.....
+.y...y...y.
+..y.....y..
+...........
+yy.......yy
+...........
+..y.....y..
+.y...y...y.
+.....y....."""]),
 # For the skills of the giants
 'bone': (dict(w='fffdf0', s='ddd0b4', d='b8a684'), True, ["""
 .ww.......ww.

@@ -350,7 +350,7 @@ public static partial class Mascots
 
     private static void Takodachi(Shape s, Motion m)
     {
-        Mat skin = M(0x8f7f9e), low = M(0x7a6b8b), light = M(0xb3a5c2), halo = Glow(m.Act == Act.Attack ? 0xfff8ec : 0xffb45e), tick = Glow(0xffb060);
+        Mat skin = M(0x8f7f9e), low = M(0x7a6b8b), light = M(0xb3a5c2), halo = Glow(0xffb45e), tick = Glow(0xffb060);
         float squash = 1 + m.Breath * 0.03f - m.Wind * 0.10f + m.Hit * 0.06f + (m.Hop - 0.5f) * (m.Act == Act.Walk ? 0.12f : 0);
         if (m.Act == Act.Attack) ArmsOfTheVoid(s, m);
         s.In(Turn(m.Gait() * 6, 0, m.Wind * 12 - m.Hit * 9) * Move(-0.04f - m.Wind * 0.06f, 0.02f + m.Hop * 0.05f + m.Wind * 0.05f, 0), () =>
@@ -375,8 +375,14 @@ public static partial class Mascots
                 s.Rope([V(0.575f, top - 0.03f, 0), V(0.57f, top - 0.075f, side * 0.05f), V(0.555f, top - 0.03f, side * 0.11f)], 0.026f, 0.022f, _ => FaceBlack);
                 for (int k = 0; k < 3; k++) s.Limb(V(0.505f - k * 0.025f, top - 0.05f, side * (0.28f + k * 0.055f)), V(0.515f - k * 0.025f, top - 0.11f, side * (0.28f + k * 0.055f)), 0.018f, 0.018f, tick);
             }
-            // The halo shines white while it strikes
-            s.Ring(V(-0.02f, top + 0.66f + m.Sway(0.2f) * 0.03f + m.Wind * 0.08f, 0), V(0.10f, 1, 0), 0.30f, 0.05f, halo);
+            // The halo is always gold. While it strikes, a bright edge lights up around it, inside and outside
+            Vector3 above = V(-0.02f, top + 0.66f + m.Sway(0.2f) * 0.03f + m.Wind * 0.08f, 0), axis = V(0.10f, 1, 0);
+            s.Ring(above, axis, 0.30f, 0.05f, halo);
+            if (m.Act == Act.Attack)
+            {
+                s.Ring(above, axis, 0.392f, 0.045f, Glow(0xffee66));
+                s.Ring(above, axis, 0.222f, 0.028f, Glow(0xffee66));
+            }
         });
     }
 

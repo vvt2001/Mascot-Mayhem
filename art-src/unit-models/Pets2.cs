@@ -58,15 +58,15 @@ public static partial class Mascots
         });
     }
 
-    // ---- Mr. Squeaks: a real mouse, low on four legs. Red, mint from the back like a flame, with a plaster and a bow on its tail ----
+    // ---- Mr. Squeaks: a real mouse, low on four legs. Red, mint from the back like a flame, with a plaster and a bow on its tail. No whiskers ----
 
     private static void Squeaks(Shape s, Motion m)
     {
-        Mat mint = M(0x8fe3d6), mintDark = M(0x54b8ac), pink = M(0xffbcb4), rosy = M(0xf08a8a);
+        Mat mint = M(0x8fe3d6), mintDark = M(0x54b8ac), pink = M(0xffbcb4);
         bool runs = m.Act == Act.Walk;
-        float ahead = m.Hit * 0.34f - m.Wind * 0.16f, hop = m.Hit * 0.07f + m.Hop * 0.05f;
-        // The mouth opens wide on the way and snaps shut on what it caught
-        float jaw = m.Act != Act.Attack ? 0 : m.T switch { < 0.1f => 0.25f, < 0.3f => 0.75f, < 0.5f => 1, < 0.7f => 0.08f, _ => 0 };
+        // It bumps into its target with its whole body, mouth closed and eyes shut
+        float ahead = m.Hit * 0.48f - m.Wind * 0.24f, hop = m.Hit * 0.07f + m.Hop * 0.05f;
+        bool shut = m.Blink || m.Hit > 0.75f;
         // Four thin legs with pink paws, running so fast that all of them are somewhere else
         for (int i = 0; i < 4; i++)
         {
@@ -74,7 +74,7 @@ public static partial class Mascots
             float side = i % 2 == 0 ? 1 : -1, at = i is 0 or 3 ? 0 : 0.5f;
             float hip = (front ? 0.30f : -0.34f) + ahead * (front ? 1 : 0.45f), step = m.Gait(at) * 0.21f + (front ? m.Hit * 0.12f - m.Wind * 0.02f : -m.Hit * 0.10f), lift = MathF.Max(0, m.Gait(at + 0.25f)) * 0.12f + (front ? m.Hit * 0.12f : 0);
             s.Limb(V(hip, 0.30f + hop, side * 0.19f), V(hip + step * 0.8f, 0.09f + lift, side * 0.25f), front ? 0.085f : 0.13f, 0.05f, front ? Red : mint);
-            s.Egg(hip + step + 0.06f, 0.045f + lift, side * 0.25f, front ? 0.11f : 0.15f, 0.045f, 0.065f, rosy);
+            s.Egg(hip + step + 0.06f, 0.045f + lift, side * 0.25f, front ? 0.11f : 0.15f, 0.045f, 0.065f, RedDark);
         }
         s.In(Turn(m.Gait() * 4, 0, m.Gait(0.25f) * 5 - m.Wind * 7 + m.Hit * 5) * Move(ahead, 0.36f + hop - m.Wind * 0.05f + m.Breath * 0.008f, 0), () =>
         {
@@ -96,37 +96,26 @@ public static partial class Mascots
                 });
             });
             // The head is a wedge that ends in a pointed nose
-            s.In(Turn(m.Sway(0.3f) * 4, 0, 4 + m.Wind * 12 - m.Hit * 6 + m.Breath * 3) * Move(0.44f + m.Hit * 0.12f, 0.10f + m.Wind * 0.04f, 0), () =>
+            s.In(Turn(m.Sway(0.3f) * 4, 0, 4 + m.Wind * 12 - m.Hit * 16 + m.Breath * 3) * Move(0.44f + m.Hit * 0.12f, 0.10f + m.Wind * 0.04f, 0), () =>
             {
-                s.In(Turn(0, 0, jaw * 20), () =>
+                s.Blend(0.10f, () => { s.Egg(0, 0.02f, 0, 0.25f, 0.22f, 0.24f, Red); s.Limb(V(0.10f, -0.03f, 0), V(0.42f, -0.06f, 0), 0.16f, 0.07f, Red); });
+                s.Ball(0.485f, -0.035f + m.Breath * 0.012f, 0, 0.045f, M(0x7a1420));
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    s.Blend(0.10f, () => { s.Egg(0, 0.02f, 0, 0.25f, 0.22f, 0.24f, Red); s.Limb(V(0.10f, -0.03f, 0), V(0.42f, -0.06f, 0), 0.16f, 0.065f, t => t > 0.65f ? M(0xff8a80) : Red); });
-                    s.Ball(0.49f, -0.035f + m.Breath * 0.012f, 0, 0.06f, M(0x7a1420));
-                    for (int side = -1; side <= 1; side += 2)
+                    s.Egg(0.16f, 0.08f, side * 0.185f, 0.07f, shut ? 0.02f : 0.085f, 0.05f, FaceBlack);
+                    if (!shut) s.Ball(0.19f, 0.115f, side * 0.215f, 0.027f, Glow(0xffffff));
+                    // Ears as big as its head, laid back when it runs
+                    s.In(Turn(-side * 20, side * 26, 10 + m.Sway(0.2f) * 5 + (runs ? 26 : 0) + m.Wind * 20 + m.Hit * 26) * Move(-0.10f, 0.15f, side * 0.17f), () =>
                     {
-                        s.Egg(0.16f, 0.08f, side * 0.185f, 0.07f, m.Blink ? 0.02f : 0.085f, 0.05f, FaceBlack);
-                        if (!m.Blink) s.Ball(0.19f, 0.115f, side * 0.215f, 0.027f, Glow(0xffffff));
-                        // Whiskers
-                        for (int k = 0; k < 2; k++) s.Limb(V(0.34f, -0.06f, side * 0.08f), V(0.30f - k * 0.10f, -0.02f - k * 0.10f + m.Sway(0.4f + k * 0.2f) * 0.02f, side * 0.33f), 0.017f, 0.014f, Glow(0xfff0e4));
-                        // Ears as big as its head, laid back when it runs
-                        s.In(Turn(-side * 20, side * 26, 10 + m.Sway(0.2f) * 5 + (runs ? 26 : 0) + m.Wind * 20 + m.Hit * 26) * Move(-0.10f, 0.15f, side * 0.17f), () =>
-                        {
-                            s.Egg(0, 0.19f, 0, 0.05f, 0.24f, 0.22f, Red);
-                            s.Egg(0.035f, 0.185f, 0, 0.035f, 0.18f, 0.16f, pink);
-                        });
-                        if (jaw > 0) s.Box(0.42f, -0.14f, side * 0.032f, 0.026f, 0.065f, 0.030f, 0.01f, White);
-                    }
-                });
-                if (jaw > 0)
-                {
-                    s.Egg(0.20f, -0.10f, 0, 0.20f, 0.05f + jaw * 0.08f, 0.10f, M(0x5a1020));
-                    s.In(Turn(0, 0, -jaw * 34) * Move(0.06f, -0.13f, 0), () => { s.Limb(V(0, 0, 0), V(0.28f, 0.0f, 0), 0.10f, 0.05f, RedDark); if (jaw > 0.2f) for (int side = -1; side <= 1; side += 2) s.Box(0.29f, 0.06f, side * 0.028f, 0.022f, 0.055f, 0.026f, 0.01f, White); });
+                        s.Egg(0, 0.19f, 0, 0.05f, 0.24f, 0.22f, Red);
+                        s.Egg(0.035f, 0.185f, 0, 0.035f, 0.18f, 0.16f, pink);
+                    });
                 }
             });
         });
         // A long thin tail, and the bow near its end
         float w = m.Sway(0.1f) * 0.16f, back = ahead * 0.45f - 0.58f;
-        s.Rope([V(back, 0.34f + hop, 0), V(back - 0.26f, 0.22f, w * 0.5f), V(back - 0.50f, 0.26f, w), V(back - 0.66f, 0.46f, w * 1.5f), V(back - 0.62f, 0.70f + m.Hop * 0.05f, w * 1.8f)], 0.055f, 0.028f, _ => rosy);
+        s.Rope([V(back, 0.34f + hop, 0), V(back - 0.26f, 0.22f, w * 0.5f), V(back - 0.50f, 0.26f, w), V(back - 0.66f, 0.46f, w * 1.5f), V(back - 0.62f, 0.70f + m.Hop * 0.05f, w * 1.8f)], 0.055f, 0.028f, _ => RedDark);
         for (int side = -1; side <= 1; side += 2) s.Tube(V(back - 0.66f, 0.50f, w * 1.6f), V(back - 0.70f, 0.57f, w * 1.6f + side * 0.22f), 0.03f, 0.12f, mint);
         s.Ball(back - 0.65f, 0.50f, w * 1.6f, 0.065f, mintDark);
     }
@@ -201,7 +190,7 @@ public static partial class Mascots
         if (m.Hit > 0) for (int i = 0; i < 9; i++) { float a = i * 2.4f, r = 0.16f + (m.T - 0.35f) * (0.9f + i * 0.08f); s.Egg(1.50f + MathF.Cos(a) * r * 0.6f, 1.02f + MathF.Sin(a) * r, MathF.Cos(a * 1.7f) * r, 0.06f, 0.045f, 0.06f, Glow(i % 3 == 0 ? 0xffffff : 0xff9fb2)); }
     }
 
-    // ---- Boros: a white snake with a blue bow and a very friendly face, until it shows its two fangs ----
+    // ---- Boros: a white snake with a blue bow and a very friendly face ----
 
     private static void Boros(Shape s, Motion m)
     {
@@ -220,27 +209,19 @@ public static partial class Mascots
             }
         });
         float reach = -m.Wind * 0.26f + m.Hit * 0.62f, height = 0.92f + m.Breath * 0.025f + m.Wind * 0.10f - m.Hit * 0.22f;
+        // It bumps into its target with its head, mouth closed and eyes shut
+        bool shut = m.Blink || m.Hit > 0.75f;
         s.Limb(V(0.02f, 0.28f, 0), V(0.05f + reach * 0.75f, height - 0.18f, sway * 0.03f), 0.31f, 0.27f, skin);
         s.Limb(V(0.12f, 0.24f, 0), V(0.15f + reach * 0.75f, height - 0.18f, sway * 0.03f), 0.25f, 0.21f, belly);
-        s.In(Turn(sway * 5, 0, m.Wind * 14 - m.Hit * 10) * Move(0.10f + reach, height, sway * 0.04f), () =>
+        s.In(Turn(sway * 5, 0, m.Wind * 14 - m.Hit * 18) * Move(0.10f + reach, height, sway * 0.04f), () =>
         {
-            float open = MathF.Max(m.Wind * 0.45f, m.Hit);
-            s.Egg(0, 0.05f, 0, 0.50f, 0.42f - open * 0.05f, 0.54f, n => n.Y < -0.72f ? belly : skin);
+            s.Egg(0, 0.05f, 0, 0.50f, 0.42f, 0.54f, n => n.Y < -0.72f ? belly : skin);
             for (int side = -1; side <= 1; side += 2)
             {
-                s.In(Turn(0, side * -27, 0) * Move(0.42f, 0.09f, side * 0.25f), () => s.Box(0.0f, 0, 0, 0.05f, m.Blink ? 0.02f : 0.135f, 0.05f, 0.012f, eye));
+                s.In(Turn(0, side * -27, 0) * Move(0.42f, 0.09f, side * 0.25f), () => s.Box(0.0f, 0, 0, 0.05f, shut ? 0.02f : 0.135f, 0.05f, 0.012f, eye));
                 s.In(Turn(0, side * -40, 0) * Move(0.36f, -0.10f, side * 0.38f), () => s.Egg(0, 0, 0, 0.05f, 0.065f, 0.08f, M(0xffb9bf)));
             }
-            if (open <= 0) s.Tube(V(0.47f, 0.02f, 0), V(0.51f, -0.07f, 0), 0.075f, 0.01f, M(0xf79a7c));
-            else
-            {
-                // The jaw drops as low as only a snake can: nothing in there but two long fangs and a tongue
-                s.Egg(0.24f, -0.20f - open * 0.06f, 0, 0.24f, 0.10f + 0.16f * open, 0.30f, n => n.X < 0.35f && n.Y > 0 ? M(0x6a1a30) : Throat);
-                s.In(Turn(0, 0, -30 * open) * Move(0.02f, -0.26f, 0), () => { s.Egg(0.20f, -0.05f, 0, 0.27f, 0.075f, 0.27f, belly); s.Egg(0.20f, -0.005f, 0, 0.21f, 0.05f, 0.21f, M(0xe0808c)); });
-                for (int side = -1; side <= 1; side += 2) s.Rope([V(0.42f, -0.05f, side * 0.17f), V(0.47f, -0.17f, side * 0.165f), V(0.46f, -0.27f - open * 0.04f, side * 0.16f), V(0.41f, -0.35f - open * 0.06f, side * 0.155f)], 0.062f, 0.012f, _ => Glow(0xfffdf2));
-                s.Limb(V(0.26f, -0.27f, 0), V(0.52f, -0.35f, 0), 0.03f, 0.025f, Glow(0xff6f86));
-                for (int f = -1; f <= 1; f += 2) s.Limb(V(0.52f, -0.35f, 0), V(0.62f, -0.33f, f * 0.06f), 0.022f, 0.016f, Glow(0xff6f86));
-            }
+            s.Tube(V(0.47f, 0.02f, 0), V(0.51f, -0.07f, 0), 0.075f, 0.01f, M(0xf79a7c));
             // The bow sits a little to its right
             s.In(Turn(24, 0, 0) * Move(0.10f, 0.45f, 0.20f), () =>
             {

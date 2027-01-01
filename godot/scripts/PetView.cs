@@ -106,12 +106,6 @@ public partial class WorldView
         int row = skill != null && Acts(e, skill) is >= 0 and var acts ? acts : PetFrame(e, moving || fly);
         PetPicture(sheet, p, skill?.Kind == SkillKind.Call && e.Stasis > 0 ? new Color(0.7f, 0.6f, 1.05f) : Tint(e), _direction[i], row, _hit[i] * 0.35f, !fly, 1, fly);
         float high = _petHeight[sheet];
-        if (e.Def.Id == "pet_takodachi" && row >= PetStrike)
-        {
-            // Its halo gives off a soft white light
-            Vector3 halo = p + Vector3.Up * (high - 0.35f) + ToCamera * 15;
-            for (int k = 0; k < 2; k++) _shots.Add(halo, new Vector3(3.4f - k * 1.3f, 0, 0), new Vector3(0, (2.2f - k * 0.8f) * Tall, 0), new Color(1.3f, 1.27f, 1.2f, 0.2f));
-        }
         if (e.Stun > 0) Dazed(p + Vector3.Up * (high + 0.1f), radius * 1.1f);
         DrawConditions(e, p + Vector3.Up * (high * 0.45f), radius * 2.6f);
         if (selected || e.Hp < e.Def.MaxHp) Bar(p + Vector3.Up * (high + 0.35f), radius * 2.8f, Ratio(e), HpColor(Ratio(e)));
@@ -272,8 +266,8 @@ public partial class WorldView
                 break;
             case "pet_popo": Hit("cut", 1.6f, Once, new Color(1.3f, 1.2f, 1), toward); break;
             case "pet_yorick": Hit("dart", 1.1f, 0, null, toward); Burst("ink", to, 5, 0.65f, 0.9f, 0.35f, new Color(0.42f, 0.38f, 0.62f), 0.4f); break;
-            case "pet_squeaks": Hit("bite", 1.25f, Once, null, 0, 0.24f); break;
-            case "pet_boros": Hit("fangs", 1.25f, Once, null, 0, 0.28f); break;
+            case "pet_squeaks": Hit("bite", 1.5f, Once, null, 0, 0.34f); break;
+            case "pet_boros": Hit("fangs", 1.5f, Once, null, 0, 0.34f); break;
             default: Hit("scratch", 1.2f, e.Entity % 2, null, toward * 0.3f); break;
         }
     }
