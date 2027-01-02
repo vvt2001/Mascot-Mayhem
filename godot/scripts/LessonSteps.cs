@@ -313,7 +313,7 @@ public partial class Tutorial
                 },
             },
 
-            Try("Final Verdict", () => $"An {Gold("Otomo Phantom")} points at the target, and the Final Verdict falls there: {Gold("500 damage")}, in a circle 8 cells wide on every side. It takes 14 seconds, and the Phantom {Gold("must stand still")} until it lands. This Phantom is already hidden, so the 24 Pebbles cannot see it.",
+            Try("The Final Verdict", () => $"An {Gold("Otomo Phantom")} points at the target, and the Final Verdict falls there: {Gold("500 damage")}, in a circle 8 cells wide on every side. It takes 14 seconds, and the Phantom {Gold("must stand still")} until it lands. This Phantom is already hidden, so the 24 Pebbles cannot see it.",
                 Trial.Verdict(), () => [Note($"{KeyOf("nuke")} then @left", "Final Verdict: point at the middle of them")], "Defeat 20 of the 24 Pebbles",
                 "Select the Otomo Phantom, press the key and click the middle of the Pebbles. It walks into range by itself. Give it no other order until the explosion.", "The enemy hears a warning and sees a red dot. Without a Lookout nobody finds the Phantom in time.", () => (Math.Min(20, _foes - _stage.Units(Stage.Foe)), 20), "It also destroys buildings. Keep your own units away: it hurts friends too.",
                 () => { _stage.Learn(main.Human, "up_ghost_cloak"); ArmOne(); }),
@@ -415,7 +415,7 @@ public partial class Tutorial
                 Trial.Buns(), () => [Note("@left @twice", "Select both Sanallites"), Note($"{BunKey()}", "Bake a Fresh Bun"), Note("H", "Hold position")], "Defeat all Pebbles",
                 "Select both Sanallites and press the key until each one has 5 Fresh Buns. Keep baking during the fight, with the Brats in front.", "Fresh Buns run 8 cells far and burst for 100 Splash damage, so a full oven decides the fight.", Beaten, "Sanallites are slow. A Sapling Lift carries them."),
 
-            Try("Big Sanallites", () => $"A Big Sanallite fights with {Gold("Sanallite Pups")} that fly out and come back. They do not come with it: make up to 4 for each, 25 Penlight each. Two Eye Towers reach 7 cells, and the Pups start from 8.",
+            Try("Raise the Pups", () => $"A Big Sanallite fights with {Gold("Sanallite Pups")} that fly out and come back. They do not come with it: make up to 4 for each, 25 Penlight each. Two Eye Towers reach 7 cells, and the Pups start from 8.",
                 Trial.Pups(), () => [Note("@left @twice", "Select all 3 Big Sanallites"), Note(PupKey(), "Make a Sanallite Pup"), Fight], "Destroy both Eye Towers",
                 "Select all 3 Big Sanallites and press the key until each one has 4 Sanallite Pups. Then attack one Eye Tower after the other.", "The Pups took the hits, and the expensive Big Sanallites stayed out of range.", () => (_stage.Lent.Count == 0 ? 0 : 2 - _stage.Left(Stage.Foe).Count(), 2), "Replace lost Sanallite Pups in every pause. Without them a Big Sanallite is harmless."),
 

@@ -849,10 +849,16 @@ public sealed partial class SelfTest(Main main)
         await Press(Key.Escape);
         string In(string text) => string.Join(' ', Words.In(text).Select(w => w.Name));
         if (Speech.Vietnamese) Translated();
-        if (Speech.Vietnamese) Check(In("Trinh sát: làm lộ quân tàng hình") == "Lookout Hidden" && In("Cần điện từ Hope Crystal ở gần") == "Power" && In("Ẩn dưới đất. Bị giật điện, ít giáp") == "Hidden Armor" && In("Sửa máy và công trình") == "Mascots and machines"
-            && In("Phải đặt lên Kirameki Spring. Công nhân khai thác Kirameki từ đây") == "Kirameki", "words are found where they mean what is explained, and only there");
+        if (Speech.Vietnamese) Check(In("Trinh sát: làm lộ quân tàng hình") == "Lookout Hidden" && In("Cần điện từ Pha Lê Hy Vọng ở gần") == "Power" && In("Ẩn dưới đất. Bị giật điện, ít giáp") == "Hidden Armor" && In("Sửa máy và công trình") == "Mascots and machines"
+            && In("Phải đặt lên Suối Kirameki. Công nhân khai thác Kirameki từ đây") == "Kirameki", "words are found where they mean what is explained, and only there");
         else Check(In("Lookout: reveals hidden units") == "Lookout Hidden" && In("Needs power from a Hope Crystal nearby") == "Power" && In("+50 maximum energy for Bookwyrms") == "Energy" && In("Chattini Scientists learn Power Cut") == "" && In("+2 sight for Hooman Lookouts") == ""
             && In("Must be placed on a Kirameki Spring. Workers harvest Kirameki from it") == "Kirameki", "words are found where they mean what is explained, and only there");
+        // Names have a colour for what they are, and a word inside a name is not explained
+        string Marked(string text) => string.Join('|', Words.Marks(text).Select(m => text.Substring(m.From, m.Length) + (m.Tint == Words.Unit ? " u" : m.Tint == Words.Building ? " b" : m.Tint == Words.Skill ? " s" : " w")));
+        string seen = Speech.Vietnamese ? Marked(Speech.In("Produces: Otomo Rifleman, Otomo Flamer") + "\n" + Speech.In("Unlocks: Rose Bunker, Sundial") + "\n" + Speech.In("Researches: Halo Shields, Otomo Gear") + "\n" + Speech.In("+2 sight for Novelite Balloons") + "\n" + Speech.In("Shield"))
+            : Marked("Produces: Otomo Riflemen, Otomo Flamer\nUnlocks: Rose Bunker, Sundial\nResearches: Halo Shields, Otomo Gear\n+2 sight for Novelite Balloons\nShield");
+        Check(seen == (Speech.Vietnamese ? "Otomo Súng Trường u|Otomo Phun Lửa u|Lô Cốt Hoa Hồng b|Đồng Hồ Mặt Trời b|Khiên Hào Quang s|Trang Bị Otomo s|Khinh Khí Cầu Novelite u|Khiên w"
+            : "Otomo Riflemen u|Otomo Flamer u|Rose Bunker b|Sundial b|Halo Shields s|Otomo Gear s|Novelite Balloons u|Shield w"), $"names in tooltips have their colours ({seen})");
         foreach (Word w in Words.All)
             if (w.Icon != "" && !ResourceLoader.Exists($"res://art/{w.Icon}.png") || Enumerable.Range(-1, 4).Any(f => Words.About(w, main.Data, f) is var s && (s.Contains('{') || s.Length > 150))) Check(false, $"the word {w.Name} has a picture and a text");
         main.Control.Selection.Clear();

@@ -14,12 +14,16 @@ public partial class SelfTest
         int all = 0;
         string[] names = [.. main.Data.Entities.Select(d => d.Name).Concat(main.Data.Upgrades.Select(u => u.Name)).Concat(main.Data.Abilities.Select(a => a.Name)).Concat(main.Data.Pets.Kinds.SelectMany(p => p.Skills.Select(s => s.Name).Append(p.Name).Append(p.Gift))).OrderByDescending(n => n.Length)];
         var mixed = new List<string>();
+        string[] english = [.. names.Where(n => Speech.In(n) != n)];
+        var kept = new Regex($@"(?<!\w)(?:{string.Join('|', english.Select(Regex.Escape))}|Riflem[ae]n|Flamers?|(?<!& )Gloom|[Hh]atchlings?)(?!\w)");
+        var left = new HashSet<string>();
         void Say(string text)
         {
             all++;
-            string left = Speech.In(text);
-            foreach (string name in names) left = left.Replace(name, "", System.StringComparison.OrdinalIgnoreCase);
-            if (Regex.IsMatch(left, @"\b(?:the|an?|of|to|is|are|and|with|for|your|you|from|in|on|at|it|its|by|all|or|not|no|units?|until|then)\b", RegexOptions.IgnoreCase)) mixed.Add($"{text} > {Speech.In(text)}");
+            string said = Speech.In(text);
+            if (kept.IsMatch(said)) left.Add(said);
+            foreach (string name in names) said = said.Replace(name, "", System.StringComparison.OrdinalIgnoreCase);
+            if (Regex.IsMatch(said, @"\b(?:the|an?|of|to|is|are|and|with|for|your|you|from|in|on|at|it|its|by|all|or|not|no|units?|until|then)\b", RegexOptions.IgnoreCase)) mixed.Add($"{text} > {Speech.In(text)}");
         }
         foreach (EntityDef d in main.Data.Entities.Where(d => d.Name != "Penlight"))
         {
@@ -46,6 +50,7 @@ public partial class SelfTest
             "Hatch Pebble pairs, 2 times: wait until you have 75 Penlight", "Hatch Novelites, 2 times: 50 Penlight each", "Crystal Sprout", "Abyss Tentacle: 50 Penlight", "Grand Prison: 150 Penlight, 100 Kirameki", "Train 2 more Otomo Riflemen", "Select your Otomo Riflemen"]) Say(text);
         string[] missing = [.. Speech.Unknown.Where(t => t is not ("A" or "Anna"))];
         Check(all > 1000 && missing.Length == 0, $"all of {all} texts are there in Vietnamese ({missing.Length}: {string.Join(" | ", missing.Take(40))})");
+        Check(english.Length > 150 && left.Count == 0, $"and names are Vietnamese too, {english.Length} of them ({left.Count}: {string.Join(" | ", left.Take(40))})");
         Check(mixed.Count == 0, $"and none of them is half English ({mixed.Count}: {string.Join(" | ", mixed.Take(40))})");
     }
 }

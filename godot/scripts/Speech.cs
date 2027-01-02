@@ -10,7 +10,7 @@ using Godot;
 namespace HoloRts;
 
 /// <summary>The language of the game. All texts in the code are English; data/vi.json has the Vietnamese ones, with the English text as the key and {0}, {1} for the parts that change.
-/// Names of units, buildings, pets, abilities and resources stay English. Labels and buttons translate themselves when they are shown and keep the English text in Text;
+/// Names are in that file too; only those of the mascots, the creatures and the resources are the same in both languages. Labels and buttons translate themselves when they are shown and keep the English text in Text;
 /// whoever draws or measures a text by hand asks In() first.</summary>
 public partial class Speech : Translation
 {
@@ -24,6 +24,10 @@ public partial class Speech : Translation
     private static Speech? _vietnamese;
     private static readonly Dictionary<string, string> Exact = [], Loud = [], Known = [];
     private static readonly HashSet<string> Names = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The English names of units, buildings, and of upgrades and abilities.</summary>
+    public static string[] Units { get; private set; } = [];
+    public static string[] Buildings { get; private set; } = [];
+    public static string[] Skills { get; private set; } = [];
     private static Template[] _templates = [];
 
     /// <summary>"{0} arrives in {1} s". Letters: how much of it is fixed, the most first. Numbers: too little is fixed to fit in anything but a number.</summary>
@@ -64,6 +68,9 @@ public partial class Speech : Translation
             .OrderByDescending(t => t.Letters)];
         GameData data = GameData.Parse(Godot.FileAccess.GetFileAsString("res://data/game.json"));
         foreach (string name in (string[])[.. data.Entities.Select(d => d.Name), .. data.Upgrades.Select(u => u.Name), .. data.Abilities.Select(a => a.Name), .. data.Factions.Select(f => f.Name), .. data.Pets.Kinds.SelectMany(p => p.Skills.Select(s => s.Name).Append(p.Name).Append(p.Gift))]) Names.Add(name);
+        Units = [.. data.Entities.Where(d => d.Faction >= 0 && d.Kind != EntityKind.Building).Select(d => d.Name).Distinct()];
+        Buildings = [.. data.Entities.Where(d => d.Faction >= 0 && d.Kind == EntityKind.Building).Select(d => d.Name)];
+        Skills = [.. data.Upgrades.Select(u => u.Name).Concat(data.Abilities.Select(a => a.Name)).Except(Units).Distinct()];
     }
 
     /// <summary>The text in the language of the player.</summary>
@@ -99,13 +106,18 @@ public partial class Speech : Translation
     private static string? Find(string text)
     {
         if (Exact.TryGetValue(text, out string? said)) return said;
-        if (Names.Contains(text)) return null;
+        if (Names.Contains(text)) return Called(text) is var name && name != text ? name : null;
+        // "3 Ruffian", "Pebble x2" and "Thick Skin 2"
+        if (Regex.Match(text, @"^(\d+ )?(.+?)( x?\d+)?$") is { Success: true } m && m.Groups[2].Length < text.Length && Names.Contains(m.Groups[2].Value)) return m.Groups[1].Value + Called(m.Groups[2].Value) + m.Groups[3].Value;
         bool loud = text.Any(char.IsLetter) && text == text.ToUpperInvariant();
         if (loud && Loud.TryGetValue(text, out said)) return said;
         foreach (Template t in _templates) if (t.Fill(text, false) is { } filled) return filled;
         if (loud) foreach (Template t in _templates) if (t.Fill(text, true) is { } filled) return filled.ToUpperInvariant();
         return Pieces(text, "\n") ?? Pieces(text, "  ") ?? Pieces(text, ": ", 2);
     }
+
+    /// <summary>What something with this name is called in Vietnamese.</summary>
+    private static string Called(string name) => Exact.TryGetValue(name, out string? said) ? said : Loud.TryGetValue(name.ToUpperInvariant(), out said) ? said : name;
 
     private static string? Pieces(string text, string between, int most = int.MaxValue)
     {
@@ -116,12 +128,14 @@ public partial class Speech : Translation
         return any ? string.Join(between, parts) : null;
     }
 
-    /// <summary>What stands in the place of a {0}: "a Ruffian" and "Ruffians" are "Ruffian", and everything else is a text like any other.</summary>
+    /// <summary>What stands in the place of a {0}: "a Ruffian" and "Ruffians" are "Ruffian", a list of names is one name after the other, and everything else is a text like any other.</summary>
     private static string Part(string text)
     {
         string name = Regex.Replace(text, "^(?:an?|the) ", "");
-        if (Names.Contains(name)) return name;
-        foreach (string one in (string[])[name.Replace("men", "man"), name.TrimEnd('s'), name.EndsWith("ies") ? name[..^3] + "y" : name]) if (Names.Contains(one)) return one;
+        if (Exact.TryGetValue(text, out string? whole)) return whole;
+        if (Names.Contains(name)) return Called(name);
+        foreach (string one in (string[])[name.Replace("men", "man"), name.TrimEnd('s'), name.EndsWith("ies") ? name[..^3] + "y" : name]) if (Names.Contains(one)) return Called(one);
+        if (text.Split(", ") is { Length: > 1 } list && list.All(Names.Contains)) return string.Join(", ", list.Select(Called));
         return Find(text) ?? text;
     }
 

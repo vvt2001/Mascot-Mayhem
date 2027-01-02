@@ -160,8 +160,9 @@ LANGUAGE in SETTINGS: English, which is the default, or Vietnamese. It belongs t
 
 - `godot/data/vi.json` holds the English text and its Vietnamese one. `{0}`, `{1}` stand for what the game fills in, `*...*` for coloured words, and both must be there on both sides. Edit the file by hand.
 - `Speech.In(text)` looks a text up: first the whole text, then the entries with `{0}`, then its parts at line breaks, double spaces and the first colon. What is not in the file stays English. Labels and buttons are translated on their own, so their `.Text` stays English; texts that the game draws or breaks into lines itself go through `Speech.In` or `Ui.Broken`.
-- **Names stay English**: units, buildings, creatures, abilities, upgrades, gifts and resources, and the words Familiar and Myth. What people write in the chat is never translated (`Ui.BrokenRaw`).
-- **Words**: supply *dân số*, Lookout *trinh sát*, hidden *tàng hình*, burrowed *ẩn dưới đất*, shield *khiên*, armor *giáp*, energy *năng lượng*, Splash *sát thương lan*, power *điện*, add-on *nhà phụ*, rally point *điểm tập kết*, worker *công nhân*, caster *quân phép*, creature *sinh vật*, match *trận*, host *chủ phòng*.
+- **Names are translated too**: units, buildings, upgrades, abilities, gifts and skills each have an entry in `vi.json`, written with a capital at the start of every word. The same in both languages: mascots (Otomo, Ruffian, Pebble, ...), creatures, resources, factions and groups, and the words Familiar and Myth. So *Otomo Rifleman* is *Otomo Súng Trường*. A new unit or upgrade needs such an entry; the self-test names every text with an English name left in it. What people write in the chat is never translated (`Ui.BrokenRaw`).
+- **Colours in tooltips** (`Words.Marks`), in both languages: units green, buildings orange, upgrades and abilities violet, words that can be explained light blue.
+- **Words**: supply *dân số*, Lookout *trinh sát*, hidden *tàng hình*, burrowed *ẩn dưới đất*, shield *khiên*, armor *giáp*, energy *năng lượng*, Splash *sát thương lan*, power *điện*, add-on *nhà phụ*, rally point *điểm tập kết*, worker *công nhân*, caster *quân dùng chiêu*, creature *sinh vật*, match *trận*, host *chủ phòng*, hatchling *ấu trùng*, Gloom *Vùng Tối*.
 - The letters are in `pixel_font_vi.png`, drawn by `art-src/ui/make_ui.py`. They are two pixels higher than the English ones, so a text has to fit with fewer lines.
 - `--lang=vi` or `--lang=en` starts the game in that language without changing the setting. `--missing=file` writes down every text that has no translation: run the self-tests with both after a change of texts. `SpeechTest.cs` also goes through texts that are rarely seen.
 
@@ -486,7 +487,7 @@ A Verdict Silo has to load a Final Verdict before an Otomo Phantom can call it d
 | Grand Prison | Balloon Eyes (Antennae), Hot Air (Pneumatized Carapace), Balloon Baskets (Ventral Sacs) |
 | Abyss Cave | Swift Paws (Metabolic Boost), Frenzy (Adrenal Glands) |
 | Forbidden Library | Claws and Blades x3, Gem Power x3, Thick Skin x3 |
-| Gem Mine | Rolling Stones (Muscular Augments), Sharp Shards (Grooved Spines), Spike Growth (Lurker Aspect) |
+| Gem Mine | Rolling Stones (Muscular Augments), Focus Gem (Grooved Spines), Spike Growth (Lurker Aspect) |
 | Birdcage Tower | Sharp Feathers x3, Thick Feathers x3 |
 | Page Nest | Living Pages (Spawn Broodlings), Sticky Ink (Ensnare), Deep Reading (Gamete Meiosis) |
 | Novelknight Hall | Charge Training (Anabolic Synthesis), Heavy Plate (Chitinous Plating) |

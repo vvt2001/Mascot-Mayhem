@@ -157,12 +157,19 @@ public partial class Console(Main main) : Control
         return lines;
     }
 
-    /// <summary>The same with every word that can be explained in the colour for that.</summary>
-    private void WriteLit(string text, float x, float y, Color color)
+    /// <summary>The same for the line that begins at this place of a longer text, with its names and words in their colours. Some of them go on in the next line.</summary>
+    private void WriteLit(string text, int start, List<(int From, int Length, Color Tint)> marks, float x, float y, Color color)
     {
         Put(text, x, y, color);
-        foreach ((int from, int length, _) in Words.Spots(text)) Put(text.Substring(from, length), x + Wide(text[..from]), y, Words.Lit);
+        foreach ((int from, int length, Color tint) in marks)
+        {
+            int a = Mathf.Max(from - start, 0), b = Mathf.Min(from + length - start, text.Length);
+            if (a < b) Put(text[a..b], x + Wide(text[..a]), y, tint);
+        }
     }
+
+    /// <summary>The marks in the tooltip that is open, and for what text: it stays the same for many frames.</summary>
+    private (string Text, List<(int From, int Length, Color Tint)> Marks) _lit = ("", []);
 
     private void Bar(Rect2 at, float part, Color color)
     {
@@ -312,7 +319,13 @@ public partial class Console(Main main) : Control
             y += 16;
         }
         y += 2;
-        for (int i = 0; i < lines.Count; i++, y += Ui.Pitch) WriteLit(lines[i], x, y, t.Warn && i == 0 ? Poor : Text);
+        string body = Speech.In(t.Body);
+        if (_lit.Text != body) _lit = (body, Words.Marks(body));
+        for (int i = 0, from = 0; i < lines.Count; from += lines[i++].Length, y += Ui.Pitch)
+        {
+            from = body.IndexOf(lines[i], from, StringComparison.Ordinal);
+            WriteLit(lines[i], from, _lit.Marks, x, y, t.Warn && i == 0 ? Poor : Text);
+        }
         Explain($"{Speech.In(t.Title)}\n{Speech.In(t.Body)}\n{(t.Cost > 0 ? "Penlight " : "")}{(t.Gas > 0 ? "Kirameki " : "")}{(t.Energy > 0 ? Speech.In("Energy") : "")}", new Rect2(at, width, height));
 
         void Price(string icon, int n, Color c)
