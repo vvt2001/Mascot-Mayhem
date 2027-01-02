@@ -89,11 +89,10 @@ public sealed partial class Sim
     {
         if (!CanEnter(e, t)) { NextOrder(e); return; }
         if (EdgeDistance(e, t) > Reach) { Chase(e, t); return; }
-        // Out on the side that faces the middle of the map, one next to the other.
+        // Out like those who are trained: in front, then all around.
         Entity end = Get(t.Exit)!;
-        int x = Math.Clamp(end.CellX - 1 + e.Slot % (end.Def.Width + 2), 0, N - 1), y = end.CellY > N / 2 ? end.CellY - 1 : end.CellY + end.Def.Height;
-        int cell = y * N + x, open = NearestOpenCell(cell);
-        if (Math.Max(Math.Abs(open % N - x), Math.Abs(open / N - y)) > 4) return;   // walled in: wait
+        int open = CellOf(FrontOf(end, e.Def)), x = open % N, y = open / N;
+        if (x < end.CellX - 4 || y < end.CellY - 4 || x > end.CellX + end.Def.Width + 3 || y > end.CellY + end.Def.Height + 3) return;   // walled in: wait
         FixVec2 from = e.Pos;
         e.Pos = e.PrevPos = CellCenter(open % N, open / N);
         Events.Add(new SimEvent { Type = SimEventType.Tunneled, Entity = e.Id, Target = end.Id, Owner = e.Owner, Def = e.Def, From = from, To = e.Pos });

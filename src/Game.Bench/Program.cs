@@ -43,7 +43,8 @@ else if (mode == "giants")
 else if (mode == "save") Save();
 else if (mode == "levels") Levels(args.Length > 1 ? int.Parse(args[1]) : 8);
 else if (mode == "watch") Watch(args.Length > 1 ? ulong.Parse(args[1]) : 1, Side(2, 0), Side(3, 1));
-else Ai(args.Length > 1 ? int.Parse(args[1]) : 40, Side(2, 0), Side(3, 1));
+else if (mode == "all") FreeForAll(args.Length > 1 ? int.Parse(args[1]) : 48, Enum.Parse<MapKind>(args.Length > 2 ? args[2] : "Quartet"), Enum.Parse<AiLevel>(args.Length > 3 ? args[3] : "Hard"));
+else Ai(args.Length > 1 ? int.Parse(args[1]) : 40, Side(2, 0), Side(3, 1), Enum.Parse<AiLevel>(args.Length > 4 ? args[4] : "Hard"));
 
 int Side(int arg, int other) => args.Length > arg ? Array.FindIndex(data.Factions, f => f.Id == args[arg]) : other;
 
@@ -161,7 +162,41 @@ void Duel()
             }
 }
 
-void Ai(int matches, int a, int b)
+// Everybody against everybody on the large maps: how often each faction and each starting place wins, measured against its fair share.
+void FreeForAll(int matches, MapKind kind, AiLevel level)
+{
+    int seats = MapData.PlayersOn(kind), open = 0;
+    double[] wins = new double[3], fair = new double[3], at = new double[seats];
+    var minutes = new List<double>();
+    Parallel.For(0, matches, i =>
+    {
+        int[] factions = [.. Enumerable.Range(0, seats).Select(p => (i + p) % 3)];
+        var s = new S(data, MapData.Of(kind), factions, (ulong)i + 1);
+        var random = new Random(i * 7919 + 13);
+        int[] late = [.. factions.Select(_ => random.Next(200))];
+        SimpleAi[] ai = [.. factions.Select((_, p) => new SimpleAi(p, level))];
+        foreach (Player p in s.Players) p.Minerals += random.Next(60);
+        var c = new List<Command>();
+        while (s.Winner == -1 && s.Tick < 60 * 60 * S.TicksPerSecond)
+        {
+            c.Clear();
+            for (int p = 0; p < seats; p++) if (s.Tick >= late[p]) ai[p].Think(s, c);
+            s.Step(c);
+        }
+        lock (minutes)
+        {
+            minutes.Add(s.Tick / 60.0 / S.TicksPerSecond);
+            if (s.Winner < 0) { open++; return; }
+            foreach (int f in factions) fair[f] += 1.0 / seats;
+            wins[factions[s.Winner]]++;
+            at[s.Players[s.Winner].Start]++;
+        }
+    });
+    minutes.Sort();
+    Console.WriteLine($"{matches} on {kind}, {level}: " + string.Join(", ", data.Factions.Select((f, i) => $"{f.Name} {wins[i]} (fair {fair[i]:F0})")) + $", unfinished/draw {open}. By starting place: {string.Join(" ", at)}. Median {minutes[minutes.Count / 2]:F1} min");
+}
+
+void Ai(int matches, int a, int b, AiLevel level)
 {
     var results = new (int Winner, int Ticks, bool Swapped)[matches];
     var moved = new (int Lifted, int Landed, int Dug, int Tunneled)[matches];
@@ -169,12 +204,16 @@ void Ai(int matches, int a, int b)
     {
         bool swap = i % 2 == 1;
         var s = new S(data, MapData.CreateLadder(), swap ? [b, a] : [a, b], (ulong)i + 1);
-        SimpleAi[] ai = [new(0), new(1)];
+        SimpleAi[] ai = [new(0, level), new(1, level)];
+        // Computer players do the same things in every match, so small differences at the start keep 100 matches from being one match 100 times.
+        var random = new Random(i * 7919 + 13);
+        int[] late = [random.Next(200), random.Next(200)];
+        foreach (Player p in s.Players) p.Minerals += random.Next(60);
         var c = new List<Command>();
         while (s.Winner == -1 && s.Tick < 60 * 60 * S.TicksPerSecond)
         {
             c.Clear();
-            foreach (SimpleAi x in ai) x.Think(s, c);
+            for (int p = 0; p < 2; p++) if (s.Tick >= late[p]) ai[p].Think(s, c);
             s.Step(c);
             foreach (SimEvent e in s.Events)
                 if (e.Type == SimEventType.Lifted) moved[i].Lifted++;
@@ -190,6 +229,7 @@ void Ai(int matches, int a, int b)
     });
     int first = results.Count(r => r.Winner >= 0 && r.Winner == (r.Swapped ? 1 : 0)), unfinished = results.Count(r => r.Winner < 0);
     double[] minutes = [.. results.Select(r => r.Ticks / 60.0 / S.TicksPerSecond).Order()];
+    Console.WriteLine($"{data.Factions[a].Name} wins from bottom-left {results.Count(r => !r.Swapped && r.Winner == 0)}/{(matches + 1) / 2}, from top-right {results.Count(r => r.Swapped && r.Winner == 1)}/{matches / 2}");
     Console.WriteLine($"{matches} matches: {data.Factions[a].Name} {first}, {data.Factions[b].Name} {matches - first - unfinished}, unfinished/draw {unfinished}. Bottom-left wins {results.Count(r => r.Winner == 0)}. Length min/median/max: {minutes[0]:F1}/{minutes[matches / 2]:F1}/{minutes[^1]:F1} min");
     Console.WriteLine($"  buildings taken off {moved.Sum(m => m.Lifted)}, landed {moved.Sum(m => m.Landed)}; second tunnel ends {moved.Sum(m => m.Dug)}, units through them {moved.Sum(m => m.Tunneled)}");
 }

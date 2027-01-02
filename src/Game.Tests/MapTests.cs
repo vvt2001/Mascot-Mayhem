@@ -262,4 +262,47 @@ public partial class SimTests
         Assert.True(hurt.Select(h => h.Item1).Distinct().Count() == 4, "Everybody fights");
         Assert.True(bases.Count >= 3, $"Expansions by {string.Join(",", bases)}");
     }
+
+    /// <summary>At Normal a base has 12 workers, and the plan used to wait for 13 before the second base: for minutes nothing was built any more.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_computer_player_at_normal_gets_a_second_base_and_does_not_hoard(int faction)
+    {
+        var s = new S(Data, MapData.Of(MapKind.Duet), [faction, faction], 3);
+        SimpleAi[] ai = [new(0, AiLevel.Normal), new(1, AiLevel.Normal)];
+        var c = new List<Command>();
+        while (s.Tick < 390 * S.TicksPerSecond)
+        {
+            c.Clear();
+            foreach (SimpleAi a in ai) a.Think(s, c);
+            s.Step(c);
+        }
+        for (int p = 0; p < 2; p++)
+        {
+            Assert.True(s.Entities.Count(e => e.Alive && e.Owner == p && e.Def.IsHq) >= 2, $"player {p} has one base");
+            Assert.True(s.Players[p].Minerals < 1000, $"player {p} has {s.Players[p].Minerals} left");
+        }
+    }
+
+    /// <summary>The map looks the same from both starting places, so computer players have to use it the same way.</summary>
+    [Fact]
+    public void Both_starting_places_put_their_first_building_at_the_same_side_of_the_base()
+    {
+        var s = new S(Data, MapData.Of(MapKind.Duet), [1, 1], 3);
+        SimpleAi[] ai = [new(0), new(1)];
+        var c = new List<Command>();
+        var first = new Entity?[2];
+        while ((first[0] == null || first[1] == null) && s.Tick < 200 * S.TicksPerSecond)
+        {
+            c.Clear();
+            foreach (SimpleAi a in ai) a.Think(s, c);
+            s.Step(c);
+            foreach (Entity e in s.Entities) if (e.Alive && e.IsBuilding && e.Owner >= 0 && !e.Def.IsHq) first[e.Owner] ??= e;
+        }
+        int n = s.Map.Size;
+        Assert.InRange(first[0]!.CellX + first[1]!.CellX + first[0]!.Def.Width, n - 1, n + 1);
+        Assert.InRange(first[0]!.CellY + first[1]!.CellY + first[0]!.Def.Height, n - 1, n + 1);
+    }
 }

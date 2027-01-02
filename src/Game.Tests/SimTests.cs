@@ -77,6 +77,70 @@ public partial class SimTests
     internal static Command BuildAt(int player, Entity worker, string id, (int X, int Y) at) =>
         new() { Player = player, Type = CommandType.Build, Units = [worker.Id], Def = Def(id).Index, CellX = at.X, CellY = at.Y };
 
+    /// <summary>Where a worker appears that this main building trains.</summary>
+    private static (int X, int Y) Trained(S s, Entity hq)
+    {
+        string worker = s.Players[hq.Owner].Faction == 0 ? "novelite" : s.Players[hq.Owner].Faction == 1 ? "otomo_worker" : "sapling";
+        s.Players[hq.Owner].Minerals = 1000;
+        s.Step([new Command { Player = hq.Owner, Type = CommandType.Train, Units = [hq.Id], Def = Def(worker).Index }]);
+        for (int t = 0; t < 1000; t++)
+        {
+            if (s.Events.Find(e => e.Type == SimEventType.Spawn && e.Owner == hq.Owner) is { Def: not null } made) return ((int)(made.From.X.Raw >> 16), (int)(made.From.Y.Raw >> 16));
+            s.Step([]);
+        }
+        throw new Exception("nobody came out");
+    }
+
+    [Theory]
+    [InlineData(MapKind.Duet)]
+    [InlineData(MapKind.Quartet)]
+    [InlineData(MapKind.GrandLive)]
+    public void Units_leave_a_building_in_front_of_it_at_every_starting_place(MapKind kind)
+    {
+        MapData map = MapData.Of(kind);
+        int n = map.Gather.Count;
+        var s = new S(Data, map, [.. Enumerable.Range(0, n).Select(p => p % 3)], 1);
+        for (int p = 0; p < n; p++)
+        {
+            Entity hq = Own(s, p).Single(e => e.Def.IsHq);
+            (int x, int y) = Trained(s, hq);
+            Assert.Equal((hq.CellX + 4, hq.CellY + 4), (x, y));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Five_units_stand_in_front_and_the_next_ones_go_round_clockwise(int player)
+    {
+        S s = new(Data, MapData.CreateLadder(), [0, 0], 1);
+        Entity hq = Own(s, player).Single(e => e.Def.IsHq);
+        for (int i = 0; i < 4; i++) s.SpawnNear(Def("novelite_balloon"), player, hq.Pos);   // supply; they fly, so they are in nobody's way
+        foreach (Entity w in Own(s, player).Where(e => e.Def.IsWorker).ToList()) s.Remove(w);
+        List<(int X, int Y)> at = [.. Enumerable.Range(0, 20).Select(_ => { hq.Larvae = 3; return Trained(s, hq); }).Select(c => (c.X - hq.CellX, c.Y - hq.CellY))];
+        Assert.Equal([(4, 4), (3, 4), (2, 4), (1, 4), (0, 4)], at.Take(5));
+        Assert.Equal([(-1, 4), (-1, 3), (-1, 2), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, -1), (3, -1), (4, -1), (4, 0), (4, 1), (4, 2), (4, 3)], at.Skip(5));
+        hq.Larvae = 3;
+        Assert.Equal((4, 5), Trained(s, hq) is var next ? (next.X - hq.CellX, next.Y - hq.CellY) : default);   // the wider ring begins in front again
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Units_come_out_beside_the_building_when_its_front_is_blocked(int player)
+    {
+        S s = NewGame();
+        Entity hq = Own(s, player).Single(e => e.Def.IsHq);
+        int front = hq.CellY + hq.Def.Height;
+        for (int x = hq.CellX - 6; x < hq.CellX + 10; x++) s.Occupancy[front * s.Map.Size + x] = -1;
+        Assert.Equal((hq.CellX - 1, front - 1), Trained(s, hq));
+        for (int y = front; y < front + 4; y++)
+            for (int x = hq.CellX - 6; x < hq.CellX + 10; x++) s.Occupancy[y * s.Map.Size + x] = -1;
+        (int cx, int cy) = Trained(s, hq);
+        Assert.Equal(0, s.Occupancy[cy * s.Map.Size + cx]);
+        Assert.True(Math.Abs(s.Map.Height[cy * s.Map.Size + cx] - s.Map.Height[hq.CellY * s.Map.Size + hq.CellX]) < 8);
+    }
+
     /// <summary>Builds a refinery on the first spring of a player and puts three workers on it.</summary>
     private static Entity Refinery(S s, int player)
     {

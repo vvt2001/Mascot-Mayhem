@@ -450,9 +450,7 @@ public sealed partial class Sim
         e.Cloaked = e.Burrowed = e.Blind = e.Inside = e.Forming = e.Afraid = false;
         e.Step = default;
         e.OrderQueue.Clear();
-        int side = home.CellY > N / 2 ? home.CellY - 2 : home.CellY + home.Def.Height + 1;
-        FixVec2 at = Clamp(CellCenter(home.CellX + e.Slot % 6 - 1, side));
-        if (!e.Def.Flying && NearestOpenCell(CellOf(at)) is var open && open != CellOf(at)) at = CellCenter(open % N, open / N);
+        FixVec2 at = FrontOf(home, e.Def);
         e.Pos = e.PrevPos = at;
         Begin(e, e.Def.IsWorker ? new Order { Type = OrderType.Gather } : default);
         Events.Add(new SimEvent { Type = SimEventType.Revived, Entity = e.Id, Owner = e.Owner, Def = e.Def, From = from, To = at });

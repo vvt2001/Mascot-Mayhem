@@ -86,7 +86,7 @@ public sealed partial class Sim
         if ((b.TrainProgress += Pace(p.Boon.Train)) < d.BuildTicks) return;
         b.TrainQueue.RemoveAt(0);
         b.TrainStarted = false;
-        for (int k = 0; k < d.Count; k++) Produce(b, d, k);
+        for (int k = 0; k < d.Count; k++) Produce(b, d);
     }
 
     private void Grow(Entity b)
@@ -100,11 +100,11 @@ public sealed partial class Sim
             if ((b.Eggs[k] += step) < d.BuildTicks) { k++; continue; }
             b.TrainQueue.RemoveAt(k);
             b.Eggs.RemoveAt(k);
-            for (int n = 0; n < d.Count; n++) Produce(b, d, n);
+            for (int n = 0; n < d.Count; n++) Produce(b, d);
         }
     }
 
-    private void Produce(Entity b, EntityDef d, int k)
+    private void Produce(Entity b, EntityDef d)
     {
         if (d.IsMissile) { b.Loaded = true; return; }
         if (d.IsShot) { b.Ammo++; return; }
@@ -115,9 +115,7 @@ public sealed partial class Sim
             craft.Inside = true;
             return;
         }
-        // Leave by the side facing the map centre.
-        int side = b.CellY > N / 2 ? b.CellY - 1 : b.CellY + b.Def.Height;
-        Entity u = SpawnNear(d, b.Owner, CellCenter(b.CellX + b.Def.Width / 2 - k, side));
+        Entity u = SpawnNear(d, b.Owner, FrontOf(b, d));
         Players[b.Owner].Done.Made++;
         Events.Add(new SimEvent { Type = SimEventType.Spawn, Entity = u.Id, Owner = u.Owner, Def = d, From = u.Pos, To = u.Pos });
         if (d.IsWorker && b.RallyTarget != 0)

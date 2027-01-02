@@ -75,12 +75,12 @@ public sealed partial class Sim
         {
             FactionDef f = data.Factions[factions[p]];
             (int hx, int hy) = map.Bases[Players[p].Start];
-            PlaceStatic(data.Entities[f.Hq], p, hx, hy);
+            Entity hq = PlaceStatic(data.Entities[f.Hq], p, hx, hy);
             EntityDef supply = data.Entities[f.Supply];
             if (supply.Kind == EntityKind.Unit) SpawnNear(supply, p, CellCenter(hx + 5, hy + 1));
             for (int i = 0; i < StartWorkers; i++)
             {
-                Entity w = SpawnNear(data.Entities[f.Worker], p, CellCenter(hx + (i % 4), hy > N / 2 ? hy - 1 : hy + 4));
+                Entity w = SpawnNear(data.Entities[f.Worker], p, FrontOf(hq, data.Entities[f.Worker]));
                 w.Order = new Order { Type = OrderType.Gather, Target = NearestMineral(w.Pos, true)?.Id ?? 0 };
             }
         }
@@ -266,6 +266,69 @@ public sealed partial class Sim
         // The spring under a refinery outlives it. It may take over the same slot, so read the amount first.
         int left = e.Amount;
         PlaceStatic(Data.Entities[Data.Geyser], -1, e.CellX, e.CellY).Amount = left;
+    }
+
+    /// <summary>Where a unit leaves a building: in front of it, on the side of the camera, where the player sees it. The first one comes out a little to
+    /// the right, so that five have room in front. While they stand there, the next ones appear clockwise all around the building, and then in a wider ring.
+    /// Always on the level of the building, and never in a hole without a way out.</summary>
+    private FixVec2 FrontOf(Entity b, EntityDef def)
+    {
+        int level = Map.Height[b.CellY * N + b.CellX], open = -1;
+        for (int ring = 1; ring <= 4; ring++)
+        {
+            int left = b.CellX - ring, top = b.CellY - ring, right = b.CellX + b.Def.Width - 1 + ring, bottom = b.CellY + b.Def.Height - 1 + ring;
+            int x = Math.Min(right, b.CellX + b.Def.Width / 2 + 2), y = bottom;
+            for (int k = 2 * (right - left + bottom - top); k > 0; k--)
+            {
+                if (x >= 1 && y >= 1 && x < N - 1 && y < N - 1)
+                {
+                    FixVec2 at = CellCenter(x, y);
+                    bool free = NobodyAt(at, def);
+                    if (def.Flying ? free : (free || open < 0) && Occupancy[y * N + x] == 0 && Math.Abs(Map.Height[y * N + x] - level) < 8 && HasWayOut(y * N + x))
+                    {
+                        if (free) return at;
+                        open = y * N + x;
+                    }
+                }
+                if (y == bottom && x > left) x--;
+                else if (x == left && y > top) y--;
+                else if (y == top && x < right) x++;
+                else y++;
+            }
+        }
+        // A crowd everywhere: they make room for each other.
+        if (open < 0) open = NearestOpenCell(Math.Min(N - 1, b.CellY + b.Def.Height) * N + b.CellX + b.Def.Width / 2);
+        return CellCenter(open % N, open / N);
+    }
+
+    /// <summary>Room for a unit of this kind next to all others that walk, or fly, like it.</summary>
+    private bool NobodyAt(FixVec2 at, EntityDef def)
+    {
+        for (int i = 0; i < SlotCount; i++)
+        {
+            Entity o = Entities[i];
+            if (!o.Alive || !o.IsUnit || o.Def.Flying != def.Flying || o.Container != 0 || o.Def.IsShot || o.Def.IsLaunched || o.Def.IsMine) continue;
+            Fix room = o.Def.Radius + def.Radius;
+            if ((o.Pos - at).LengthSquared < room * room) return false;
+        }
+        return true;
+    }
+
+    /// <summary>More ground around this cell than a small hole between buildings and cliffs.</summary>
+    private bool HasWayOut(int cell)
+    {
+        Span<int> hole = stackalloc int[60];
+        int n = 1;
+        hole[0] = cell;
+        for (int k = 0; k < n; k++)
+            for (int way = 0; way < 4; way++)
+            {
+                int next = hole[k] + (way == 0 ? 1 : way == 1 ? -1 : way == 2 ? N : -N);
+                if (next < 0 || next >= N * N || Occupancy[next] != 0 || hole[..n].Contains(next)) continue;
+                if (n == hole.Length) return true;
+                hole[n++] = next;
+            }
+        return false;
     }
 
     /// <summary>Prefers cells on the same level, so nothing gets pushed off a cliff.</summary>

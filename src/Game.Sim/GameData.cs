@@ -198,6 +198,8 @@ public sealed class FactionDef
     public int[] Basic = [], Advanced = [];
     /// <summary>The order in which the AI puts up its buildings, upgrades and add-ons.</summary>
     public int[] Plan = [];
+    /// <summary>Other plans against certain factions, by their index. Empty: the usual one.</summary>
+    public int[][] PlanAgainst = [];
     /// <summary>The upgrades the AI goes for, the most useful ones first.</summary>
     public int[] Research = [];
 }
@@ -230,7 +232,7 @@ public sealed class GameData
         string?[]? Requires = null, string[]? Units = null, int SpeedPercent = 100, int Sight = 0, int Energy = 0, int CooldownTicks = 0, int RangeMilli = 0, int AirRangeMilli = 0, int ArmorMilli = 0, int Hangar = 0, bool Shields = false);
     private sealed record AbilityDto(string Id, string Name, AbilityKind Kind, AbilityTarget Target, string Key, string Tip, int Energy = 0, int RangeMilli = 0, int RadiusMilli = 0,
         int AmountMilli = 0, int HealthMilli = 0, int DrainMilli = 0, int Ticks = 0, string? Needs = null, string? Spawns = null, string? Into = null);
-    private sealed record FactionDto(string Id, string Name, bool BuilderStays, string Worker, string Hq, string Supply, string Refinery, string[] Basic, string[] Advanced, string[] Plan, string[] Research, bool Regenerates = false, bool Creep = false, bool WarpsIn = false, bool Burns = false);
+    private sealed record FactionDto(string Id, string Name, bool BuilderStays, string Worker, string Hq, string Supply, string Refinery, string[] Basic, string[] Advanced, string[] Plan, string[] Research, bool Regenerates = false, bool Creep = false, bool WarpsIn = false, bool Burns = false, Dictionary<string, string[]>? PlanAgainst = null);
     private sealed record CallDto(string Unit, int Count, int RadiusMilli, int SpreadMilli);
     private sealed record GiftDto(int Lasts = 0, bool Lasting = false, int Penlight = 0, int Heal = 0, int Energy = 0, int Shell = 0, int Damage = 0, int Speed = 0, int Sight = 0, int Dim = 0, bool Detects = false,
         int Train = 0, int Research = 0, int Mend = 0, int Leech = 0, int Raze = 0, int Thorns = 0, int Finish = 0, bool Revive = false, CallDto? Call = null);
@@ -348,7 +350,8 @@ public sealed class GameData
         {
             Id = f.Id, Name = f.Name, BuilderStays = f.BuilderStays, WarpsIn = f.WarpsIn, Regenerates = f.Regenerates, Creep = f.Creep, Burns = f.Burns, Worker = Find(f.Worker), Hq = Find(f.Hq),
             Supply = Find(f.Supply), Refinery = Find(f.Refinery),
-            Basic = Array.ConvertAll(f.Basic, Find), Advanced = Array.ConvertAll(f.Advanced, Find), Plan = Array.ConvertAll(f.Plan, Find), Research = Array.ConvertAll(f.Research, FindUpgrade),
+            Basic = Array.ConvertAll(f.Basic, Find), Advanced = Array.ConvertAll(f.Advanced, Find), Plan = Array.ConvertAll(f.Plan, Find),
+            PlanAgainst = Array.ConvertAll(root.Factions, o => f.PlanAgainst?.GetValueOrDefault(o.Id) is { } plan ? Array.ConvertAll(plan, Find) : []), Research = Array.ConvertAll(f.Research, FindUpgrade),
         });
         foreach (FactionDef f in factions) { defs[f.Worker].IsWorker = true; defs[f.Hq].IsHq = true; defs[f.Refinery].IsRefinery = true; }
         foreach (EntityDef d in defs) if (d.From >= 0) d.IsHq |= defs[d.From].IsHq;

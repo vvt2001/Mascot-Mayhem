@@ -22,6 +22,9 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
     /// <summary>Whom this wave goes against, when there is more than one enemy.</summary>
     private int _prey = -1;
     private readonly int _player = player;
+    /// <summary>The order of the buildings in this match, and whether it is one made for the faction of the enemies.</summary>
+    private int[] _plan = [];
+    private bool _special;
     private readonly Skill _skill = level switch
     {
         AiLevel.Easy => new(40, 9, 13, 1, 1, 36, 6, 3, 15, false, 5, 4),
@@ -33,6 +36,11 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
     /// and how much each later one grows. Peace: minutes before it. Tricks: uses abilities. Raids: the minute from which single fighters come before
     /// the first attack (0: none), and then the army is never larger than the next attack. Rest: minutes between two attacks.</summary>
     private readonly record struct Skill(int Every, int WorkersPerBase, int Workers, int ExtraBases, int UpgradeLevels, int ArmyCap, int FirstWave, int WaveStep, int Peace, bool Tricks, int Raids = 0, int Rest = 0);
+
+    /// <summary>For those who warp in or hatch: the army (in half supply) that comes before the Kirameki for tech, and how much of it may be units that cost no Kirameki (in %).</summary>
+    private const int Guard = 60, Cheap = 40;
+    /// <summary>Those who warp in have few and expensive units: so much more supply comes together for an attack.</summary>
+    private const int Gathering = 6;
 
     /// <summary>A raid: two minutes after the last one, one fighter for the first two times and then two (but only one of a strong kind), for so many seconds of fighting.</summary>
     private const int RaidEvery = 2, RaidAlone = 2, RaidSeconds = 7;
@@ -65,6 +73,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         }
         FactionDef f = sim.FactionOf(_player);
         EntityDef Def(int i) => sim.Data.Entities[i];
+        if (_plan.Length == 0) ChoosePlan(sim, f);
 
         _army.Clear(); _idle.Clear(); _workers.Clear(); _refineries.Clear(); _producers.Clear(); _hatching.Clear(); _casters.Clear(); _makers.Clear(); _power.Clear();
         _larvae = 0;
@@ -174,9 +183,9 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         void Economy(Span<int> count, Span<int> done)
         {
             int bases = Have(count, f.Hq), readyBases = Have(done, f.Hq), workers = _workers.Count + workersComing, workerGoal = Math.Min(_skill.Workers, _skill.WorkersPerBase * bases);
-            int opener = Array.Find(f.Plan, x => x != f.Hq);   // the building that brings the first fighters
+            int opener = Array.Find(_plan, x => x != f.Hq);   // the building that brings the first fighters
             int reserve = 0;
-            bool saving = false, hatchery = Def(f.Hq).Larvae;
+            bool saving = false, hatchery = Def(f.Hq).Larvae, many = f.WarpsIn || hatchery;
             if (workers >= 8 || p.Gas > 300) SendToRefineries();
 
             EntityDef supply = Def(f.Supply);
@@ -186,18 +195,20 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             else if (cramped) saving |= supply.Kind == EntityKind.Building ? !TryBuild(f.Supply) : !Hatch(f.Supply);
 
             // Larvae are shared between workers and fighters, so once it can train fighters it keeps a guard first.
-            if (hatchery && Have(done, opener) > 0) workerGoal = Math.Min(workerGoal, 26 + armySupply / 3);
+            if (hatchery && Have(done, opener) > 0) workerGoal = Math.Min(workerGoal, 22 + armySupply / 3);
             while (workers < workerGoal && minerals >= 50 && Idle(f.Worker) is { } home) { Train(home, f.Worker); workers++; }
 
             // The tech tree, one step at a time, with fighters in between.
             Span<int> wanted = stackalloc int[count.Length];
-            for (int i = 0; i < f.Plan.Length; i++)
+            for (int i = 0; i < _plan.Length; i++)
             {
-                int step = f.Plan[i];
+                int step = _plan[i];
                 if (step == f.Hq && i > 0 && wanted[step] == 0) wanted[step] = 1;   // the base it started with
                 if (Have(count, step) >= ++wanted[step]) continue;
                 bool guard = Def(step).Armed || Array.Exists(Def(step).UpgradesTo, u => Def(u).Armed);
-                if (workers < (hatchery ? 7 : 9) + Math.Min(i, 5) || i > 2 && armySupply < (f.WarpsIn ? 4 : 2) * i && minerals < 350 && !guard) break;   // warping in is quick, so it would run ahead of the army
+                // Lower levels want fewer workers than a second base would ask for. Easy levels stay behind on purpose.
+                int hands = (hatchery ? 7 : 9) + Math.Min(i, 5);
+                if (workers < (_skill.Raids > 0 ? hands : Math.Min(hands, workerGoal)) || i > 2 && armySupply < (_special ? 6 : 4) * i && minerals < 350 && !guard) break;
                 if (sim.HasTech(_player, Def(step)))
                 {
                     if (Def(step).From < 0 && Def(step).AddonOf < 0 && !FindSite(sim, hq!, Def(step), out _, out _))
@@ -215,12 +226,13 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             }
             if ((workers >= Math.Min(14, _skill.WorkersPerBase - 1) * bases || hatchery && armySupply > 16) && count[f.Refinery] < readyBases && Have(count, opener) > 0) saving |= !TryBuild(f.Refinery);
             // Another hatchery is also the way to get more larvae when money piles up.
-            if (minerals >= Def(f.Hq).Cost && bases < 1 + _skill.ExtraBases && (bases < 4 && workers >= (_skill.WorkersPerBase - 1) * bases && _wave > 0 || hatchery && (bases < 3 + _wave + armySupply / 16 || minerals >= 450) && bases < 9 && Have(done, f.Refinery) > 0 && count[f.Hq] - done[f.Hq] < 2 && _larvae <= 1 && workers >= 7)) TryBuild(f.Hq);
+            if (minerals >= Def(f.Hq).Cost && bases < 1 + _skill.ExtraBases + (hatchery && _skill.Raids == 0 ? 2 : 0) && (bases < 4 && workers >= (_skill.WorkersPerBase - 1) * bases && _wave > 0 || hatchery && (bases < 3 + _wave + armySupply / 16 || minerals >= 450) && bases < 9 && Have(done, f.Refinery) > 0 && count[f.Hq] - done[f.Hq] < 2 && _larvae <= 1 && workers >= 7)) TryBuild(f.Hq);
             if (!hatchery && minerals >= 350 && _producers.Count + (f.WarpsIn ? coming : 0) < 3 + 2 * bases) TryBuild(_producers.Count % 3 == 2 ? f.Advanced[0] : f.Basic[3]);
             foreach (int u in f.Research)
             {
                 UpgradeDef up = sim.Data.Upgrades[u];
                 int level = p.Levels[u];
+                if (Grounded(u, count)) continue;
                 if (armySupply < 12 || level >= Math.Min(up.Levels, _skill.UpgradeLevels) || p.Researching[u] || level > 0 && armySupply < 50 * level || minerals < up.CostAt(level) || gas - gasKept < up.GasAt(level)) continue;
                 for (int i = 0; i < sim.SlotCount; i++)
                     if (sim.Entities[i] is { Alive: true, IsBuilding: true } lab && lab.Owner == _player && sim.CanResearch(lab, up) && !_hatching.Contains(lab.Id))
@@ -232,6 +244,10 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                         break;
                     }
             }
+
+            // Warping in leaves workers free and larvae cost nothing, so the tech tree would take all the Kirameki and leave an army of Brats or Ruffians:
+            // the first strong units go before it.
+            if (many && armySupply < (_special ? 80 : Guard)) gasKept = 0;
 
             // Keep money for the next building, but never stop producing fighters completely.
             if (saving && minerals < 200 && armySupply > 8) return;
@@ -250,11 +266,14 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
                     // Support units only with an army to support.
                     _picks.Clear();
                     foreach (int t in e.Def.Trains)
-                        if (t != f.Worker && !Def(t).IsMissile && (Def(t).Armed && !(Def(t).Veils && count[t] > 1) && !(Def(t).Energy && Def(t).Weapon == null && count[t] > 1 + Flyers(sim)) || Def(t).Heal > Fix.Zero && count[t] < armySupply / 12 || Def(t).Energy && armySupply > 30 && count[t] < 3
+                        if (t != f.Worker && !Def(t).IsMissile && (Def(t).Armed && !(Def(t).Veils && count[t] > 1) && !((Def(t).Energy || Def(t).AirWeapon != null) && Def(t).Weapon == null && count[t] > 1 + Flyers(sim)) || Def(t).Heal > Fix.Zero && count[t] < armySupply / 12 || Def(t).Energy && armySupply > 30 && count[t] < 3
                             || Def(t).Detector && !Def(t).Armed && !Def(t).Energy && t != f.Supply && armySupply > 20 && count[t] < 2) && sim.CanTrain(e, Def(t)) && (Def(t).Gas == 0 || Def(t).Gas <= gas - gasKept)) _picks.Add(t);
+                    // Units that cost no Kirameki should not be most of such an army: splash damage clears them away.
+                    for (int i = _picks.Count - 1; many && _picks.Count > 1 && i >= 0; i--)
+                        if (Def(_picks[i]) is { Gas: 0 } cheap && count[cheap.Index] * cheap.SupplyHalves * 100 > Cheap * Math.Max(armySupply, 12)) _picks.RemoveAt(i);
                     if (_picks.Count == 0) break;
                     // Kirameki is there to be used.
-                    if (gas - gasKept > (e.Def.Larvae ? 40 : f.WarpsIn ? 600 : 200) && _picks.Exists(t => Def(t).Gas > 0)) _picks.RemoveAll(t => Def(t).Gas == 0);
+                    if (gas - gasKept > (e.Def.Larvae ? 40 : 200) && _picks.Exists(t => Def(t).Gas > 0)) _picks.RemoveAll(t => Def(t).Gas == 0);
                     // The better of two random choices: a mixed army that still answers what the enemy has, but never of one kind alone.
                     int pick = _picks[sim.Rng.Next(_picks.Count)], other = _picks[sim.Rng.Next(_picks.Count)];
                     if (Def(pick).Armed && Def(other).Armed && Answer(sim, Def(other)) > Answer(sim, Def(pick)) && count[other] <= 3 + 2 * count[pick]) pick = other;
@@ -284,6 +303,19 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             foreach (int id in _producers)
                 if (sim.Get(id) is { } e && !_hatching.Contains(e.Id) && sim.CanTrain(e, Def(def)) && (e.Def.Larvae ? Larvae(e) > 0 : e.TrainQueue.Count == 0)) return e;
             return null;
+        }
+
+        // Better weapons or armor for flyers, and nobody who flies and fights.
+        bool Grounded(int upgrade, Span<int> count)
+        {
+            bool helps = false;
+            foreach (EntityDef d in sim.Data.Entities)
+            {
+                if (d.ArmorUpgrade != upgrade && d.Weapon?.Upgrade != upgrade && d.AirWeapon?.Upgrade != upgrade) continue;
+                if (!d.Flying || d.Armed && count[d.Index] > 0) return false;
+                helps = true;
+            }
+            return helps;
         }
 
         // Returns false when it is wanted but not affordable yet.
@@ -392,7 +424,7 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             if (_skill.Raids > 0) Raid();
             // With no economy left the army will never grow, so waiting for a bigger wave would stall the match.
             if (_attacking && _army.Count > 0 && Objective(sim) == null) _attacking = false;
-            int goal = hq == null || _workers.Count == 0 ? 1 : Math.Min(2 * (_skill.FirstWave + _skill.WaveStep * _wave), Math.Min(280, _skill.ArmyCap));
+            int goal = hq == null || _workers.Count == 0 ? 1 : Math.Min(2 * (_skill.FirstWave + (f.WarpsIn && _skill.Raids == 0 ? Gathering : 0) + _skill.WaveStep * _wave), Math.Min(280, _skill.ArmyCap));
             // An army that waited for minutes will not get much bigger any more.
             if (sim.Tick - _lastWave > (armySupply >= 16 ? 10 : 16) * 60 * Sim.TicksPerSecond) goal = Math.Min(goal, armySupply);
             if (_attacking) _lastWave = sim.Tick;
@@ -458,6 +490,20 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
             if (f.Creep) Shortcut(sim, units, pos, output);
             if (units.Count > 0) output.Add(new Command { Player = _player, Type = CommandType.AttackMove, Units = units.ToArray(), Pos = pos });
         }
+    }
+
+    /// <summary>When all enemies are of one faction there may be a plan against that one. It is made for few workers: with many, the usual plan does better.</summary>
+    private void ChoosePlan(Sim sim, FactionDef f)
+    {
+        int foe = -1;
+        foreach (Player o in sim.Players)
+        {
+            if (!sim.Hostile(_player, o.Id)) continue;
+            if (foe >= 0 && foe != o.Faction) { foe = -1; break; }
+            foe = o.Faction;
+        }
+        _special = foe >= 0 && _skill.Workers <= 20 && f.PlanAgainst[foe].Length > 0;
+        _plan = _special ? f.PlanAgainst[foe] : f.Plan;
     }
 
     /// <summary>How well a kind of unit does against the enemy army, for the same money.</summary>
@@ -686,23 +732,37 @@ public sealed partial class SimpleAi(int player, AiLevel level = AiLevel.Hard)
         return false;
     }
 
-    /// <summary>The closest free place around a base.</summary>
+    /// <summary>
+    /// The closest free place around a base, first on the side away from the middle of the map. Without that, the same base would hide its
+    /// buildings behind it at one starting place and show them to the enemy at another.
+    /// </summary>
     private bool Near(Sim sim, Entity hq, EntityDef d, out int sx, out int sy, bool apart = false)
     {
         sx = sy = 0;
+        bool left = 2 * hq.CellX + hq.Def.Width < N, below = 2 * hq.CellY + hq.Def.Height > N;
         for (int r = apart ? 6 : 4; r < 20; r++)
-            for (int y = hq.CellY - r; y <= hq.CellY + 3 + r; y++)
-                for (int x = hq.CellX - r; x <= hq.CellX + 3 + r; x++)
+            for (int v = -r; v <= 3 + r; v++)
+                for (int u = -r; u <= 3 + r; u++)
                 {
-                    bool ring = x == hq.CellX - r || x == hq.CellX + 3 + r || y == hq.CellY - r || y == hq.CellY + 3 + r;
+                    int x = hq.CellX + (left ? hq.Def.Width - d.Width - u : u), y = hq.CellY + (below ? hq.Def.Height - d.Height - v : v);
+                    bool ring = u == -r || u == 3 + r || v == -r || v == 3 + r;
                     if (!ring || (apart || d.NeedsPower) && !Lit(Sim.SiteCenter(d, x, y))) continue;
                     // One free cell all around keeps the base walkable.
-                    if (!Free(sim, x, y, d, 1, d.Addons.Length > 0 ? 2 : 0) || !sim.CanPlace(d, _player, x, y) || sim.MineralWithin(d, x, y, 3)) continue;
+                    if (!Free(sim, x, y, d, 1, d.Addons.Length > 0 ? 2 : 0) || !sim.CanPlace(d, _player, x, y) || sim.MineralWithin(d, x, y, 3) || Crowds(x, y)) continue;
                     if (sim.Map.Height[y * N + x] != sim.Map.Height[hq.CellY * N + hq.CellX] || NearRamp(sim, x, y, d)) continue;
                     (sx, sy) = (x, y);
                     return true;
                 }
         return false;
+
+        // The room to the right of a building that can still get an add-on stays free.
+        bool Crowds(int x, int y)
+        {
+            for (int i = 0; i < sim.SlotCount; i++)
+                if (sim.Entities[i] is { Alive: true, IsBuilding: true, Def.Addons.Length: > 0 } b && b.Owner == _player && sim.AddonOn(b) == null
+                    && x < b.CellX + b.Def.Width + 2 && x + d.Width > b.CellX + b.Def.Width && y < b.CellY + b.Def.Height && y + d.Height > b.CellY) return true;
+            return false;
+        }
 
         // For a building: is there power? For a source of power: is it far enough from the others?
         bool Lit(FixVec2 at)
